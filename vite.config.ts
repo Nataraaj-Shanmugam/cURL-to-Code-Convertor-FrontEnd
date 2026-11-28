@@ -19,6 +19,10 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    // Many tests render the whole editor in jsdom; under v8 coverage on a shared CI runner some take
+    // 4-5 s and the 5 s default made the gate flaky (timeouts, not failures). Speed is covered by
+    // perf:check, so these only need room to finish.
+    testTimeout: 15_000,
     setupFiles: ['./src/__tests__/setup.ts'],
     css: true,
     include: ['src/**/*.{test,spec}.{ts,tsx}'],

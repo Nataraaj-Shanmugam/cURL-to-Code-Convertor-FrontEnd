@@ -39,8 +39,8 @@ const groupedBody = (groups: number, fields: number) =>
 beforeEach(() => isSecretFieldMock.mockClear());
 
 // These render very large bodies in jsdom; they assert behaviour and render counts, not speed, so a
-// slow CI runner must not fail them on the 5 s default timeout.
-describe('editor rendering performance (FE-PERF-1..5)', { timeout: 30_000 }, () => {
+// slow CI runner under coverage must not time them out (FE-PERF-3 took 16 s locally with coverage).
+describe('editor rendering performance (FE-PERF-1..5)', { timeout: 60_000 }, () => {
   it('FE-PERF-2: a keystroke in one field re-renders that field, not every row', async () => {
     const user = userEvent.setup();
     // 60 body leaves, below the collapse threshold: every row is mounted.
