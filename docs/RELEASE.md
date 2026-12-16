@@ -43,20 +43,26 @@ new frontend must work with the **previous** backend. If a change breaks either 
 
 ## 2. Frontend (`curl-to-code-convertor-frontend`)
 
-Vercel builds the **`preprod`** branch as the production deployment. The build runs in production mode
-and refuses to run without a valid backend URL.
+Vercel's production branch is **`master`**, but the project's Ignored Build Step cancels the automatic
+builds of `master` (and of feature branches), so merging does not update the live site. Pushes to `preprod`
+build as a **Preview** deployment. Production is updated by deploying the verified release commit to Production by
+hand (step 3). The build runs in production mode and refuses to run without a valid backend URL.
 
 1. **Vercel environment variables.** Set `VITE_CURL_CRAFT_API_URL` to the public `https://` URL of the
    production backend, in **both** the **Production** and **Preview** scopes. Without it in Preview, preview
    builds fail. `VITE_CURL_CRAFT_API_HEALTH_ENDPOINT` should be set to the backend's health path
    (`/health`, or `/api/health`) in Production so the status chip polls the right route.
    Never put a secret in a `VITE_*` variable.
-2. **Merge into preprod.** Merge `release/3.0` into `preprod` with a merge commit titled
-   `take release/3.0`. Vercel builds it as the production deployment.
-3. **Verify.** On the new deployment: the status chip reaches "Generator ready", a cURL parses in the
+2. **Merge into preprod.** Merge the release branch into `preprod` with a merge commit titled
+   `take <release branch>`. Vercel builds it as a Preview deployment, which is where the release is
+   checked before it goes live.
+3. **Deploy to Production.** In Vercel, deploy the `preprod` release commit to Production (Deployments,
+   choose that commit, Promote or Redeploy to Production). Confirm that the deployment is aliased to
+   `curlcraftassured.vercel.app`.
+4. **Verify.** On the live site: the status chip reaches "Generator ready", a cURL parses in the
    Playground, batch parsing works, and code generation works end to end.
-4. **Merge into master.** Once verified, merge the same release into `master` with a merge commit titled
-   `take release/3.0`.
+5. **Merge into master.** Once verified, merge the same release into `master` so `master` matches what is
+   live. This does not trigger a production build.
 
 ## 3. Rollback
 
