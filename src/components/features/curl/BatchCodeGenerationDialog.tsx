@@ -7,6 +7,7 @@ import { Loader2, AlertCircle } from "lucide-react";
 import { apiClient, GENERATE_TIMEOUT_MS, SAFE_RETRIES } from "@/lib/api/apiClient";
 import { ENV } from "@/lib/env";
 import { isInsecureCurl, withRelaxedHttps } from "@/lib/utils/insecureFlag";
+import { withBaseUri } from "@/lib/utils/baseUri";
 import { collectSecretValues } from "@/lib/utils/redaction";
 import type { GeneratedResult } from "@/lib/utils/codeGeneration";
 import ResultPanel from "./codegen/ResultPanel";
@@ -112,7 +113,7 @@ function BatchCodeGenerationDialog({
     const failed: GenerationFailure[] = [];
 
     // `insecure` records, per request, whether its cURL used -k/--insecure.
-    const results: { code: string; insecure: boolean }[] = [];
+    const results: { code: string; insecure: boolean; baseUrl?: string }[] = [];
     let lastPom = "";
 
     for (let i = 0; i < items.length; i++) {
@@ -137,6 +138,7 @@ function BatchCodeGenerationDialog({
           results.push({
             code: result.generated_code as string,
             insecure: isInsecureCurl(item.parsed),
+            baseUrl: item.parsed.base_url,
           });
           if (result.pomXml || result.pom_dependencies)
             lastPom = (result.pomXml ?? result.pom_dependencies) as string;
@@ -175,7 +177,7 @@ function BatchCodeGenerationDialog({
     const imports = new Set<string>();
     const methods: string[] = [];
 
-    for (const { code, insecure } of results) {
+    for (const { code, insecure, baseUrl } of results) {
       // Extract import lines
       const importLines = code
         .split("\n")
@@ -186,7 +188,8 @@ function BatchCodeGenerationDialog({
       const methodMatch = code.match(
         /(@Test[\s\S]*?(?=\n\s*@Test|\n\s*public\s+class|\n\s*@Before|\n\s*\/\*\*\s*\*\s*@|$))/
       );
-      const method = methodMatch && methodMatch[1] ? methodMatch[1].trim() : code;
+      // Methods are generated without their class's @BeforeClass, so each one carries its own host.
+      const method = withBaseUri(methodMatch && methodMatch[1] ? methodMatch[1].trim() : code, baseUrl);
       // Relax TLS validation per request: RestAssured.useRelaxedHTTPSValidation() is global static
       // state and would relax every other request in the class too.
       methods.push(insecure ? withRelaxedHttps(method) : method);

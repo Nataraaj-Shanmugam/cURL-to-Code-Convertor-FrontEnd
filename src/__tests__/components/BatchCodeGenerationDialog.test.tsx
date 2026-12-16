@@ -99,3 +99,22 @@ describe('BatchCodeGenerationDialog relaxed HTTPS', () => {
     expect(code.match(/public void testGet_users_2\(\)/g)).toHaveLength(1);
   });
 });
+
+describe('BatchCodeGenerationDialog base URI', () => {
+  it('points each request at its own host instead of localhost', async () => {
+    const code = await generate([
+      makeItem('1', '/a'),
+      makeItem('2', '/b', { base_url: 'https://other.example.org' }),
+    ]);
+
+    const methods = code.split('@Test').slice(1);
+    expect(methods[0]).toContain('given().baseUri("https://api.example.com")');
+    expect(methods[1]).toContain('given().baseUri("https://other.example.org")');
+  });
+
+  it('keeps the base URI alongside relaxed HTTPS', async () => {
+    const code = await generate([makeItem('1', '/a', { ssl_config: { insecure: true } })]);
+
+    expect(code).toContain('given().relaxedHTTPSValidation().baseUri("https://api.example.com")');
+  });
+});
