@@ -44,8 +44,8 @@ new frontend must work with the **previous** backend. If a change breaks either 
 ## 2. Frontend (`curl-to-code-convertor-frontend`)
 
 Vercel's production branch is **`master`**, but the project's Ignored Build Step cancels the automatic
-builds of `master`, so merging does not update the live site. Pushes to `preprod` and to other branches build
-as **Preview** deployments. Production is updated by deploying the verified release commit to Production by
+builds of `master` (and of feature branches), so merging does not update the live site. Pushes to `preprod`
+build as a **Preview** deployment. Production is updated by deploying the verified release commit to Production by
 hand (step 3). The build runs in production mode and refuses to run without a valid backend URL.
 
 1. **Vercel environment variables.** Set `VITE_CURL_CRAFT_API_URL` to the public `https://` URL of the
