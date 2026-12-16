@@ -34,9 +34,10 @@ new frontend must work with the **previous** backend. If a change breaks either 
      `GOOGLE_SHEETS_TAB_NAME` (default `Feedback`), and either `GOOGLE_CREDENTIALS_JSON` or
      `GOOGLE_CREDENTIALS_PATH`. Without them, feedback is not stored.
    - Start command and health check as in the backend repository.
-   - Known gap: the backend's `render.yaml` still names `Test/V0.1` with `autoDeploy: true`. The Render
-     dashboard is the source of truth for this service until `render.yaml` is corrected. Check the
-     dashboard, not the file.
+   - The backend's `render.yaml` (in `release/v3.1-backend`) describes both services: PreProd (branch
+     `PreProd`, auto-deploy on) and Production `cURLCraft_Assured_BE` (branch `Production/V0.1`, auto-deploy
+     off), both with health check `/api/live`. Its service names must match the dashboard's, or a Blueprint
+     sync creates new services.
 4. **Verify production.** `GET /api/health`, one `POST /api/parse`, one `POST /api/generate-from-parsed`,
    and a request from the production frontend origin. Confirm a request from an unlisted origin is rejected.
 
