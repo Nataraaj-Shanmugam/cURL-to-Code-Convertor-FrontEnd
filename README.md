@@ -65,7 +65,8 @@ backend (FastAPI), so this repository contains no parser or generator logic.
 **Batch Editor (`/batch-editor`)**
 - Edits several parsed requests at once: the list of requests, a per-request editor, an "edited" marker,
   and removal of requests.
-- "Generate All" generates code for the batch.
+- "Generate All" generates code for the batch: one test class, one method per request. Each method sets its
+  own base URI on its request (`given().baseUri(...)`), so requests to different hosts can share the class.
 
 **Other**
 - Light, dark and system theme.
