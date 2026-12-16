@@ -241,8 +241,9 @@ they were derived from, and `docs/testing/performance-report.md` explains the me
 
 ## Deployment
 
-The app is deployed to Vercel. The production branch is `preprod`, and the backend is on Render. The order
-of a release, and how to roll back, are in [`docs/RELEASE.md`](docs/RELEASE.md).
+The app is deployed to Vercel and the backend is on Render. Vercel's production branch is `master`, but its
+automatic builds are skipped, so a release is deployed to Production by hand from the verified `preprod`
+commit. The order of a release, and how to roll back, are in [`docs/RELEASE.md`](docs/RELEASE.md).
 
 Vercel needs `VITE_CURL_CRAFT_API_URL` set in both the **Production** and **Preview** scopes, because the
 build refuses to run without it.
