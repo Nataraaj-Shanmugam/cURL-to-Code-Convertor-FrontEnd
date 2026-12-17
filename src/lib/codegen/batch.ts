@@ -4,7 +4,12 @@
  * (generateBatchItem) and a final step (assembleBatch), so it can run in a web worker or in small slices
  * on the page, and stop between requests.
  */
-import type { CodeGenerationConfig, DataFormat, ParsedCurl, PomGenerationConfig } from "@/types/curl";
+import type {
+  CodeGenerationConfig,
+  DataFormat,
+  ParsedCurl,
+  PomGenerationConfig,
+} from "@/types/curl";
 import { buildRequestModel, resolveFormat, type SecretPart } from "./model";
 import { emitRestAssured } from "./emitters/restAssured";
 import { sanitizeJavaName } from "./java";
@@ -120,7 +125,11 @@ export function batchItemConfig(job: BatchJob, item: BatchJobItem): CodeGenerati
  * Generates request `index` of the job. Secrets are named in `registry`, which the caller keeps across the
  * whole job, so two requests never read different values from one environment variable.
  */
-export function generateBatchItem(job: BatchJob, index: number, registry: SecretPart[]): BatchItemResult {
+export function generateBatchItem(
+  job: BatchJob,
+  index: number,
+  registry: SecretPart[]
+): BatchItemResult {
   const item = job.items[index]!;
   try {
     const config = batchItemConfig(job, item);
@@ -130,7 +139,14 @@ export function generateBatchItem(job: BatchJob, index: number, registry: Secret
       registry,
     });
     const result = emitRestAssured(model, restAssuredOptions(item.parsed, config, format));
-    return { ok: true, name: item.name, imports: result.imports, body: result.body, format, warnings: result.warnings };
+    return {
+      ok: true,
+      name: item.name,
+      imports: result.imports,
+      body: result.body,
+      format,
+      warnings: result.warnings,
+    };
   } catch (e) {
     return { ok: false, name: item.name, message: e instanceof Error ? e.message : String(e) };
   }
@@ -143,7 +159,11 @@ function combinedFormat(formats: DataFormat[]): DataFormat {
 }
 
 /** The class, POM and environment list from every request's result. */
-export function assembleBatch(job: BatchJob, results: BatchItemResult[], registry: SecretPart[]): BatchResult {
+export function assembleBatch(
+  job: BatchJob,
+  results: BatchItemResult[],
+  registry: SecretPart[]
+): BatchResult {
   const className = sanitizeJavaName(job.className || "BatchApiTest", false);
   const imports = new Set<string>();
   const methods: string[] = [];
@@ -155,7 +175,9 @@ export function assembleBatch(job: BatchJob, results: BatchItemResult[], registr
     if (!result.ok) {
       failures.push({ name: result.name, message: result.message });
       const note = result.message.replace(/\s+/g, " ");
-      methods.push(`    // Code could not be generated for: ${result.name.replace(/\s+/g, " ")}\n    // ${note}`);
+      methods.push(
+        `    // Code could not be generated for: ${result.name.replace(/\s+/g, " ")}\n    // ${note}`
+      );
       continue;
     }
     result.imports.forEach((line) => imports.add(line));
@@ -178,7 +200,9 @@ export function assembleBatch(job: BatchJob, results: BatchItemResult[], registr
   const s = job.settings;
   if (s.pom !== "none" && formats.length > 0) {
     const config = batchItemConfig(job, job.items[0]!);
-    pomXml = generatePom(pomOptions(config, false, combinedFormat(formats), s.pom === "dependencies"));
+    pomXml = generatePom(
+      pomOptions(config, false, combinedFormat(formats), s.pom === "dependencies")
+    );
   }
 
   const envExample = registry.length

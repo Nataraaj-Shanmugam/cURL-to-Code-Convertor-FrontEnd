@@ -2,7 +2,13 @@
  * Runs a batch job in a web worker where the browser has one, otherwise on the page in small slices.
  * Either way it can be stopped: aborting the signal ends the worker, or stops between two requests.
  */
-import { assembleBatch, generateBatchItem, type BatchItemResult, type BatchJob, type BatchResult } from "./batch";
+import {
+  assembleBatch,
+  generateBatchItem,
+  type BatchItemResult,
+  type BatchJob,
+  type BatchResult,
+} from "./batch";
 import type { BatchWorkerMessage } from "./batchMessages";
 import type { SecretPart } from "./model";
 
@@ -19,14 +25,17 @@ export class BatchCancelledError extends Error {
   }
 }
 
-export const isBatchCancelled = (e: unknown): e is BatchCancelledError => e instanceof BatchCancelledError;
+export const isBatchCancelled = (e: unknown): e is BatchCancelledError =>
+  e instanceof BatchCancelledError;
 
 /** Creates the worker. A function of its own so tests can supply one. */
 export const workerFactory = {
   create(): Worker | null {
     if (typeof Worker === "undefined") return null;
     try {
-      return new Worker(new URL("../../workers/batchWorker.ts", import.meta.url), { type: "module" });
+      return new Worker(new URL("../../workers/batchWorker.ts", import.meta.url), {
+        type: "module",
+      });
     } catch {
       return null; // for example a browser that refuses module workers: run on the page instead
     }
@@ -39,7 +48,11 @@ export function runBatch(job: BatchJob, options: RunBatchOptions = {}): Promise<
   return worker ? runInWorker(worker, job, options) : runOnPage(job, options);
 }
 
-function runInWorker(worker: Worker, job: BatchJob, { onProgress, signal }: RunBatchOptions): Promise<BatchResult> {
+function runInWorker(
+  worker: Worker,
+  job: BatchJob,
+  { onProgress, signal }: RunBatchOptions
+): Promise<BatchResult> {
   return new Promise<BatchResult>((resolve, reject) => {
     const finish = () => {
       worker.terminate();
@@ -72,7 +85,10 @@ function runInWorker(worker: Worker, job: BatchJob, { onProgress, signal }: RunB
 
 const nextTick = () => new Promise<void>((done) => setTimeout(done, 0));
 
-async function runOnPage(job: BatchJob, { onProgress, signal }: RunBatchOptions): Promise<BatchResult> {
+async function runOnPage(
+  job: BatchJob,
+  { onProgress, signal }: RunBatchOptions
+): Promise<BatchResult> {
   const registry: SecretPart[] = [];
   const results: BatchItemResult[] = [];
   for (let index = 0; index < job.items.length; index++) {
