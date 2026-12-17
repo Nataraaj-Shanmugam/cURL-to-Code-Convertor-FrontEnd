@@ -1389,7 +1389,7 @@ function proxyPasswords(section: unknown): string[] {
       if (/^proxy$/i.test(key)) {
         const userinfo = /^(?:[A-Za-z][\w+.-]*:\/\/)?([^/\s]*)@[^@]*$/.exec(value.trim())?.[1];
         if (userinfo) pairs.push(userinfo, safeDecode(userinfo));
-      } else if (CONFIG_USER_KEY.test(key)) pairs.push(value);
+      } else if (CONFIG_USER_KEY.test(key)) pairs.push(value, safeDecode(value));
       for (const pair of pairs) {
         const colon = pair.indexOf(":");
         if (colon >= 0 && colon < pair.length - 1) out.push(pair.slice(colon + 1));

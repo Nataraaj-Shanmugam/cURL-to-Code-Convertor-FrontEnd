@@ -130,3 +130,13 @@ describe("fourth review of 3.1 (PR 11)", () => {
     expect(secrets).not.toContain("production");
   });
 });
+
+describe("fifth review of 3.1 (PR 11)", () => {
+  it("knows a percent-encoded --proxy-user password in its decoded form", () => {
+    const pw = ["Summer", "%2024"].join("");
+    const secrets = collectSecretValues(
+      parseCurl(`curl -x http://proxy:3128 -U 'jane:${pw}' https://api.example.com/x`)
+    );
+    expect(secrets).toContain(["Summer", " 24"].join(""));
+  });
+});
