@@ -27,7 +27,6 @@ export const ENV = {
                           ['VITE_CURL_CRAFT_API_GENERATE_FROM_PARSED_ENDPOINT']),
   /** GET; wakes the sleep-prone hosted backend. Production sets it in Vercel; the default is master's. */
   HEALTH_ENDPOINT:    env('VITE_CURL_CRAFT_API_HEALTH_ENDPOINT',      '/health'),
-  FEEDBACK_ENDPOINT:  env('VITE_CURL_CRAFT_API_FEEDBACK_ENDPOINT',    '/api/feedback'),
   BODY_EDIT_ENDPOINT: env('VITE_CURL_CRAFT_API_BODY_EDIT_ENDPOINT',   '/api/body/edit'),
   BODY_DELETE_ENDPOINT: env('VITE_CURL_CRAFT_API_BODY_DELETE_ENDPOINT', '/api/body/delete'),
   /**
