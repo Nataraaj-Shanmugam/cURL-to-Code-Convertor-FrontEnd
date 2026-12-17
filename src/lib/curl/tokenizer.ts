@@ -4,7 +4,9 @@
  *
  * A token is a shell word: adjacent quoted and unquoted segments are joined ('it'\''s' -> it's).
  *  - '...'   literal, no escapes (POSIX)
- *  - "..."   \ \" \n \t \r are decoded, any other backslash is kept; PowerShell `" is an escaped quote
+ *  - "..."   POSIX: \\ \" \$ \` are decoded and backslash + newline is removed; any other backslash is kept, so
+ *            "a\nb" stays a backslash and an n, as bash passes it to curl. PowerShell `" is an escaped quote.
+ *            In Windows cmd input, backslashes count only before a quote, as the C runtime reads them.
  *  - $'...'  bash ANSI-C quoting (\n, \t, \xHH, \uHHHH, \', ...)
  *  - unquoted: backslash escapes whitespace and quotes; backslash/backtick + newline is a line continuation
  * Windows cmd input (^" quoting, ^ escapes, ^ + newline continuations) is un-escaped first, after which single quotes
@@ -34,17 +36,31 @@ function unescapeCmd(command: string): string {
   });
 }
 
-const ESCAPE_TABLE = (quote: string): Record<string, string> => ({ "\\": "\\", [quote]: quote, n: "\n", t: "\t", r: "\r" });
+const ESCAPE_TABLE = (quote: string): Record<string, string> => ({ "\\": "\\", [quote]: quote, $: "$", "`": "`", "\n": "" });
 
-/** Decodes \\, \<quote>, \n, \t, \r (and PowerShell `<quote>) left to right; any other backslash or backtick stays. */
+/**
+ * Decodes a double-quoted body as POSIX shells do: \\, \<quote>, \$ and \` lose their backslash and backslash +
+ * newline is removed (also PowerShell `<quote>), left to right; any other backslash or backtick stays.
+ */
 export function decodeEscapes(body: string, quote: string): string {
   if (!body.includes("\\") && !body.includes("`")) return body;
   const table = ESCAPE_TABLE(quote);
   const withBacktick = body.includes("`");
-  return body.replace(/\\(.)|`(.)/gs, (m, bs?: string, bt?: string) => {
-    if (bs !== undefined) return table[bs] ?? m;
+  return body.replace(/\\(\r?\n|.)|`(.)/gs, (m, bs?: string, bt?: string) => {
+    if (bs !== undefined) return table[bs === "\r\n" ? "\n" : bs] ?? m;
     return withBacktick && bt === quote ? quote : m;
   });
+}
+
+/**
+ * A double-quoted body in Windows cmd input, read as the C runtime reads arguments: backslashes before a quote are
+ * halved (an odd one escapes the quote), any other backslash is literal.
+ */
+function decodeCmdQuoted(body: string): string {
+  if (!body.includes("\\")) return body;
+  return body.replace(/(\\+)("?)/g, (_m, bs: string, quote: string) =>
+    quote ? "\\".repeat(Math.floor(bs.length / 2)) + quote : bs
+  );
 }
 
 const ANSI_C_ESCAPE = /\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|.)/gs;
@@ -137,7 +153,8 @@ export function tokenizeCurl(input: string): string[] {
     const end = start + stickyMatch(DQ_BODY, command, start)![0].length;
     if (end >= length || command[end] !== '"') throw new TokenizeError(`Unclosed double quote starting at position ${pos}`);
     pos = end + 1;
-    return decodeEscapes(command.slice(start, end), '"');
+    const body = command.slice(start, end);
+    return cmdMode ? decodeCmdQuoted(body) : decodeEscapes(body, '"');
   };
 
   const readAnsiC = (): string => {

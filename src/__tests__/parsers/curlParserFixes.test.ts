@@ -240,8 +240,22 @@ describe("url helpers", () => {
 
 describe("tokenizer and PowerShell edges", () => {
   it("decodes escapes", () => {
-    expect(decodeEscapes("a\\nb\\\"", '"')).toBe('a\nb"');
+    // POSIX double quotes: \n stays a backslash and an n; only \\ \" \$ \` and backslash-newline are decoded.
+    expect(decodeEscapes("a\\nb\\\"", '"')).toBe('a\\nb"');
+    expect(decodeEscapes("\\\\ \\$ \\` \\t x\\\ny", '"')).toBe("\\ $ ` \\t xy");
     expect(decodeAnsiC("\\x41\\101\\cA\\e")).toBe("AA\x01\x1b");
+  });
+
+  it("keeps \\n in a bash double-quoted JSON body, as curl sends it", () => {
+    const tokens = tokenizeCurl('curl -d "{\\"text\\":\\"a\\nb\\"}" https://x.com');
+    expect(tokens[1]).toBe('{"text":"a\\nb"}');
+    expect(() => JSON.parse(tokens[1]!) as unknown).not.toThrow();
+  });
+
+  it("reads Chrome's cmd copy as the C runtime does: backslashes count only before a quote", () => {
+    const cmd = 'curl ^"https://x.com^" --data-raw ^"^{^\\^"text^\\^":^\\^"a^\\nb^\\^"^}^"';
+    const tokens = tokenizeCurl(cmd);
+    expect(tokens).toContain('{"text":"a\\nb"}');
   });
 
   it("returns null for commands that are not PowerShell", () => {

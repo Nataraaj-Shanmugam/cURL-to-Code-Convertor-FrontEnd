@@ -121,7 +121,7 @@ export default function ResultPanel({
           <p className="font-medium text-yellow-700 dark:text-yellow-400 mb-1">Warnings:</p>
           <ul className="list-disc list-inside text-yellow-600 dark:text-yellow-300 text-xs space-y-0.5">
             {result.warnings.map((w, i) => (
-              <li key={i}>{w}</li>
+              <li key={i}>{redactText(w, { knownSecrets: secretValues, placeholder: MASK })}</li>
             ))}
           </ul>
         </div>

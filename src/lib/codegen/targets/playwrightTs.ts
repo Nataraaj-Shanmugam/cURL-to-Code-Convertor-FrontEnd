@@ -152,7 +152,7 @@ function emitTest(
   const b = m.body;
   if (m.multipart && m.parts.length) {
     const parts = m.parts.map((part) => {
-      if (part.kind === "text") return `${O}  ${tsKey(part.name)}: ${tsString(part.value)},`;
+      if (part.kind === "text") return `${O}  ${tsKey(part.name)}: ${tsVal(part.value)},`;
       needs.readFile = true;
       return `${O}  ${tsKey(part.name)}: { name: ${tsString(baseName(part.path))}, mimeType: ${tsString(part.mime ?? "application/octet-stream")}, buffer: readFileSync(${tsString(part.path)}) },`;
     });

@@ -47,7 +47,7 @@ const NEW_WARNINGS = [
   /^The proxy '.*' could not be read/,
 ];
 
-function normaliseOld(code: string, retrySkipped: boolean): string {
+function normaliseOld(code: string, retrySkipped: boolean, contentType?: string): string {
   let out = code
     .split("\n")
     .filter((l) => !/^import /.test(l))
@@ -55,6 +55,15 @@ function normaliseOld(code: string, retrySkipped: boolean): string {
     .replace(/^public class (\w+)_Test \{$/m, "public class $1 {")
     .replace(/CoreConnectionPNames\.CONNECTION_TIMEOUT/g, '"http.connection.timeout"')
     .replace(/CoreConnectionPNames\.SO_TIMEOUT/g, '"http.socket.timeout"');
+  // 3.0 sent text/xml (and +json / +xml types) as ContentType.XML / JSON, which change the type on the wire;
+  // 3.1 sends any type but exactly application/json or application/xml as the header gives it.
+  const base = (contentType ?? "").split(";")[0]!.trim().toLowerCase();
+  if (contentType && base !== "application/json" && base !== "application/xml") {
+    out = out.replace(
+      / {8}\/\/ Set (?:XML|JSON) content type\n {8}request\.contentType\(ContentType\.(?:XML|JSON)\);/,
+      `        // Set content type (from the Content-Type header)\n        request.contentType(${JSON.stringify(contentType)});`
+    );
+  }
   if (retrySkipped) {
     out = out.replace(
       / {8}\/\/ Retry configuration:[\s\S]*? {16}response = (.*);\n[\s\S]*? {8}Assert\.assertNotNull\(response, "No response received"\);\n/,
@@ -91,6 +100,12 @@ function normaliseNew(code: string): string {
     );
 }
 
+function contentTypeOf(parsed: unknown): string | undefined {
+  const headers = (parsed as { headers?: Record<string, unknown> }).headers ?? {};
+  const entry = Object.entries(headers).find(([k]) => k.toLowerCase() === "content-type");
+  return typeof entry?.[1] === "string" ? entry[1] : undefined;
+}
+
 describe("REST Assured generator matches the 3.0 back end", () => {
   it.each(data.cases.map((c) => [c.id, c] as const))("%s", (_id, c) => {
     const parsed = data.requests[c.id.split("/")[0]!]!;
@@ -98,7 +113,7 @@ describe("REST Assured generator matches the 3.0 back end", () => {
     const warnings = result.warnings ?? [];
     const retrySkipped = warnings.some((w) => RETRY_SKIPPED.test(w));
     expect(normaliseNew(result.generated_code ?? "")).toBe(
-      normaliseOld(c.generated_code, retrySkipped)
+      normaliseOld(c.generated_code, retrySkipped, contentTypeOf(parsed))
     );
     expect(result.pojo_code ?? "").toBe(c.pojo_code);
     expect(warnings.filter((w) => !NEW_WARNINGS.some((re) => re.test(w)))).toEqual(

@@ -238,10 +238,23 @@ describe("CodeGenerationDialog", () => {
       });
     };
 
-    it("should have Copy button", async () => {
+    it("should have a plain Copy button when the token is read from the environment", async () => {
       await generateCode();
 
-      // The mock code contains a bearer token, so the default copy is the redacted one.
+      // The bearer token is read from API_TOKEN by default, so the code holds no secret to redact.
+      expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Copy with secrets" })).not.toBeInTheDocument();
+    });
+
+    it("should offer Copy redacted when the token is written into the code", async () => {
+      renderDialog();
+      await user.click(screen.getByLabelText(/Full Test Class/));
+      await user.click(
+        screen.getByRole("checkbox", { name: "Read secrets from environment variables" })
+      );
+      await user.click(screen.getByText("Generate Code").closest("button")!);
+      await waitFor(() => expect(screen.getByText("Generated Code")).toBeInTheDocument());
+
       expect(screen.getByRole("button", { name: "Copy redacted" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Copy with secrets" })).toBeInTheDocument();
     });

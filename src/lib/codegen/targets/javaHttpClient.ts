@@ -105,7 +105,7 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
     for (const part of m.parts) {
       if (part.kind === "text")
         add(
-          `${I}addPart(multipart, boundary, ${javaString(part.name)}, null, ${part.mime ? javaString(part.mime) : "null"}, ${javaString(part.value)}.getBytes(StandardCharsets.UTF_8));`
+          `${I}addPart(multipart, boundary, ${javaString(part.name)}, null, ${part.mime ? javaString(part.mime) : "null"}, (${javaVal(part.value)}).getBytes(StandardCharsets.UTF_8));`
         );
       else {
         imp("java.nio.file.Files", "java.nio.file.Path");

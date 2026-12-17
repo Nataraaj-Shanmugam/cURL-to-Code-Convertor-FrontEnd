@@ -45,7 +45,8 @@ export interface Auth {
 }
 
 export type Part =
-  | { kind: "text"; name: string; value: string; mime: string | null }
+  /** A secret-named text part (password, api_key) is read from an environment variable in env mode. */
+  | { kind: "text"; name: string; value: Val; mime: string | null }
   | { kind: "file"; name: string; path: string; mime: string | null };
 
 export type Body =
@@ -258,17 +259,19 @@ function parseProxy(
       `--noproxy ${pyText(basic.noproxy)} is not applied: the generated test sends this request through the proxy whatever its host.`
     );
   if (!raw) return null;
+  // Warnings are shown on screen and copied, so they name the proxy without its sign-in.
+  const shown = raw.replace(/^((?:[A-Za-z][\w+.-]*:\/\/)?)[^@/\s]*@/, "$1");
   const m = /^(?:([A-Za-z][\w+.-]*):\/\/)?(?:([^@/]*)@)?(\[[^\]]+\]|[^:/?#]+)(?::(\d+))?/.exec(raw);
   if (!m) {
     warnings.push(
-      `The proxy '${raw}' could not be read; the generated test sends the request directly.`
+      `The proxy '${shown}' could not be read; the generated test sends the request directly.`
     );
     return null;
   }
   const scheme = (m[1] ?? "http").toLowerCase();
   if (scheme.startsWith("socks")) {
     warnings.push(
-      `The SOCKS proxy '${raw}' is not set in the generated test, which supports HTTP proxies only. Configure the SOCKS proxy where the test runs instead (for Java, the socksProxyHost system property).`
+      `The SOCKS proxy '${shown}' is not set in the generated test, which supports HTTP proxies only. Configure the SOCKS proxy where the test runs instead (for Java, the socksProxyHost system property).`
     );
     return null;
   }
@@ -470,13 +473,15 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
   for (const [name, value] of Object.entries(parsed.form_data ?? {})) {
     if (typeof value === "string" && value.startsWith("@"))
       parts.push({ kind: "file", name, ...fileSpec(value.slice(1)) });
-    else
+    else {
+      const text = value === null || value === undefined ? "" : pyText(value);
       parts.push({
         kind: "text",
         name,
-        value: value === null || value === undefined ? "" : pyText(value),
+        value: isSecretName(name) ? secret(name, text) : [text],
         mime: formTypes[name] ?? null,
       });
+    }
   }
   const fileTypes = (parsed.form_file_types ?? {}) as Record<string, string>;
   for (const [name, value] of Object.entries(parsed.form_files ?? {})) {

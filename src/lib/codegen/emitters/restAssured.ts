@@ -490,7 +490,9 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     let call: string;
     if (model.form)
       [comment, call] = ["// Set form content type", "request.contentType(ContentType.URLENC);"];
-    else if (header && base && !base.includes("json") && !base.includes("xml"))
+    // ContentType.JSON / XML send exactly application/json / application/xml, so any other type
+    // (application/merge-patch+json, text/xml, application/soap+xml) is sent as the header gives it.
+    else if (header && base && base !== "application/json" && base !== "application/xml")
       [comment, call] = [
         "// Set content type (from the Content-Type header)",
         `request.contentType(${javaString(header)});`,
@@ -604,9 +606,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     for (const part of model.parts) {
       if (part.kind === "text") {
         const mime = part.mime ? `, ${javaString(part.mime)}` : "";
-        out.push(
-          `${I}${target}multiPart(${javaString(part.name)}, ${javaString(part.value)}${mime});`
-        );
+        out.push(`${I}${target}multiPart(${javaString(part.name)}, ${jv(part.value)}${mime});`);
       } else {
         const mime = part.mime ? `, ${javaString(part.mime)}` : "";
         out.push(

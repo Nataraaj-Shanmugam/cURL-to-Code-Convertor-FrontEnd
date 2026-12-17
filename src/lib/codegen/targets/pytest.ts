@@ -147,7 +147,7 @@ function emitTest(
   if (m.multipart && m.parts.length) {
     const parts = m.parts.map((part) => {
       if (part.kind === "text")
-        return `${O}    (${pyString(part.name)}, (None, ${pyString(part.value)}${part.mime ? `, ${pyString(part.mime)}` : ""})),`;
+        return `${O}    (${pyString(part.name)}, (None, ${pyVal(part.value)}${part.mime ? `, ${pyString(part.mime)}` : ""})),`;
       needs.path = true;
       return `${O}    (${pyString(part.name)}, (${pyString(baseName(part.path))}, Path(${pyString(part.path)}).read_bytes(), ${pyString(part.mime ?? "application/octet-stream")})),`;
     });

@@ -141,7 +141,7 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
     let form = "FormData.create()";
     for (const part of m.parts) {
       if (part.kind === "text")
-        form += `\n${CONT}        .set(${javaString(part.name)}, ${javaString(part.value)})`;
+        form += `\n${CONT}        .set(${javaString(part.name)}, ${javaVal(part.value)})`;
       else {
         imp(
           "com.microsoft.playwright.options.FilePayload",
