@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-cURL-to-Code Convertor (CurlCraft) — a React frontend that parses cURL commands (and Postman / OpenAPI imports) into an editable request and generates REST Assured / TestNG test code. There is no back end: parsing (`src/lib/curl/`) and code generation (`src/lib/codegen/`) run in the browser, and batch generation runs in a web worker (`src/workers/batchWorker.ts`). The live site is https://curlcraftassured.vercel.app. See `README.md` for features, env vars and scripts.
+Curl Craft Assured (repo: cURL-to-Code Convertor) — a React frontend that parses cURL commands (and Postman / OpenAPI imports) into an editable request and generates API test code for five targets: Java REST Assured, Java HttpClient, Playwright TypeScript, Playwright Java and Python pytest. There is no back end: parsing (`src/lib/curl/`) and code generation (`src/lib/codegen/`) run in the browser, and batch generation runs in a web worker (`src/workers/batchWorker.ts`). The live site is https://curlcraftassured.vercel.app. See `README.md` for features, env vars and scripts.
 
 ## Commands
 
@@ -27,25 +27,29 @@ npm run perf:check     # Build + measure + compare with perf/budgets.json (--bun
 
 ## Architecture
 
-**Tech stack:** React 18 + TypeScript (strict) + Vite 5 + Tailwind CSS 3 + shadcn/ui (Radix primitives). Framer Motion is not a dependency; the test setup still mocks `IntersectionObserver`.
+**Tech stack:** React 18 + TypeScript (strict) + Vite 8 + Tailwind CSS 3 + shadcn/ui (Radix primitives). Framer Motion is not a dependency; the test setup still mocks `IntersectionObserver`. Tests run on Vitest 5; lint is ESLint 10 (flat config).
 
-**Routing** (React Router v6; `src/main.tsx` mounts a data router via `createBrowserRouter` + `RouterProvider` with one catch-all route rendering `<App/>`, which owns the `<Routes>` in `src/App.tsx`; the data router is required by `useBlocker`, used for the editor's unsaved-edits guard. Tests render through a memory data router, see `src/__tests__/test-utils.tsx`):
+**Routing** (React Router 7, imported from `react-router-dom`; production builds alias it to its production bundle via `scripts/routerProduction.ts`; `src/main.tsx` mounts a data router via `createBrowserRouter` + `RouterProvider` with one catch-all route rendering `<App/>`, which owns the `<Routes>` in `src/App.tsx`; the data router is required by `useBlocker`, used for the editor's unsaved-edits guard. Tests render through a memory data router, see `src/__tests__/test-utils.tsx`):
 - `/` → `Home` — Landing page
 - `/playground` → `Playground` — cURL input, import dialog, batch parse via `CurlPlayground`
 - `/editor` → `EditorPage` — Parsed cURL editor with code generation (`ParsedCurlEditor`)
 - `/batch-editor` → `BatchEditorPage` — Edits several parsed requests and generates batch code
+- `/docs` → `Docs` — How to use the app
 - `/feedback` → `Feedback` — Feedback form
 - `*` → `NotFound`
+
+Each route's title, description, canonical URL and robots tag come from `src/lib/seo/routeMeta.ts` (applied by `RouteEffects`); `public/sitemap.xml` lists its indexable routes.
 
 **Data flow between routes:** React Router location state. `CurlPlayground` navigates with `navigate('/editor', { state: { parsed, originalCurl } })` for one command and `navigate('/batch-editor', { state: { items, failures } })` for several (parsing happens before navigating). On reload, the editor and batch state come back from `sessionStorage` (`src/lib/utils/editorStorage.ts`, `batchStorage.ts`), which holds only redacted copies; live values sit in memory in `src/lib/utils/liveRequestStore.ts`, with an 8 h TTL.
 
 **Secrets:** `src/lib/utils/redaction.ts` is the single source of the secret rules. Secret values render masked (`MASK`) with a per-value reveal (`components/features/curl/editor/SecretValue.tsx`). Code generation is disabled while redacted values remain. Feedback becomes a prefilled GitHub issue (`src/lib/feedback/issue.ts`) built from redacted text, shown to the user before it leaves the page; "Report this cURL" carries redacted text only. Never store raw secrets in `localStorage`; the legacy key is migrated/removed by `migrateLegacyEditorState` in `main.tsx`.
 
-**State management:** No global store. `useState` for UI state and custom hooks in `src/lib/hooks/` for business logic: `useParsedCurlEditor`, `useEditorState` (undo/redo history), `useBatchEditor`, `useSectionManager`, `useUnsavedChangesGuard`. Code generation has no hook: `CodeGenerationDialog` calls `generateResponse` from `src/lib/codegen` directly, and `BatchCodeGenerationDialog` calls `runBatch` (`src/lib/codegen/runBatch.ts`), which uses the worker and falls back to the page.
+**State management:** No global store. `useState` for UI state and custom hooks in `src/lib/hooks/` for business logic: `useParsedCurlEditor`, `useEditorState` (undo/redo history), `useBatchEditor`, `useSectionManager`, `useUnsavedChangesGuard`. Code generation has no hook: `CodeGenerationDialog` generates through `src/lib/utils/codeGeneration.ts` (REST Assured via `generateResponse`, the other targets via their lazily loaded module, `src/lib/codegen/targets/load.ts`), `LiveCodePreview` shows the code beside the editor on wide screens (`src/lib/codegen/preview.ts`), and `BatchCodeGenerationDialog` calls `runBatch` (`src/lib/codegen/runBatch.ts`), which uses the worker and falls back to the page.
 
 **Parsing and generation** (all in the browser):
 - `src/lib/curl/` — tokenizer and parser, a port of the 3.0 back end's. `src/lib/utils/parseCurlBatch.ts` wraps it for one or many commands and never throws.
 - `src/lib/codegen/` — request model (`model.ts`), REST Assured emitter (`emitters/restAssured.ts`), POJO and POM generators, batch generation (`batch.ts`, `runBatch.ts`). `generateResponse()` returns the 3.0 back end's response shape.
+- `src/lib/codegen/targets/` — the other four targets (`javaHttpClient`, `playwrightTs`, `playwrightJava`, `pytest`), their shared helpers (`common.ts`) and the target list (`info.ts`). CI compiles and runs every target's output against a mock server (`scripts/targets/`).
 - Build-time CSP: `scripts/cspMeta.ts` adds `connect-src 'self'; script-src 'self'` as a meta tag to production builds.
 
 **Key directories:**

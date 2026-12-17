@@ -47,7 +47,10 @@ export default function LiveCodePreview({
   const [busy, setBusy] = useState(false);
   // A huge body waits for "Update code"; the count of presses is part of what triggers a run.
   const manual = useMemo(() => isHugeBody(parsed.data), [parsed.data]);
-  const [requested, setRequested] = useState(0);
+  // In manual mode, the request (and the press) the code was last asked for; an edit after that waits for
+  // another press. Each press is a new object, so pressing again regenerates.
+  const [pressed, setPressed] = useState<{ parsed: ParsedCurl } | null>(null);
+  const requestUpdate = () => setPressed({ parsed });
   const runRef = useRef(0);
   const secretValues = useMemo(() => collectSecretValues(parsed), [parsed]);
 
@@ -60,7 +63,7 @@ export default function LiveCodePreview({
 
   useEffect(() => {
     const run = ++runRef.current;
-    if (blockedReason || (manual && requested === 0)) {
+    if (blockedReason || (manual && pressed?.parsed !== parsed)) {
       setBusy(false);
       return;
     }
@@ -81,10 +84,10 @@ export default function LiveCodePreview({
       );
     }, PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [parsed, settings, blockedReason, manual, requested]);
+  }, [parsed, settings, blockedReason, manual, pressed]);
 
   // A new request body that is huge waits for a press again.
-  useEffect(() => setRequested(0), [manual]);
+  useEffect(() => setPressed(null), [manual]);
 
   return (
     <section
@@ -159,17 +162,12 @@ export default function LiveCodePreview({
         <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
           {blockedReason}
         </p>
-      ) : manual && requested === 0 ? (
+      ) : manual && !pressed ? (
         <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
           <p className="text-muted-foreground">
             This body is very large, so the code updates when you ask.
           </p>
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1.5"
-            onClick={() => setRequested((n) => n + 1)}
-          >
+          <Button size="sm" variant="outline" className="gap-1.5" onClick={requestUpdate}>
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Update code
           </Button>
@@ -177,15 +175,17 @@ export default function LiveCodePreview({
       ) : (
         <>
           {manual && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1.5 self-start"
-              onClick={() => setRequested((n) => n + 1)}
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Update code
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={requestUpdate}>
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                Update code
+              </Button>
+              {pressed?.parsed !== parsed && (
+                <span className="text-xs text-muted-foreground">
+                  The request has changed since this code was made.
+                </span>
+              )}
+            </div>
           )}
           {error && (
             <div

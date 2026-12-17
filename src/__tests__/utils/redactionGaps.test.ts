@@ -60,6 +60,8 @@ describe('over-masking (B9)', () => {
     expect(isSecretCookie('lang', 'en-US')).toBe(false);
     expect(isSecretCookie('consent', 'yes')).toBe(false);
     expect(isSecretCookie('count', 3)).toBe(false);
+    expect(isSecretCookie('theme', 'darkmode')).toBe(false);
+    expect(isSecretCookie('note', 'two words here')).toBe(false);
   });
 
   it('masks session cookies and opaque values', () => {
@@ -69,6 +71,10 @@ describe('over-masking (B9)', () => {
     expect(isSecretCookie('prefs', 'a8f3k2m9q1')).toBe(true);
     expect(isSecretCookie('prefs', '"0123456789abcdefgh"')).toBe(true);
     expect(isSecretCookie('prefs', { a: 1 })).toBe(true);
+    // One unbroken run of 10 or more characters, letters only or digits only, is an id too.
+    expect(isSecretCookie('remember', 'abcdefghijklm')).toBe(true);
+    expect(isSecretCookie('uid', '123456789012')).toBe(true);
+    expect(isSecretCookie('uid', 123456789012)).toBe(true);
     expect(isSecretCookie('prefs', null)).toBe(false);
   });
 

@@ -109,6 +109,12 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
   add(`${I}try {`);
 
   const options: string[] = [`.setMethod(${javaString(m.method)})`];
+  /** Comment for each option that has one, by index: it goes after the option's closing parentheses. */
+  const comments = new Map<number, string>();
+  const withComment = (option: string, comment: string) => {
+    comments.set(options.length, comment);
+    options.push(option);
+  };
   if (!inUrl)
     for (const [name, value] of m.query)
       options.push(`.setQueryParam(${javaString(name)}, ${javaVal(value)})`);
@@ -169,21 +175,22 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
     }
   } else if (b.kind === "text") options.push(`.setData(${javaLongString(b.text, CONT)})`);
 
-  if (!m.followRedirects)
-    options.push(".setMaxRedirects(0)  // curl follows redirects only with -L");
+  if (!m.followRedirects) withComment(".setMaxRedirects(0)", "curl follows redirects only with -L");
   else if (m.maxRedirects !== null && m.maxRedirects >= 0)
-    options.push(`.setMaxRedirects(${m.maxRedirects})  // --max-redirs`);
-  if (m.maxMs) options.push(`.setTimeout(${m.maxMs})  // --max-time`);
+    withComment(`.setMaxRedirects(${m.maxRedirects})`, "--max-redirs");
+  if (m.maxMs) withComment(`.setTimeout(${m.maxMs})`, "--max-time");
   if (m.connectMs)
     warnings.push(
       "--connect-timeout is not set: Playwright has one timeout for the whole request (taken from --max-time)."
     );
 
   if (opts.assertResponseTime) add(`${J}long start = System.nanoTime();`);
-  const optionLines = options.map((o) => `${CONT}${o}`);
-  // The closing parentheses go before a trailing comment.
-  const last = optionLines.length - 1;
-  optionLines[last] = optionLines[last]!.replace(/^(.*?)(\s+\/\/.*)?$/, "$1);$2");
+  // The closing parentheses go on the last option, before its comment.
+  const last = options.length - 1;
+  const optionLines = options.map((o, i) => {
+    const comment = comments.get(i);
+    return `${CONT}${o}${i === last ? ");" : ""}${comment ? `  // ${comment}` : ""}`;
+  });
   add(`${J}APIResponse response = request.fetch(url, RequestOptions.create()`, ...optionLines);
   if (opts.assertResponseTime) add(`${J}long elapsedMs = (System.nanoTime() - start) / 1_000_000;`);
   add("");

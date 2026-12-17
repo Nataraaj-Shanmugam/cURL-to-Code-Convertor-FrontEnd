@@ -302,6 +302,32 @@ describe("LiveCodePreview", () => {
     });
   });
 
+  it("does not regenerate a very large body on an edit made after Update code", async () => {
+    const items = Array.from({ length: HUGE_BODY_NODES + 5 }, (_, i) => i);
+    const big = { ...parsed, data: { items } };
+    const { rerender, onHide, onMoreOptions } = renderPreview({ parsed: big });
+    await user.click(screen.getByRole("button", { name: "Update code" }));
+    await waitFor(() => expect(code()).toContain("given()"), { timeout: 5000 });
+    const before = code();
+
+    rerender(
+      <LiveCodePreview
+        parsed={{ ...big, endpoint: "/changed-endpoint" }}
+        onHide={onHide}
+        onMoreOptions={onMoreOptions}
+      />
+    );
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    expect(code()).toBe(before);
+    expect(
+      screen.getByText("The request has changed since this code was made.")
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Update code" }));
+    await waitFor(() => expect(code()).toContain("/changed-endpoint"), { timeout: 5000 });
+  });
+
   it("hides and opens more options", async () => {
     const { onHide, onMoreOptions } = renderPreview();
     await user.click(screen.getByRole("button", { name: "Hide live code" }));

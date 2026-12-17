@@ -19,16 +19,25 @@ export function mergeVal(v: Val): Val {
   return out.length ? out : [""];
 }
 
+const FORM_URLENCODED = "application/x-www-form-urlencoded";
+
 /**
- * The Content-Type a target sends. A multipart body gets the library's own (it carries the boundary); a body
- * with no header gets JSON or XML, as REST Assured does; a header that was given is sent as given.
+ * The Content-Type a target sends. A multipart body gets the library's own (it carries the boundary); a header
+ * that was given is sent as given. A body with no header gets JSON when it is JSON (or a .json file), XML when
+ * it is XML (or an .xml file), and otherwise what curl itself sends for -d: application/x-www-form-urlencoded.
  */
 export function requestContentType(model: RequestModel): string | null {
   if (model.multipart) return null;
   if (model.contentType) return model.contentType;
-  if (model.body.kind === "none") return null;
-  if (model.form) return "application/x-www-form-urlencoded";
-  return model.detectedFormat === "xml" ? "application/xml" : "application/json";
+  const b = model.body;
+  if (b.kind === "none") return null;
+  if (model.form) return FORM_URLENCODED;
+  if (model.detectedFormat === "xml") return "application/xml";
+  if (b.kind === "text") return b.value !== undefined ? "application/json" : FORM_URLENCODED;
+  const files = b.pieces.filter((p) => p.file).map((p) => p.text.toLowerCase());
+  if (files.length && files.every((f) => f.endsWith(".json"))) return "application/json";
+  if (files.length && files.every((f) => f.endsWith(".xml"))) return "application/xml";
+  return FORM_URLENCODED;
 }
 
 /**

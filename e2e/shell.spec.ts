@@ -298,16 +298,16 @@ test.describe("Titles, toolbar and small details (T68)", () => {
     expect(Math.abs(after!.y - before!.y)).toBeLessThan(2);
   });
 
-  test("Home links to the documentation on GitHub; the original cURL can be copied; sections show counts", async ({
+  test("Home opens the docs page; the original cURL can be copied; sections show counts", async ({
     mockPage: page,
     context,
   }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/");
-    await expect(page.getByRole("link", { name: /Documentation/ })).toHaveAttribute(
-      "href",
-      /github\.com\/Nataraaj-Shanmugam/
-    );
+    await page.getByRole("link", { name: /Documentation/ }).click();
+    await expect(page).toHaveURL(/\/docs$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Documentation" })).toBeVisible();
+    await expect(page.getByRole("table")).toContainText("Python · pytest + requests");
 
     await parseToEditor(page);
     await expect(

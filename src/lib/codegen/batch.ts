@@ -16,6 +16,8 @@ import {
   type TargetFile,
   type TargetId,
   type TargetModule,
+  type TargetOptions,
+  type TargetResult,
   type TestCase,
 } from "./targets/info";
 import { emitRestAssured } from "./emitters/restAssured";
@@ -206,11 +208,15 @@ function assembleWithTarget(
   const s = job.settings;
   const failures: BatchFailure[] = [];
   const tests: TestCase[] = [];
+  const names = new Map<TestCase, string>();
   for (const result of results) {
     if (!result.ok) failures.push({ name: result.name, message: result.message });
-    else if (result.test) tests.push(result.test);
+    else if (result.test) {
+      tests.push(result.test);
+      names.set(result.test, result.name);
+    }
   }
-  const out = emitter.emit(tests, {
+  const options: TargetOptions = {
     className: job.className || "BatchApiTest",
     assertStatus: s.assertionRequired,
     logging: s.loggingRequired,
@@ -223,7 +229,36 @@ function assembleWithTarget(
       artifactId: "api-tests",
       version: POM_PROJECT.version,
     },
-  });
+  };
+  let out: TargetResult;
+  try {
+    out = emitter.emit(tests, options);
+  } catch {
+    // One request the generator cannot write must not cost the others: find it, list it, write the rest.
+    const good: TestCase[] = [];
+    for (const test of tests) {
+      try {
+        emitter.emit([test], options);
+        good.push(test);
+      } catch (e) {
+        failures.push({
+          name: names.get(test)!,
+          message: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
+    if (!good.length)
+      return {
+        code: "",
+        pomXml: "",
+        pomIsFull: false,
+        envExample: "",
+        warnings: [],
+        failures,
+        files: [],
+      };
+    out = emitter.emit(good, options);
+  }
   return {
     code: out.files.find((f) => f.tab === "test")?.content ?? "",
     pomXml: "",

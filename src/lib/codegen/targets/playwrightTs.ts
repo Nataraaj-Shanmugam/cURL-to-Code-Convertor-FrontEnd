@@ -27,7 +27,9 @@ const TYPES_NODE_VERSION = "^22.0.0";
 
 export const tsString = (text: string): string => JSON.stringify(text);
 const IDENT = /^[A-Za-z_$][\w$]*$/;
-export const tsKey = (key: string): string => (IDENT.test(key) ? key : tsString(key));
+/** An object-literal key. `__proto__`, bare or quoted, would set the prototype instead, so it is computed. */
+export const tsKey = (key: string): string =>
+  key === "__proto__" ? `[${tsString(key)}]` : IDENT.test(key) ? key : tsString(key);
 
 const TS_SYNTAX = {
   string: tsString,
@@ -105,10 +107,11 @@ function emitTest(
       proxy.push(`username: ${tsString(p.user)}`, `password: ${tsVal(p.password ?? [""])}`);
     add(
       `${I}// Send the request through the proxy (-x)`,
-      `${I}const request = await playwright.request.newContext({ proxy: { ${proxy.join(", ")} } });`,
-      ""
+      `${I}const request = await playwright.request.newContext({ proxy: { ${proxy.join(", ")} } });`
     );
   }
+  // With a proxy, everything after the context is created goes in try, so a failed assertion still disposes it.
+  const bodyStart = out.length;
 
   const options: string[] = [`${O}method: ${tsString(m.method)},`];
 
@@ -216,8 +219,11 @@ function emitTest(
     add(
       `${I}expect(elapsedMs, \`Response took \${elapsedMs} ms\`).toBeLessThan(${opts.maxResponseTimeMs});`
     );
-  if (proxied) add(`${I}await request.dispose();`);
   while (out[out.length - 1] === "") out.pop();
+  if (proxied) {
+    const body = out.splice(bodyStart).map((line) => (line ? `  ${line}` : line));
+    add("", `${I}try {`, ...body, `${I}} finally {`, `${I}  await request.dispose();`, `${I}}`);
+  }
   add("  });");
   return out;
 }

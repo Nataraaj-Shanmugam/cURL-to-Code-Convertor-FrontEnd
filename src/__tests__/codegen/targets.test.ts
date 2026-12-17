@@ -89,6 +89,13 @@ describe("shared helpers", () => {
     expect(ct("curl https://a.io -d a=1")).toBe("application/x-www-form-urlencoded");
     expect(ct("curl https://a.io -d '<a/>'")).toBe("application/xml");
     expect(ct(`curl https://a.io -H 'Content-Type: text/plain' -d hi`)).toBe("text/plain");
+    // No header: JSON only for a JSON body, otherwise what curl sends for -d.
+    expect(ct(`curl https://a.io -d '{"a":1}'`)).toBe("application/json");
+    expect(ct("curl https://a.io -d 'plain text'")).toBe("application/x-www-form-urlencoded");
+    expect(ct("curl https://a.io -d @order.json")).toBe("application/json");
+    expect(ct("curl https://a.io -d @order.XML")).toBe("application/xml");
+    expect(ct("curl https://a.io -d @data.csv")).toBe("application/x-www-form-urlencoded");
+    expect(ct("curl https://a.io -d @a.json -d @b.csv")).toBe("application/x-www-form-urlencoded");
   });
 
   it("writes snake_case names", () => {
@@ -160,6 +167,21 @@ describe("Java · HttpClient", () => {
     expect(r.warnings.join(" ")).toMatch(/Host/);
   });
 
+  it("sets one redirect limit for the class, with curl's default for -L", async () => {
+    const limit = (code: string) => /redirects\.retrylimit", "(\d+)"/.exec(code)?.[1] ?? "none";
+    expect(limit((await emit("java-httpclient", "curl https://a.io")).code)).toBe("none");
+    expect(limit((await emit("java-httpclient", "curl -L https://a.io")).code)).toBe("50");
+    expect(limit((await emit("java-httpclient", "curl -L --max-redirs 5 https://a.io")).code)).toBe(
+      "none"
+    );
+    const mixed = await emit("java-httpclient", [
+      "curl -L --max-redirs 1 https://a.io/a",
+      "curl -L https://a.io/b",
+    ]);
+    expect(limit(mixed.code)).toBe("50");
+    expect(mixed.warnings.join(" ")).toMatch(/different numbers of redirects \(1, 50\)/);
+  });
+
   it("warns about digest auth and reads bodies from files and multipart parts", async () => {
     const digest = await emit("java-httpclient", "curl --digest -u a:b https://a.io");
     expect(digest.warnings.join(" ")).toMatch(/digest/);
@@ -195,6 +217,15 @@ describe("Playwright · TypeScript", () => {
     );
   });
 
+  it("keeps a __proto__ key in a JSON body as a key", async () => {
+    const r = await emit(
+      "playwright-ts",
+      `curl https://a.io -d '{"__proto__":{"admin":true},"a":1}'`
+    );
+    expect(r.code).toContain('["__proto__"]: {');
+    expect(r.code).not.toMatch(/[^"[]__proto__:/);
+  });
+
   it("uses a proxied context, URLSearchParams for repeated names, files and a response-time check", async () => {
     const r = await emit(
       "playwright-ts",
@@ -203,7 +234,11 @@ describe("Playwright · TypeScript", () => {
     );
     expect(r.code).toContain("async ({ playwright }) =>");
     expect(r.code).toContain("playwright.request.newContext({ proxy:");
-    expect(r.code).toContain("await request.dispose();");
+    // The context is disposed even when an assertion fails.
+    expect(r.code).toMatch(
+      /newContext\(\{ proxy: [^\n]*\n\n {4}try \{\n[\s\S]*toBeLessThan\(2000\);\n {4}\} finally \{\n {6}await request\.dispose\(\);\n {4}\}\n {2}\}\);/
+    );
+    expect(r.code).toContain("      const response = await request.fetch(");
     expect(r.code).toContain("new URLSearchParams([");
     expect(r.code).toContain('readFileSync("x.bin")');
     expect(r.code).toContain("ignoreHTTPSErrors: true");
@@ -240,6 +275,25 @@ describe("Playwright · TypeScript", () => {
 });
 
 describe("Playwright · Java", () => {
+  it("closes the request options on the last option, whatever it is", async () => {
+    // A multi-line multipart option last (-L, no limits): the ");" goes after its final line.
+    const multipart = await emit(
+      "playwright-java",
+      "curl -L https://a.io/up -F name=x -F file=@a.png"
+    );
+    expect(multipart.code).toContain('Paths.get("a.png"))))));\n');
+    // " //" inside a string is not taken for a comment.
+    const slashes = await emit(
+      "playwright-java",
+      `curl -L https://a.io -d '{"note":"see // here"}'`
+    );
+    expect(slashes.code).toContain('see // here\\"}"));');
+    // An option with a comment closes before the comment.
+    const timed = await emit("playwright-java", "curl https://a.io -m 5");
+    expect(timed.code).toContain(".setTimeout(5000));  // --max-time");
+    expect(timed.code).toContain(".setMaxRedirects(0)  // curl follows redirects only with -L");
+  });
+
   it("keeps a path parameter's own name when it is a valid Java name", async () => {
     const r = await emit("playwright-java", "curl https://a.io/{userId}/{class}/{user-id}");
     expect(r.code).toContain('String userId = "userIdValue";');

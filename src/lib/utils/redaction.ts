@@ -276,13 +276,15 @@ function scrubTokensDeep(value: unknown, sub: Sub): unknown {
 }
 
 /**
- * A value that looks like an opaque identifier rather than a setting: long, or a mix of letters and digits with no
- * spaces. `dark`, `en-US` and `1` are settings; `a8f3k2m9q1` and `GA1.2.123.456` are not.
+ * A value that looks like an opaque identifier rather than a setting: long, one unbroken run of 10 or more
+ * characters, or a mix of letters and digits from 8. `dark`, `en-US`, `darkmode` and `1` are settings;
+ * `a8f3k2m9q1`, `123456789012` and `GA1.2.123.456` are not.
  */
 function looksOpaque(value: string): boolean {
   const v = value.trim().replace(/^"(.*)"$/, "$1");
   if (v.length >= 16) return true;
-  return v.length >= 8 && /[A-Za-z]/.test(v) && /\d/.test(v) && /^[\w+/=.%-]+$/.test(v);
+  if (!/^[\w+/=.%-]+$/.test(v)) return false;
+  return v.length >= 10 || (v.length >= 8 && /[A-Za-z]/.test(v) && /\d/.test(v));
 }
 
 /** A cookie is secret when its name says so (`token`, `sid`, `PHPSESSID`) or its value looks like an opaque id. */

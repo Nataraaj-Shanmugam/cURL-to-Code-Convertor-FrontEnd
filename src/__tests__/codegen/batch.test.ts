@@ -184,6 +184,38 @@ describe("generateBatchItem and assembleBatch", () => {
     });
   });
 
+  it("with another target, lists a request its generator cannot write and writes the rest", async () => {
+    const { loadTarget } = await import("@/lib/codegen/targets/load");
+    const real = await loadTarget("python-pytest");
+    const j = job(["curl https://a.test/ok", "curl https://b.test/bad", "curl https://c.test/ok"], {
+      target: "python-pytest",
+    });
+    const registry: never[] = [];
+    const results = j.items.map((_, i) => generateBatchItem(j, i, registry));
+    const picky = {
+      ...real,
+      emit: (tests: Parameters<typeof real.emit>[0], opts: Parameters<typeof real.emit>[1]) => {
+        if (tests.some((t) => t.model.baseUrl.includes("b.test"))) throw new Error("cannot write");
+        return real.emit(tests, opts);
+      },
+    };
+    const result = assembleBatch(j, results, registry, picky);
+    expect(result.failures).toEqual([{ name: "Request 2", message: "cannot write" }]);
+    expect(result.code).toContain("a.test");
+    expect(result.code).toContain("c.test");
+    expect(result.code).not.toContain("b.test");
+
+    const none = assembleBatch(j, results, registry, {
+      ...real,
+      emit: () => {
+        throw "nothing works";
+      },
+    });
+    expect(none.failures).toHaveLength(3);
+    expect(none.failures[0]!.message).toBe("nothing works");
+    expect(none.files).toEqual([]);
+  });
+
   it("gives no pom.xml when every request failed", () => {
     const j = job(["curl https://a.test"]);
     const result = assembleBatch(j, [{ ok: false, name: "Request 1", message: "x\ny" }], []);

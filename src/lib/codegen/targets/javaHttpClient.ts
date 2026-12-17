@@ -42,8 +42,13 @@ interface Needs {
   insecure: boolean;
   proxyAuth: boolean;
   enc: boolean;
-  retryLimit: number | null;
+  /** The redirect limit of each test that follows redirects (-L): --max-redirs, or curl's default. */
+  redirectLimits: number[];
 }
+
+/** curl's own limit when -L is given without --max-redirs; the JDK's default is 5. */
+const CURL_MAX_REDIRS = 50;
+const JDK_MAX_REDIRS = 5;
 
 function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: string[]): string[] {
   const m = test.model;
@@ -147,8 +152,10 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
       ? ".followRedirects(HttpClient.Redirect.NORMAL)"
       : ".followRedirects(HttpClient.Redirect.NEVER)  // curl follows redirects only with -L"
   );
-  if (m.followRedirects && m.maxRedirects !== null && m.maxRedirects >= 0)
-    needs.retryLimit = Math.max(needs.retryLimit ?? 0, m.maxRedirects);
+  if (m.followRedirects)
+    needs.redirectLimits.push(
+      m.maxRedirects !== null && m.maxRedirects >= 0 ? m.maxRedirects : CURL_MAX_REDIRS
+    );
   if (m.connectMs) {
     imp("java.time.Duration");
     client.push(`.connectTimeout(Duration.ofMillis(${m.connectMs}))`);
@@ -347,7 +354,7 @@ export function emit(
     insecure: false,
     proxyAuth: false,
     enc: false,
-    retryLimit: null,
+    redirectLimits: [],
   };
   const testWarnings: string[][] = [];
   const methods = tests.map((t) => {
@@ -376,10 +383,17 @@ export function emit(
       "        // -k: also skip the host name check (the JDK reads this once, before the first client is built)",
       '        System.setProperty("jdk.internal.httpclient.disableHostnameVerification", "true");'
     );
-  if (needs.retryLimit !== null)
+  // The JDK has one redirect limit for the whole JVM, read when the first client is built.
+  const limits = [...new Set(needs.redirectLimits)];
+  const retryLimit = limits.length ? Math.max(...limits) : JDK_MAX_REDIRS;
+  if (retryLimit !== JDK_MAX_REDIRS)
     statics.push(
-      `        // Follow at most ${needs.retryLimit} redirects (--max-redirs)`,
-      `        System.setProperty("jdk.httpclient.redirects.retrylimit", "${needs.retryLimit}");`
+      `        // Follow at most ${retryLimit} redirects (--max-redirs, or curl's default of ${CURL_MAX_REDIRS} with -L)`,
+      `        System.setProperty("jdk.httpclient.redirects.retrylimit", "${retryLimit}");`
+    );
+  if (limits.length > 1)
+    warnings.push(
+      `The tests follow different numbers of redirects (${limits.sort((a, b) => a - b).join(", ")}). Java's HttpClient has one limit for the whole JVM, so every test follows up to ${retryLimit}.`
     );
 
   const helpers: string[][] = [];
