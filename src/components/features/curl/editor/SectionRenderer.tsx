@@ -3,10 +3,22 @@ import { AccordionItem, AccordionTrigger, AccordionContent } from "@/components/
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MethodBadge } from "@/components/ui/method-badge";
-import { Plus, Trash2, FileText, Globe, List, Shield, Flag, Settings, Link2, Cookie } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  FileText,
+  Globe,
+  List,
+  Shield,
+  Flag,
+  Settings,
+  Link2,
+  Cookie,
+} from "lucide-react";
 import { useEditorContext } from "./EditorContext";
 import EditableField from "./EditableField";
 import { encodePath } from "@/lib/utils/fieldPath";
+import { fieldLabel, usesPlainLabels } from "@/lib/utils/fieldLabels";
 import { useSectionHeadingLevel } from "@/components/layout/PageHeading";
 
 // Section styling config — static, never changes
@@ -32,6 +44,43 @@ const sectionStyles: Record<string, { icon: typeof Globe; borderColor: string }>
   data: { icon: FileText, borderColor: "border-l-indigo-500" },
 };
 
+interface Row {
+  key: string;
+  segments: string[];
+  value: unknown;
+}
+
+const isGroup = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * The rows of a keyed section. The parser nests some settings one level (`proxy_config.basic.proxy`); those
+ * groups are opened so each setting is its own row instead of a block of JSON. `location` is curl's name for
+ * the same switch as `follow_redirects`, so only one of them is shown.
+ */
+function sectionRows(
+  sectionKey: string,
+  data: Record<string, unknown>,
+  isTopLevel: boolean
+): Row[] {
+  const rows: Row[] = [];
+  const flatten = sectionKey.endsWith("_config");
+  for (const [key, value] of Object.entries(data)) {
+    if (value === null || value === undefined) continue;
+    if (flatten && isGroup(value)) {
+      for (const [inner, v] of Object.entries(value)) {
+        if (v === null || v === undefined || v === false || v === "") continue;
+        rows.push({ key: inner, segments: [sectionKey, key, inner], value: v });
+      }
+      continue;
+    }
+    rows.push({ key, segments: isTopLevel ? [key] : [sectionKey, key], value });
+  }
+  if (rows.some((r) => r.key === "follow_redirects"))
+    return rows.filter((r) => r.key !== "location");
+  return rows;
+}
+
 interface SectionRendererProps {
   title: string;
   sectionKey: string;
@@ -40,19 +89,39 @@ interface SectionRendererProps {
   isFlagsSection?: boolean;
 }
 
-function SectionRenderer({ title, sectionKey, data, isTopLevel = false, isFlagsSection = false }: SectionRendererProps) {
+function SectionRenderer({
+  title,
+  sectionKey,
+  data,
+  isTopLevel = false,
+  isFlagsSection = false,
+}: SectionRendererProps) {
   const { hasActiveFlags, getActiveFlags, handleAddEntry, requestConfirm, deleteSingle } =
     useEditorContext();
   const sectionLevel = useSectionHeadingLevel();
+  const plainLabels = usesPlainLabels(sectionKey);
 
-  const isEmpty = !data || (Array.isArray(data) ? data.length === 0 : Object.keys(data as object).length === 0);
+  const isEmpty =
+    !data || (Array.isArray(data) ? data.length === 0 : Object.keys(data as object).length === 0);
   const isFlagType = isFlagsSection || sectionKey === "ssl_config";
-  const hasNoFlags = isFlagType && (!data || (!hasActiveFlags(data) && Object.keys((data as object) || {}).length === 0));
+  const hasNoFlags =
+    isFlagType &&
+    (!data || (!hasActiveFlags(data) && Object.keys((data as object) || {}).length === 0));
 
-  const style = sectionStyles[sectionKey] || { icon: FileText, borderColor: "border-l-muted-foreground" };
+  const style = sectionStyles[sectionKey] || {
+    icon: FileText,
+    borderColor: "border-l-muted-foreground",
+  };
   const SectionIcon = style.icon;
-  const entryCount = isEmpty ? 0 : Array.isArray(data) ? data.length : Object.keys(data as object).length;
-  const method = sectionKey === "request" ? (data as { method?: unknown } | null)?.method : undefined;
+  const entryCount = isEmpty
+    ? 0
+    : Array.isArray(data)
+      ? data.length
+      : isFlagsSection
+        ? Object.keys(data as object).length
+        : sectionRows(sectionKey, data as Record<string, unknown>, isTopLevel).length;
+  const method =
+    sectionKey === "request" ? (data as { method?: unknown } | null)?.method : undefined;
 
   return (
     <AccordionItem value={sectionKey} className={`border-l-2 ${style.borderColor} pl-2`}>
@@ -89,7 +158,11 @@ function SectionRenderer({ title, sectionKey, data, isTopLevel = false, isFlagsS
           <SectionIcon className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
           {title}
           {/* Decorative count: kept out of the trigger's accessible name (QU-3). */}
-          <Badge variant="secondary" aria-hidden="true" aria-label={`${entryCount} ${entryCount === 1 ? "entry" : "entries"}`}>
+          <Badge
+            variant="secondary"
+            aria-hidden="true"
+            aria-label={`${entryCount} ${entryCount === 1 ? "entry" : "entries"}`}
+          >
             {entryCount}
           </Badge>
           {typeof method === "string" && method && <MethodBadge method={method} />}
@@ -102,23 +175,27 @@ function SectionRenderer({ title, sectionKey, data, isTopLevel = false, isFlagsS
           ) : (
             <div className="flex flex-wrap gap-2">
               {(isFlagsSection
-                ? getActiveFlags(data)
-                : Object.keys((data as Record<string, unknown>) || {}).filter(
-                    k => (data as Record<string, unknown>)[k],
+                ? getActiveFlags(data).map(
+                    (flag): Row => ({ key: flag, segments: [sectionKey, flag], value: true })
                   )
-              ).map(flag => (
+                : sectionRows(sectionKey, (data as Record<string, unknown>) || {}, false).filter(
+                    (r) => r.value
+                  )
+              ).map(({ key: flag, segments }) => (
                 <div
-                  key={flag}
+                  key={segments.join(".")}
                   className="flex items-center gap-2 px-3 py-1.5 bg-accent text-accent-foreground rounded-full text-sm"
                 >
                   <span className="w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
-                  <span className="font-mono">{flag}</span>
+                  <span className={isFlagsSection ? "font-mono" : undefined}>
+                    {isFlagsSection ? flag : fieldLabel(flag)}
+                  </span>
                   <Button
                     variant="ghost"
                     size="icon"
                     className="h-4 w-4 ml-1"
-                    onClick={() => deleteSingle([sectionKey, flag])}
-                    aria-label={`Delete flag ${flag}`}
+                    onClick={() => deleteSingle(segments)}
+                    aria-label={`Delete flag ${isFlagsSection ? flag : fieldLabel(flag)}`}
                   >
                     <Trash2 className="h-3 w-3 text-destructive" />
                   </Button>
@@ -139,19 +216,20 @@ function SectionRenderer({ title, sectionKey, data, isTopLevel = false, isFlagsS
                     path={encodePath([sectionKey, String(idx)])}
                   />
                 ))
-              : Object.entries(data as Record<string, unknown>)
-                  .filter(([, value]) => value !== null && value !== undefined)
-                  .map(([key, value]) => {
-                    const fieldPath = encodePath(isTopLevel ? [key] : [sectionKey, key]);
+              : sectionRows(sectionKey, data as Record<string, unknown>, isTopLevel).map(
+                  ({ key, segments, value }) => {
+                    const fieldPath = encodePath(segments);
                     return (
                       <EditableField
                         key={fieldPath}
-                        label={key}
+                        label={plainLabels ? fieldLabel(key) : key}
+                        name={key}
                         value={value}
                         path={fieldPath}
                       />
                     );
-                  })}
+                  }
+                )}
           </div>
         )}
       </AccordionContent>

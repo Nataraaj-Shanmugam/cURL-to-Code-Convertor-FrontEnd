@@ -5,26 +5,32 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertCircle, MessageSquare, ShieldAlert } from "lucide-react";
-import { curlApi, generationErrorMessage } from "@/lib/api/curl";
+import { generateResponse } from "@/lib/codegen";
+import { TARGETS, targetInfo, usesJavaFramework, type TargetId } from "@/lib/codegen/targets/info";
 import type { ParsedCurl } from "@/types/curl";
 import FeedbackDialog from "@/components/features/feedback/FeedbackDialog";
 import { collectSecretValues, countVisibleRedactions } from "@/lib/utils/redaction";
+import { loadCodegenChoices, saveCodegenChoices } from "@/lib/utils/codegenChoices";
 import { detectDataFormat } from "@/lib/utils/dataFormatDetector";
 import {
   ADVANCED_FIELDS,
   DEFAULT_FORM,
   buildGenerateConfig,
+  effectiveOption,
+  generateForTarget,
   isNonBodyMethod,
+  isRestAssured,
   readGenerateResponse,
   requestSignature,
   validateForm,
   type CodeGenForm,
   type FormField,
   type GeneratedResult,
+  type TestFramework,
 } from "@/lib/utils/codeGeneration";
 import { RadioGroup } from "@/components/ui/radio-group";
 import RadioCard from "./codegen/RadioCard";
-import AdvancedSection from "./codegen/AdvancedSection";
+import AdvancedSection, { SELECT_CLASS } from "./codegen/AdvancedSection";
 import ResultPanel from "./codegen/ResultPanel";
 
 interface CodeGenerationDialogProps {
@@ -57,8 +63,17 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   );
 }
 
-function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisabled }: CodeGenerationDialogProps) {
-  const [form, setForm] = useState<CodeGenForm>(DEFAULT_FORM);
+function CodeGenerationDialogInner({
+  open,
+  onOpenChange,
+  parsedData,
+  isPojoDisabled,
+}: CodeGenerationDialogProps) {
+  // Opens on the last generation type and language picked (a full REST Assured class the first time).
+  const [form, setForm] = useState<CodeGenForm>(() => ({
+    ...DEFAULT_FORM,
+    ...loadCodegenChoices(),
+  }));
   const [touched, setTouched] = useState<ReadonlySet<FormField>>(new Set());
   const [attempted, setAttempted] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -66,14 +81,14 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
 
   const [currentStep, setCurrentStep] = useState<"config" | "result">("config");
   const [result, setResult] = useState<GeneratedResult | null>(null);
-  const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState("");
+  const [generating, setGenerating] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  /** Counts generate runs, so a run that finishes after the request changed (or after a newer run) is dropped. */
+  const runRef = useRef(0);
 
   const errorRef = useRef<HTMLDivElement>(null);
   const resultHeadingRef = useRef<HTMLSpanElement>(null);
-  // Every generate/cancel/close/request-change bumps this; a response only counts if it still matches.
-  const requestId = useRef(0);
 
   const secretValues = useMemo(() => collectSecretValues(parsedData), [parsedData]);
   const redactedCount = countVisibleRedactions(parsedData);
@@ -84,7 +99,7 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
   // Errors are derived from the fields in use right now, never stored (a hidden field cannot block Generate).
   const errors = validateForm(form, { pojoDisabled });
   const shownErrors = Object.fromEntries(
-    Object.entries(errors).filter(([field]) => attempted || touched.has(field as FormField)),
+    Object.entries(errors).filter(([field]) => attempted || touched.has(field as FormField))
   ) as Partial<Record<FormField, string>>;
   const errorCount = Object.keys(errors).length;
 
@@ -101,14 +116,12 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
   useEffect(() => {
     if (lastSignature.current === signature) return;
     lastSignature.current = signature;
-    requestId.current++;
-    setIsGenerating(false);
+    runRef.current++;
+    setGenerating(false);
     setResult(null);
     setCurrentStep("config");
     setError("");
   }, [signature]);
-
-  useEffect(() => () => void requestId.current++, []);
 
   // Move focus to the result area when generation completes so screen readers announce it
   useEffect(() => {
@@ -139,30 +152,33 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
       return;
     }
 
-    const id = ++requestId.current;
-    setIsGenerating(true);
-    try {
-      const config = buildGenerateConfig(form, { dataFormat: effectiveFormat, pojoDisabled });
-      const response = await curlApi.generateFromParsed(parsedData, config);
-      if (id !== requestId.current) return; // cancelled, closed or superseded: ignore the late result
-      if (response.success) {
-        setResult(readGenerateResponse(response, config));
+    // Generation runs in the browser. REST Assured is synchronous; another target's generator is loaded first.
+    const run = ++runRef.current;
+    const fail = (err: unknown) => {
+      const reason = err instanceof Error && err.message ? `: ${err.message}` : ".";
+      setError(`Code could not be generated${reason}`);
+    };
+    if (restAssured) {
+      try {
+        const config = buildGenerateConfig(form, { dataFormat: effectiveFormat, pojoDisabled });
+        setResult(readGenerateResponse(generateResponse(parsedData, config), config));
         setCurrentStep("result");
-      } else {
-        setError("Failed to generate code: " + generationErrorMessage(response.error));
+      } catch (err: unknown) {
+        fail(err);
       }
-    } catch (err: unknown) {
-      if (id !== requestId.current) return;
-      setError(err instanceof Error ? err.message : "Failed to generate code. Please try again.");
-    } finally {
-      if (id === requestId.current) setIsGenerating(false);
+      return;
     }
-  };
-
-  /** Stop waiting for the response. The request itself finishes in the background; its result is dropped. */
-  const cancelGeneration = () => {
-    requestId.current++;
-    setIsGenerating(false);
+    setGenerating(true);
+    try {
+      const next = await generateForTarget(form, parsedData);
+      if (run !== runRef.current) return;
+      setResult(next);
+      setCurrentStep("result");
+    } catch (err: unknown) {
+      if (run === runRef.current) fail(err);
+    } finally {
+      if (run === runRef.current) setGenerating(false);
+    }
   };
 
   const handleBack = () => {
@@ -172,15 +188,20 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
 
   /**
    * Closing keeps the config and any generated result (they are dropped only if the request is edited), so Esc or a
-   * stray click never throws work away. A call still in flight is cancelled.
+   * stray click never throws work away.
    */
-  const handleClose = () => {
-    if (isGenerating) cancelGeneration();
-    onOpenChange(false);
-  };
+  const handleClose = () => onOpenChange(false);
 
-  const selectOption = (option: "full" | "method") => patchForm({ option });
-  const fieldClass = (field: FormField) => `font-mono ${shownErrors[field] ? "border-destructive" : ""}`;
+  const selectOption = (option: "full" | "method") => {
+    patchForm({ option });
+    saveCodegenChoices({ option });
+  };
+  const restAssured = isRestAssured(form);
+  const option = effectiveOption(form);
+  const language = targetInfo(form.target).language;
+  const javaFramework = usesJavaFramework(form.target);
+  const fieldClass = (field: FormField) =>
+    `font-mono ${shownErrors[field] ? "border-destructive" : ""}`;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
@@ -200,13 +221,11 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
 
         {/* Screen-reader live region */}
         <div aria-live="polite" aria-atomic="true" className="sr-only">
-          {isGenerating
-            ? "Generating code, please wait…"
-            : currentStep === "result"
-              ? "Code generation complete. Review the generated code below."
-              : error
-                ? `Error: ${error}`
-                : ""}
+          {currentStep === "result"
+            ? "Code generation complete. Review the generated code below."
+            : error
+              ? `Error: ${error}`
+              : ""}
         </div>
 
         {redactedCount > 0 && (
@@ -216,8 +235,9 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
           >
             <ShieldAlert className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
             <span>
-              {redactedCount} secret value{redactedCount === 1 ? " was" : "s were"} redacted from this request and not
-              re-entered. The generated code will contain <code className="font-mono">[REDACTED]</code> in their place.
+              {redactedCount} secret value{redactedCount === 1 ? " was" : "s were"} redacted from
+              this request and not re-entered. The generated code will contain{" "}
+              <code className="font-mono">[REDACTED]</code> in their place.
             </span>
           </div>
         )}
@@ -225,39 +245,83 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
         {currentStep === "config" ? (
           <>
             <div className="space-y-6 overflow-y-auto flex-1 min-h-0 pr-2">
-              {/* Generation Type Selection */}
-              <div className="space-y-3">
-                <p id="generation-type-label" className="text-sm font-medium">
-                  Generation Type <span className="text-destructive">*</span>
-                </p>
-
-                <RadioGroup
-                  value={form.option}
-                  onValueChange={(next) => selectOption(next as "full" | "method")}
-                  aria-labelledby="generation-type-label"
-                  aria-required="true"
-                  aria-invalid={shownErrors.option ? true : undefined}
-                  aria-describedby={shownErrors.option ? "option-error" : undefined}
+              {/* Language and framework */}
+              <div className="space-y-2">
+                <label htmlFor="target" className="text-sm font-medium block">
+                  Language &amp; framework
+                </label>
+                <select
+                  id="target"
+                  className={`${SELECT_CLASS} max-w-sm`}
+                  value={form.target}
+                  onChange={(e) => {
+                    const target = e.target.value as TargetId;
+                    patchForm({ target });
+                    saveCodegenChoices({ target });
+                  }}
+                  aria-describedby="target-description"
                 >
-                  <RadioCard id="option-full" value="full" selected={form.option === "full"} title="Full Test Class">
-                    <p>Complete Java class with imports, @BeforeClass setup, and @Test method</p>
-                  </RadioCard>
-                  <RadioCard id="option-method" value="method" selected={form.option === "method"} title="Test Method Only">
-                    <p>Just the @Test method with required imports</p>
-                  </RadioCard>
-                </RadioGroup>
-                <FieldError id="option-error" message={shownErrors.option} />
+                  {TARGETS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                <p id="target-description" className="text-xs text-muted-foreground">
+                  {targetInfo(form.target).description}
+                </p>
               </div>
 
+              {/* Generation Type Selection (REST Assured only: the other targets write a whole test file) */}
+              {restAssured && (
+                <div className="space-y-3">
+                  <p id="generation-type-label" className="text-sm font-medium">
+                    Generation Type <span className="text-destructive">*</span>
+                  </p>
+
+                  <RadioGroup
+                    value={form.option}
+                    onValueChange={(next) => selectOption(next as "full" | "method")}
+                    aria-labelledby="generation-type-label"
+                    aria-required="true"
+                    aria-invalid={shownErrors.option ? true : undefined}
+                    aria-describedby={shownErrors.option ? "option-error" : undefined}
+                  >
+                    <RadioCard
+                      id="option-full"
+                      value="full"
+                      selected={form.option === "full"}
+                      title="Full Test Class"
+                    >
+                      <p>Complete Java class with imports, @BeforeClass setup, and @Test method</p>
+                    </RadioCard>
+                    <RadioCard
+                      id="option-method"
+                      value="method"
+                      selected={form.option === "method"}
+                      title="Test Method Only"
+                    >
+                      <p>Just the @Test method with required imports</p>
+                    </RadioCard>
+                  </RadioGroup>
+                  <FieldError id="option-error" message={shownErrors.option} />
+                </div>
+              )}
+
               {/* Configuration Options */}
-              {form.option && (
+              {option && (
                 <div className="space-y-4 p-4 border rounded-lg bg-muted/30">
                   <h3 className="font-semibold text-sm">Configuration</h3>
 
-                  {form.option === "full" && (
+                  {option === "full" && (
                     <div>
                       <label htmlFor="class-name" className="text-sm font-medium mb-2 block">
-                        Test Class Name <span className="text-destructive">*</span>
+                        {language === "java"
+                          ? "Test Class Name"
+                          : language === "typescript"
+                            ? "Test Suite Name"
+                            : "Test Module Name"}{" "}
+                        <span className="text-destructive">*</span>
                       </label>
                       <Input
                         id="class-name"
@@ -269,12 +333,20 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                         aria-describedby={shownErrors.className ? "class-name-error" : undefined}
                       />
                       <FieldError id="class-name-error" message={shownErrors.className} />
+                      {language !== "java" && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {language === "typescript"
+                            ? "Names the test.describe block and the spec file (ApiTest → api-test.spec.ts)"
+                            : "Names the test file (ApiTest → test_api_test.py)"}
+                        </p>
+                      )}
                     </div>
                   )}
 
                   <div>
                     <label htmlFor="method-name" className="text-sm font-medium mb-2 block">
-                      Method Name <span className="text-destructive">*</span>
+                      {language === "java" ? "Method Name" : "Test Name"}{" "}
+                      <span className="text-destructive">*</span>
                     </label>
                     <Input
                       id="method-name"
@@ -286,54 +358,76 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                       aria-describedby={shownErrors.methodName ? "method-name-error" : undefined}
                     />
                     <FieldError id="method-name-error" message={shownErrors.methodName} />
-                  </div>
-
-                  {/* POJO Generation */}
-                  <div className={`space-y-3 p-3 border rounded-md ${pojoDisabled ? "opacity-60" : ""}`}>
-                    <label className={`flex items-start gap-3 ${pojoDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}>
-                      <Checkbox
-                        checked={form.needPojo && !pojoDisabled}
-                        disabled={pojoDisabled}
-                        onCheckedChange={(checked) => patchForm({ needPojo: !!checked })}
-                        className="mt-0.5"
-                        aria-label="Generate POJO Classes"
-                      />
-                      <div className="flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium">Generate POJO Classes</span>
-                          {pojoDisabled && (
-                            <Badge variant="secondary" className="text-xs">
-                              Not available for GET/DELETE/HEAD
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Create Lombok-based POJOs with @Data and @Builder annotations
-                        </p>
-                      </div>
-                    </label>
-
-                    {form.needPojo && !pojoDisabled && (
-                      <div className="pl-7 pt-2">
-                        <label htmlFor="pojo-class-name" className="text-sm font-medium mb-2 block">
-                          POJO Class Name <span className="text-destructive">*</span>
-                        </label>
-                        <Input
-                          id="pojo-class-name"
-                          value={form.pojoClassName}
-                          onChange={(e) => patchForm({ pojoClassName: e.target.value }, "pojoClassName")}
-                          placeholder="RequestBody"
-                          className={fieldClass("pojoClassName")}
-                          aria-invalid={!!shownErrors.pojoClassName}
-                          aria-describedby={shownErrors.pojoClassName ? "pojo-class-name-error" : undefined}
-                        />
-                        <FieldError id="pojo-class-name-error" message={shownErrors.pojoClassName} />
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Base name for your POJO classes (e.g., UserRequest, OrderDetails)
-                        </p>
-                      </div>
+                    {language === "python" && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Written in snake_case with a test_ prefix (testApiRequest →
+                        test_api_request)
+                      </p>
                     )}
                   </div>
+
+                  {/* POJO Generation (REST Assured only) */}
+                  {restAssured && (
+                    <div
+                      className={`space-y-3 p-3 border rounded-md ${pojoDisabled ? "opacity-60" : ""}`}
+                    >
+                      <label
+                        className={`flex items-start gap-3 ${pojoDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+                      >
+                        <Checkbox
+                          checked={form.needPojo && !pojoDisabled}
+                          disabled={pojoDisabled}
+                          onCheckedChange={(checked) => patchForm({ needPojo: !!checked })}
+                          className="mt-0.5"
+                          aria-label="Generate POJO Classes"
+                        />
+                        <div className="flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium">Generate POJO Classes</span>
+                            {pojoDisabled && (
+                              <Badge variant="secondary" className="text-xs">
+                                Not available for GET/DELETE/HEAD
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Create Lombok-based POJOs with @Data and @Builder annotations
+                          </p>
+                        </div>
+                      </label>
+
+                      {form.needPojo && !pojoDisabled && (
+                        <div className="pl-7 pt-2">
+                          <label
+                            htmlFor="pojo-class-name"
+                            className="text-sm font-medium mb-2 block"
+                          >
+                            POJO Class Name <span className="text-destructive">*</span>
+                          </label>
+                          <Input
+                            id="pojo-class-name"
+                            value={form.pojoClassName}
+                            onChange={(e) =>
+                              patchForm({ pojoClassName: e.target.value }, "pojoClassName")
+                            }
+                            placeholder="RequestBody"
+                            className={fieldClass("pojoClassName")}
+                            aria-invalid={!!shownErrors.pojoClassName}
+                            aria-describedby={
+                              shownErrors.pojoClassName ? "pojo-class-name-error" : undefined
+                            }
+                          />
+                          <FieldError
+                            id="pojo-class-name-error"
+                            message={shownErrors.pojoClassName}
+                          />
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Base name for your POJO classes (e.g., UserRequest, OrderDetails)
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Additional Options */}
                   <div className="space-y-3">
@@ -346,7 +440,9 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                       />
                       <div className="flex-1">
                         <span className="text-sm font-medium">Include Assertions</span>
-                        <p className="text-xs text-muted-foreground mt-1">Add TestNG assertions for response validation</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Fail the test when the response status differs from the expected one
+                        </p>
                       </div>
                     </label>
 
@@ -365,7 +461,9 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                           max="599"
                           className={`w-32 ${shownErrors.statusCode ? "border-destructive" : ""}`}
                           aria-invalid={!!shownErrors.statusCode}
-                          aria-describedby={shownErrors.statusCode ? "status-code-error" : undefined}
+                          aria-describedby={
+                            shownErrors.statusCode ? "status-code-error" : undefined
+                          }
                         />
                         <FieldError id="status-code-error" message={shownErrors.statusCode} />
                       </div>
@@ -380,10 +478,69 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                       />
                       <div className="flex-1">
                         <span className="text-sm font-medium">Include Logging</span>
-                        <p className="text-xs text-muted-foreground mt-1">Add console output for debugging</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Add console output for debugging
+                        </p>
                       </div>
                     </label>
                   </div>
+
+                  {/* Test style */}
+                  <fieldset className="space-y-3">
+                    <legend className="text-sm font-medium mb-1">Test style</legend>
+                    {javaFramework && (
+                      <div className="max-w-xs">
+                        <label
+                          htmlFor="test-framework"
+                          className="text-xs text-muted-foreground mb-1 block"
+                        >
+                          Test framework
+                        </label>
+                        <select
+                          id="test-framework"
+                          className={SELECT_CLASS}
+                          value={form.testFramework}
+                          onChange={(e) =>
+                            patchForm({ testFramework: e.target.value as TestFramework })
+                          }
+                        >
+                          <option value="testng">TestNG</option>
+                          <option value="junit5">JUnit 5</option>
+                        </select>
+                      </div>
+                    )}
+                    {(
+                      [
+                        ...(restAssured
+                          ? ([
+                              [
+                                "fluentStyle",
+                                "given / when / then style",
+                                "Write the request as one given().when().then() chain",
+                              ],
+                            ] as const)
+                          : []),
+                        [
+                          "secretsAsEnv",
+                          "Read secrets from environment variables",
+                          "Tokens, passwords and secret headers stay out of the code",
+                        ],
+                      ] as const
+                    ).map(([key, label, hint]) => (
+                      <label key={key} className="flex items-start gap-3 cursor-pointer">
+                        <Checkbox
+                          checked={form[key]}
+                          onCheckedChange={(checked) => patchForm({ [key]: !!checked })}
+                          className="mt-0.5"
+                          aria-label={label}
+                        />
+                        <div className="flex-1">
+                          <span className="text-sm font-medium">{label}</span>
+                          <p className="text-xs text-muted-foreground mt-1">{hint}</p>
+                        </div>
+                      </label>
+                    ))}
+                  </fieldset>
 
                   <AdvancedSection
                     open={advancedOpen}
@@ -417,13 +574,13 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                 <Button variant="outline" onClick={handleClose}>
                   Cancel
                 </Button>
-                {isGenerating && (
-                  <Button variant="outline" onClick={cancelGeneration}>
-                    Stop waiting
-                  </Button>
-                )}
-                <Button onClick={handleGenerateCodeWithConfig} disabled={!form.option || isGenerating} className="bg-primary">
-                  {isGenerating ? "Generating..." : "Generate Code"}
+                <Button
+                  onClick={() => void handleGenerateCodeWithConfig()}
+                  disabled={!option || generating}
+                  aria-busy={generating || undefined}
+                  className="bg-primary"
+                >
+                  {generating ? "Generating…" : "Generate Code"}
                 </Button>
               </div>
             </div>

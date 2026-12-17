@@ -1,4 +1,4 @@
-import type { ParsedCurl, CodeGenConfig } from "@/types/curl";
+import type { ParsedCurl } from "@/types/curl";
 
 /** A cURL command that parsed successfully, before it becomes an editable batch item. */
 export interface ParsedCurlEntry {
@@ -12,8 +12,6 @@ export interface BatchParseFailure {
   index: number;
   curl: string;
   message: string;
-  /** Set when another attempt could succeed (network error, timeout, waking backend). */
-  retryable?: boolean;
 }
 
 export interface BatchItem {
@@ -22,7 +20,6 @@ export interface BatchItem {
   parsed: ParsedCurl;
   /** The normalised request as it was loaded; `parsed` differing from it means the item was edited. */
   baseline?: ParsedCurl;
-  config: CodeGenConfig;
   name: string;
 }
 

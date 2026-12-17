@@ -3,7 +3,7 @@
  */
 
 export interface ParsedCurl {
-  // Core fields — always returned by BE /api/parse
+  // Core fields: always set by the parser (src/lib/curl)
   method: string;
   url?: string;
   base_url: string;
@@ -14,7 +14,17 @@ export interface ParsedCurl {
   headers?: Record<string, string>;
   data?: string | object;
   form_data?: Record<string, unknown>;
+  /** `-F 'field=value;type=…'`: the part's content type, by field name. */
+  form_data_types?: Record<string, string>;
+  form_files?: Record<string, string>;
+  form_file_types?: Record<string, string>;
   cookies?: Record<string, unknown>;
+  /** The body as given (before --data-urlencode parts are added). */
+  data_raw?: string;
+  data_type?: "json" | "form-urlencoded" | "raw" | "multipart";
+  data_file?: string;
+  cookie_file?: string;
+  warnings?: string[];
 
   // Config sections — returned by BE as grouped objects
   auth_config?: Record<string, unknown>;
@@ -40,41 +50,8 @@ export interface ParsedCurl {
   meta?: Record<string, unknown> | null;
 }
 
-
-export interface MultipartField {
-  name: string;
-  value: string | File;
-  filename?: string;
-  contentType?: string;
-}
-
-export interface ParsedCurlResponse {
-  success: boolean;
-  data: ParsedCurl;
-  meta?: Record<string, unknown>;
-  error?: ApiError;
-}
-
-export type FilterState = Record<string, boolean>;
-
-// API Error type matching backend v2.0.0
-export interface ApiError {
-  code: string;
-  message: string;
-  details?: unknown;
-}
-
-// API Response wrapper type
-export interface ApiResponse<T = unknown> {
-  success: boolean;
-  data?: T;
-  error?: ApiError | string;
-  message?: string;
-  meta?: Record<string, unknown>;
-}
-
-// Code generation response from backend v2.0.0. Field names are production's (origin/master):
-// generated_code, pojo_code, pomXml; pojo_classes / complete_code are optional extras.
+// What the browser generator returns (src/lib/codegen): the field names of the 3.0 back end's response,
+// generated_code, pojo_code, pomXml, plus pojo_classes / complete_code and env_example.
 export interface CodeGenerationResponse {
   success: boolean;
   generated_code?: string;
@@ -84,10 +61,12 @@ export interface CodeGenerationResponse {
   /** Generated pom.xml (full POM or dependencies only, as requested in config.pomConfig). */
   pomXml?: string;
   warnings?: string[];
+  /** Dependencies a method-only snippet needs, when no pom.xml was asked for. */
+  pom_dependencies?: string;
+  /** Names of the environment variables the test reads (secrets as environment variables). */
+  env_example?: string;
   structured_json?: unknown;
   language?: string;
-  error?: ApiError | string;
-  meta?: Record<string, unknown>;
 }
 
 // ---- POM / full generate contract (mirrors production's CodeGenerationConfig, origin/master) ----
@@ -126,8 +105,16 @@ export interface CodeGenerationConfig {
   needPojo: boolean;
   /** Base name of the generated POJO class; only sent when needPojo is true. */
   pojoClassName?: string;
+  /** given().when().then() in place of a RequestSpecification variable. */
   useFluentApi: boolean;
   includeRetry: boolean;
+  /** Attempts and delay (ms) when includeRetry is on; 3 and 1000 when absent. */
+  maxRetries?: number;
+  retryDelay?: number;
+  /** Test framework; TestNG when absent. */
+  testFramework?: "testng" | "junit5";
+  /** Read secret headers, cookies, query parameters, passwords and tokens from environment variables. */
+  secretsAsEnv?: boolean;
   testGroups?: string[];
   testPriority?: number;
   testDescription?: string;
@@ -138,13 +125,3 @@ export interface CodeGenerationConfig {
   pomConfig?: PomGenerationConfig;
 }
 
-// Code generation config matching backend v2.0.0
-export interface CodeGenConfig {
-  option: string;
-  className: string;
-  methodName: string;
-  assertionRequired: boolean;
-  statusCode: string;
-  loggingRequired: boolean;
-  needPojo: boolean;
-}

@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { MethodBadge } from "@/components/ui/method-badge";
 import EditorShell from "@/components/layout/EditorShell";
 import { Textarea } from "@/components/ui/textarea";
-import { X, Layers, ArrowLeft, AlertCircle, Loader2, Trash2 } from "lucide-react";
+import { X, Layers, ArrowLeft, AlertCircle, Trash2 } from "lucide-react";
 import { deriveItemPath, isItemEdited, useBatchEditor } from "@/lib/hooks/useBatchEditor";
 import { useUnsavedChangesGuard } from "@/lib/hooks/useUnsavedChangesGuard";
 import { parseCurlBatch } from "@/lib/utils/parseCurlBatch";
@@ -32,18 +32,15 @@ function FailedCommandRow({
 }) {
   const [curl, setCurl] = useState(failure.curl);
   const [message, setMessage] = useState(failure.message);
-  const [retrying, setRetrying] = useState(false);
   const [editing, setEditing] = useState(false);
   const number = failure.index + 1;
 
-  const retry = async () => {
+  const retry = () => {
     if (!curl.trim()) {
       setMessage("Enter a cURL command to parse");
       return;
     }
-    setRetrying(true);
-    const { items, failures } = await parseCurlBatch([curl]);
-    setRetrying(false);
+    const { items, failures } = parseCurlBatch([curl]);
     const entry = items[0];
     if (entry) onParsed(failure, entry);
     else setMessage(failures[0]?.message ?? "Failed to parse cURL");
@@ -69,11 +66,9 @@ function FailedCommandRow({
             size="sm"
             variant="outline"
             onClick={retry}
-            disabled={retrying}
             aria-label={`Retry command ${number}`}
             className="h-7 gap-1.5 text-xs bg-background text-foreground"
           >
-            {retrying && <Loader2 className="w-3 h-3 animate-spin" />}
             Retry
           </Button>
         </>

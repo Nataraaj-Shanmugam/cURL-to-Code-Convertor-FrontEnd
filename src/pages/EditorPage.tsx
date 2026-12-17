@@ -4,6 +4,8 @@ import { Terminal, ArrowRight, Clock } from "lucide-react";
 import EditorShell from "@/components/layout/EditorShell";
 import { useUnsavedChangesGuard } from "@/lib/hooks/useUnsavedChangesGuard";
 import UnsavedChangesDialog from "@/components/features/curl/UnsavedChangesDialog";
+import { loadPreviewOpen, savePreviewOpen } from "@/lib/codegen/previewSettings";
+import { SPLIT_PANE_QUERY, useMediaQuery } from "@/lib/hooks/useMediaQuery";
 import {
   EDITOR_STATE_TTL_MS,
   clearEditorRestore,
@@ -89,6 +91,20 @@ export default function EditorPage() {
   // Unsaved edits: native prompt on unload and a confirm dialog on in-app navigation, both only
   // while the editor reports real changes against its normalised original.
   const [isDirty, setIsDirty] = useState(false);
+
+  // The live code sits beside the editor on wide screens, so the page widens with it.
+  const wide = useMediaQuery(SPLIT_PANE_QUERY);
+  const [previewOpen, setPreviewOpen] = useState(loadPreviewOpen);
+  const livePreview = useMemo(
+    () => ({
+      open: previewOpen,
+      onOpenChange: (open: boolean) => {
+        setPreviewOpen(open);
+        savePreviewOpen(open);
+      },
+    }),
+    [previewOpen]
+  );
   const { isBlocked, stay, leave } = useUnsavedChangesGuard(isDirty);
 
   const handleClearSaved = () => {
@@ -161,7 +177,7 @@ export default function EditorPage() {
   }
 
   return (
-    <EditorShell>
+    <EditorShell className={wide && previewOpen ? "max-w-[96rem]" : undefined}>
       <Suspense fallback={<EditorSkeleton />}>
         <ParsedCurlEditor
           initialData={parsed}
@@ -170,6 +186,7 @@ export default function EditorPage() {
           onBack={handleBack}
           onChange={noteActivity}
           onDirtyChange={setIsDirty}
+          livePreview={livePreview}
         />
       </Suspense>
       <UnsavedChangesDialog open={isBlocked} onStay={handleStay} onLeave={handleLeave} />

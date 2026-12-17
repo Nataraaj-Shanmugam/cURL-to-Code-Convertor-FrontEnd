@@ -5,7 +5,7 @@ import { renderHook, act } from '@testing-library/react';
 import ParsedCurlEditor from '@/components/features/curl/ParsedCurlEditor';
 import { useParsedCurlEditor } from '@/lib/hooks/useParsedCurlEditor';
 import { render } from '../test-utils';
-import { mockParsedCurl } from '../mocks/handlers';
+import { mockParsedCurl } from '../fixtures/parsedCurl';
 import type { ParsedCurl } from '@/types/curl';
 
 const parsed = mockParsedCurl as unknown as ParsedCurl;

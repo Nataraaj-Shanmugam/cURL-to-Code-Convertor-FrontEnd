@@ -80,15 +80,17 @@ test.describe('Accessibility', () => {
     await expect(page.getByText('Generated Code', { exact: true })).toBeVisible({ timeout: 10_000 });
 
     // Tab list should have proper role
-    const tablist = page.locator('[role="tablist"]');
+    // Scoped to the dialog: on a wide screen the live code beside the editor has tabs too.
+    const dialog = page.getByRole('dialog');
+    const tablist = dialog.locator('[role="tablist"]');
     await expect(tablist).toBeVisible();
 
     // Tabs should have role="tab" and aria-selected
-    const testTab = page.getByRole('tab', { name: /Test Code/i });
+    const testTab = dialog.getByRole('tab', { name: /Test Code/i });
     await expect(testTab).toHaveAttribute('aria-selected', 'true');
 
     // Tab panel should exist
-    const tabpanel = page.locator('[role="tabpanel"]');
+    const tabpanel = dialog.locator('[role="tabpanel"]');
     await expect(tabpanel).toBeVisible();
   });
 

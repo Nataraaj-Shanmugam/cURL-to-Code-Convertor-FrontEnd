@@ -7,7 +7,13 @@ import { Edit2, Trash2, Save, ChevronDown, ChevronRight } from "lucide-react";
 import { useEditorContext, useFieldState } from "./EditorContext";
 import { ROW_ACTIONS_VISIBILITY } from "./rowActions";
 import { RevealToggle, MaskedString } from "./SecretValue";
-import { MASK, countRedactions, isSecretField, redactFieldValue } from "@/lib/utils/redaction";
+import {
+  MASK,
+  countRedactions,
+  isSecretField,
+  redactFieldValue,
+  secretReason,
+} from "@/lib/utils/redaction";
 import { decodePath, encodePath, toDisplayPath } from "@/lib/utils/fieldPath";
 
 interface BodyFieldNodeProps {
@@ -57,9 +63,10 @@ function BodyChildListImpl({ value, path, level, bracketIndices = true }: BodyCh
             variant="ghost"
             size="sm"
             className="h-7 text-xs text-muted-foreground"
-            onClick={() => setLimit(l => l + BODY_CHILD_PAGE)}
+            onClick={() => setLimit((l) => l + BODY_CHILD_PAGE)}
           >
-            Show {Math.min(BODY_CHILD_PAGE, remaining)} more ({remaining.toLocaleString()} not shown)
+            Show {Math.min(BODY_CHILD_PAGE, remaining)} more ({remaining.toLocaleString()} not
+            shown)
           </Button>
         </div>
       )}
@@ -101,7 +108,11 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
             onClick={() => toggleBodyCollapse(path)}
             aria-label={isCollapsed ? `Expand ${fieldKey}` : `Collapse ${fieldKey}`}
           >
-            {isCollapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            {isCollapsed ? (
+              <ChevronRight className="h-3 w-3" />
+            ) : (
+              <ChevronDown className="h-3 w-3" />
+            )}
           </Button>
 
           <span className="font-mono text-sm font-semibold text-foreground">
@@ -153,20 +164,24 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
         {isEditing ? (
           <Input
             value={String(currentValue ?? "")}
-            onChange={e => handleEditChange(path, e.target.value)}
+            onChange={(e) => handleEditChange(path, e.target.value)}
             type={hidden ? "password" : "text"}
             autoComplete="off"
-            onFocus={needsReentry ? e => e.target.select() : undefined}
+            onFocus={needsReentry ? (e) => e.target.select() : undefined}
             aria-label={`Value of ${fieldKey}`}
             className="font-mono text-xs h-7"
           />
         ) : (
           <span className="font-mono text-sm text-foreground">
-            {hidden
-              ? <MaskedString text={`"${String(redactFieldValue(keyPath, value, { placeholder: MASK }))}"`} />
-              : typeof value === "string"
-                ? `"${value}"`
-                : String(value ?? "null")}
+            {hidden ? (
+              <MaskedString
+                text={`"${String(redactFieldValue(keyPath, value, { placeholder: MASK }))}"`}
+              />
+            ) : typeof value === "string" ? (
+              `"${value}"`
+            ) : (
+              String(value ?? "null")
+            )}
           </span>
         )}
         {needsReentry && (
@@ -174,7 +189,14 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
             Redacted: re-enter value
           </span>
         )}
-        {isSecret && <RevealToggle label={fieldKey} revealed={revealed} onToggle={() => setRevealed(r => !r)} />}
+        {isSecret && (
+          <RevealToggle
+            label={fieldKey}
+            reason={secretReason(keyPath, value)}
+            revealed={revealed}
+            onToggle={() => setRevealed((r) => !r)}
+          />
+        )}
       </div>
 
       <div className={`flex gap-0.5 ${ROW_ACTIONS_VISIBILITY}`}>

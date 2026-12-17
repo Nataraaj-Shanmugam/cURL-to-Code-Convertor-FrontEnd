@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ParsedCurlEditor from '@/components/features/curl/ParsedCurlEditor';
 import { render } from '../test-utils';
-import { mockParsedCurl } from '../mocks/handlers';
+import { mockParsedCurl } from '../fixtures/parsedCurl';
 import type { ParsedCurl } from '@/types/curl';
 
 const parsed = mockParsedCurl as unknown as ParsedCurl;

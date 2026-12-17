@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   encodePath, decodePath, toSegments, toPathId, isSafePath, isForbiddenSegment, getAtPath, hasPath, setAtPath,
-  deleteAtPath, compareForDeletion, toBracketPath, toDisplayPath,
+  deleteAtPath, compareForDeletion, toDisplayPath,
 } from '@/lib/utils/fieldPath';
 import { buildFullUrl, buildQueryString, encodePathValue, encodeQueryPart } from '@/lib/utils/urlBuilder';
 import { normalizeParsedCurl, splitUrl, syncRequestUrl, buildQueryString as reqQuery } from '@/lib/utils/requestUrl';
@@ -142,14 +142,6 @@ describe('fieldPath: set / delete', () => {
     const d: any = { a: [0, 1, 2, 3] };
     [['a', '0'], ['a', '2']].sort(compareForDeletion).forEach((s) => deleteAtPath(d, s));
     expect(d.a).toEqual([1, 3]);
-  });
-  it('toBracketPath uses brackets for arrays and dots for keys', () => {
-    const d = { items: [{ sku: 1, tags: ['a'] }] };
-    expect(toBracketPath(d, ['items', '0', 'sku'])).toBe('items[0].sku');
-    expect(toBracketPath(d, ['items', '0', 'tags', '0'])).toBe('items[0].tags[0]');
-    expect(toBracketPath([[1]], ['0', '0'])).toBe('[0][0]');
-    expect(toBracketPath(d, [])).toBe('');
-    expect(toBracketPath(d, ['gone', 'x'])).toBe('gone.x');
   });
 });
 

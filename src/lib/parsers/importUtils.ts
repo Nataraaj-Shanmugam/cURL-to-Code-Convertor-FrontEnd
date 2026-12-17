@@ -41,7 +41,7 @@ export async function parseInput(
   error?: string;
 }> {
   const trimmed = text.trim();
-  let parsed: unknown = null;
+  let parsed: unknown;
 
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {

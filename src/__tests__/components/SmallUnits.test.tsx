@@ -1,28 +1,16 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, renderHook } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider, useTheme } from '@/components/ui/theme-provider';
 import { DropdownMenuShortcut } from '@/components/ui/dropdown-menu';
 import { ErrorBoundary } from '@/components/ui/error-boundary';
 import NavBar from '@/components/layout/NavBar';
-import { useBackendStatus } from '@/contexts/BackendStatusContext';
 import { renderWithProviders } from '../test-utils';
 
 afterEach(() => {
   vi.restoreAllMocks();
   document.documentElement.className = '';
   localStorage.clear();
-});
-
-describe('useBackendStatus without a provider', () => {
-  it('assumes ready; retry is a no-op and waitUntilReady resolves immediately', async () => {
-    const { result } = renderHook(() => useBackendStatus());
-    expect(result.current.status).toBe('ready');
-    expect(result.current.wakingSince).toBeNull();
-    expect(result.current.retry()).toBeUndefined();
-    await expect(result.current.waitUntilReady()).resolves.toBeUndefined();
-    await expect(result.current.waitUntilReady(new AbortController().signal)).resolves.toBeUndefined();
-  });
 });
 
 describe('ThemeProvider wrapper', () => {

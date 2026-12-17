@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import ParsedCurlEditor from '@/components/features/curl/ParsedCurlEditor';
 import { render } from '../test-utils';
-import { mockParsedCurl } from '../mocks/handlers';
+import { mockParsedCurl } from '../fixtures/parsedCurl';
 import type { ParsedCurl } from '@/types/curl';
 
 // The real hook only changes `parsed` through internal state, so let a test swap

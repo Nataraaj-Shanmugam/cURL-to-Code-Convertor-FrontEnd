@@ -1,0 +1,3188 @@
+[
+ {
+  "id": "get-basic",
+  "curl": "curl https://api.example.com/users",
+  "tokens": [
+   "https://api.example.com/users"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/users",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users"
+  }
+ },
+ {
+  "id": "get-no-curl-prefix",
+  "curl": "https://api.example.com/users",
+  "tokens": [
+   "https://api.example.com/users"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/users",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users"
+  }
+ },
+ {
+  "id": "get-quoted-url",
+  "curl": "curl 'https://api.example.com/users?page=2&size=10'",
+  "tokens": [
+   "https://api.example.com/users?page=2&size=10"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/users?page=2&size=10",
+   "query_params": {
+    "page": "2",
+    "size": "10"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/users"
+  }
+ },
+ {
+  "id": "get-repeated-query",
+  "curl": "curl 'https://api.example.com/items?tag=a&tag=b&tag=c'",
+  "tokens": [
+   "https://api.example.com/items?tag=a&tag=b&tag=c"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/items?tag=a&tag=b&tag=c",
+   "query_params": {
+    "tag": [
+     "a",
+     "b",
+     "c"
+    ]
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/items"
+  }
+ },
+ {
+  "id": "get-encoded-query",
+  "curl": "curl 'https://api.example.com/search?q=hello%20world&name=J%C3%B6rg&plus=a+b'",
+  "tokens": [
+   "https://api.example.com/search?q=hello%20world&name=J%C3%B6rg&plus=a+b"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/search?q=hello%20world&name=J%C3%B6rg&plus=a+b",
+   "query_params": {
+    "q": "hello world",
+    "name": "Jörg",
+    "plus": "a b"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/search"
+  }
+ },
+ {
+  "id": "get-fragment",
+  "curl": "curl 'https://example.com/docs/page#section-2'",
+  "tokens": [
+   "https://example.com/docs/page#section-2"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com/docs/page#section-2",
+   "base_url": "https://example.com",
+   "endpoint": "/docs/page"
+  }
+ },
+ {
+  "id": "get-port",
+  "curl": "curl http://localhost:8080/health",
+  "tokens": [
+   "http://localhost:8080/health"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "http://localhost:8080/health",
+   "base_url": "http://localhost:8080",
+   "endpoint": "/health"
+  }
+ },
+ {
+  "id": "get-ipv6",
+  "curl": "curl 'http://[::1]:8080/status'",
+  "tokens": [
+   "http://[::1]:8080/status"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "http://[::1]:8080/status",
+   "base_url": "http://[::1]:8080",
+   "endpoint": "/status"
+  }
+ },
+ {
+  "id": "get-path-params-braces",
+  "curl": "curl https://api.example.com/users/{userId}/orders/{orderId}",
+  "tokens": [
+   "https://api.example.com/users/{userId}/orders/{orderId}"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/users/{userId}/orders/{orderId}",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users/{userId}/orders/{orderId}",
+   "path_template": "/users/{userId}/orders/{orderId}",
+   "path_parameters": [
+    "userId",
+    "orderId"
+   ]
+  }
+ },
+ {
+  "id": "get-path-params-colon",
+  "curl": "curl https://api.example.com/users/:userId/posts/:postId",
+  "tokens": [
+   "https://api.example.com/users/:userId/posts/:postId"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/users/:userId/posts/:postId",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users/:userId/posts/:postId",
+   "path_template": "/users/{userId}/posts/{postId}",
+   "path_parameters": [
+    "userId",
+    "postId"
+   ]
+  }
+ },
+ {
+  "id": "get-path-params-angle",
+  "curl": "curl 'https://api.example.com/users/<id>'",
+  "tokens": [
+   "https://api.example.com/users/<id>"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/users/<id>",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users/<id>",
+   "path_template": "/users/{id}",
+   "path_parameters": [
+    "id"
+   ]
+  }
+ },
+ {
+  "id": "get-no-path",
+  "curl": "curl https://example.com",
+  "tokens": [
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "get-trailing-slash",
+  "curl": "curl https://example.com/",
+  "tokens": [
+   "https://example.com/"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com/",
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "method-x-post",
+  "curl": "curl -X POST https://api.example.com/users",
+  "tokens": [
+   "-X",
+   "POST",
+   "https://api.example.com/users"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/users",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users"
+  }
+ },
+ {
+  "id": "method-x-lower",
+  "curl": "curl -X delete https://api.example.com/users/1",
+  "tokens": [
+   "-X",
+   "delete",
+   "https://api.example.com/users/1"
+  ],
+  "parsed": {
+   "method": "DELETE",
+   "url": "https://api.example.com/users/1",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users/1"
+  }
+ },
+ {
+  "id": "method-request-long",
+  "curl": "curl --request PATCH https://api.example.com/users/1 -d 'name=x'",
+  "tokens": [
+   "--request",
+   "PATCH",
+   "https://api.example.com/users/1",
+   "-d",
+   "name=x"
+  ],
+  "parsed": {
+   "method": "PATCH",
+   "url": "https://api.example.com/users/1",
+   "data": "name=x",
+   "data_raw": "name=x",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users/1",
+   "data_type": "form-urlencoded"
+  }
+ },
+ {
+  "id": "method-xpost-bundled",
+  "curl": "curl -XPUT https://api.example.com/users/1",
+  "tokens": [
+   "-XPUT",
+   "https://api.example.com/users/1"
+  ],
+  "parsed": {
+   "method": "PUT",
+   "url": "https://api.example.com/users/1",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users/1"
+  }
+ },
+ {
+  "id": "method-get-with-body",
+  "curl": "curl -X GET https://api.example.com/search -d '{\"q\":\"x\"}'",
+  "tokens": [
+   "-X",
+   "GET",
+   "https://api.example.com/search",
+   "-d",
+   "{\"q\":\"x\"}"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/search",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "data": "{\"q\":\"x\"}",
+   "data_raw": "{\"q\":\"x\"}",
+   "warnings": [
+    "GET request with body data - this is unusual and may not work with all servers"
+   ],
+   "base_url": "https://api.example.com",
+   "endpoint": "/search",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "method-head-flag",
+  "curl": "curl -I https://example.com",
+  "tokens": [
+   "-I",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "HEAD",
+   "url": "https://example.com",
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "method-head-with-body",
+  "curl": "curl -I https://example.com -d 'a=1'",
+  "tokens": [
+   "-I",
+   "https://example.com",
+   "-d",
+   "a=1"
+  ],
+  "parsed": {
+   "method": "HEAD",
+   "url": "https://example.com",
+   "data_raw": "a=1",
+   "warnings": [
+    "HEAD request cannot have a body - body will be ignored"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "method-x-wins-over-i",
+  "curl": "curl -I -X OPTIONS https://example.com",
+  "tokens": [
+   "-I",
+   "-X",
+   "OPTIONS",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "OPTIONS",
+   "url": "https://example.com",
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "headers-basic",
+  "curl": "curl -H 'Accept: application/json' -H 'Authorization: Bearer abc123' https://api.example.com/me",
+  "tokens": [
+   "-H",
+   "Accept: application/json",
+   "-H",
+   "Authorization: Bearer abc123",
+   "https://api.example.com/me"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/me",
+   "headers": {
+    "Accept": "application/json",
+    "Authorization": "Bearer abc123"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/me"
+  }
+ },
+ {
+  "id": "headers-long-flag",
+  "curl": "curl --header 'X-Request-Id: 42' https://api.example.com",
+  "tokens": [
+   "--header",
+   "X-Request-Id: 42",
+   "https://api.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com",
+   "headers": {
+    "X-Request-Id": "42"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "headers-bundled",
+  "curl": "curl -H'X-Test: yes' https://api.example.com",
+  "tokens": [
+   "-HX-Test: yes",
+   "https://api.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com",
+   "headers": {
+    "X-Test": "yes"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "headers-colon-in-value",
+  "curl": "curl -H 'X-Time: 12:30:45' https://api.example.com",
+  "tokens": [
+   "-H",
+   "X-Time: 12:30:45",
+   "https://api.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com",
+   "headers": {
+    "X-Time": "12:30:45"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "headers-missing-colon",
+  "curl": "curl -H 'BadHeader' https://api.example.com",
+  "tokens": [
+   "-H",
+   "BadHeader",
+   "https://api.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com",
+   "warnings": [
+    "Invalid header format (missing colon): BadHeader"
+   ],
+   "base_url": "https://api.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "headers-spaces",
+  "curl": "curl -H '  X-Spaced  :   padded value   ' https://api.example.com",
+  "tokens": [
+   "-H",
+   "  X-Spaced  :   padded value   ",
+   "https://api.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com",
+   "headers": {
+    "X-Spaced": "padded value"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "headers-duplicate-same-case",
+  "curl": "curl -H 'X-A: 1' -H 'X-A: 2' https://api.example.com",
+  "tokens": [
+   "-H",
+   "X-A: 1",
+   "-H",
+   "X-A: 2",
+   "https://api.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com",
+   "headers": {
+    "X-A": "2"
+   },
+   "warnings": [
+    "Duplicate header 'X-A' found (appeared 2 times) - last value used"
+   ],
+   "base_url": "https://api.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "headers-no-value-flag",
+  "curl": "curl https://api.example.com -H",
+  "tokens": [
+   "https://api.example.com",
+   "-H"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com",
+   "warnings": [
+    "Flag -H provided without value"
+   ],
+   "base_url": "https://api.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "data-json",
+  "curl": "curl -X POST https://api.example.com/users -H 'Content-Type: application/json' -d '{\"name\":\"Ann\",\"age\":30}'",
+  "tokens": [
+   "-X",
+   "POST",
+   "https://api.example.com/users",
+   "-H",
+   "Content-Type: application/json",
+   "-d",
+   "{\"name\":\"Ann\",\"age\":30}"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/users",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "data": "{\"name\":\"Ann\",\"age\":30}",
+   "data_raw": "{\"name\":\"Ann\",\"age\":30}",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "data-json-auto-type",
+  "curl": "curl https://api.example.com/users -d '{\"name\":\"Ann\"}'",
+  "tokens": [
+   "https://api.example.com/users",
+   "-d",
+   "{\"name\":\"Ann\"}"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/users",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "data": "{\"name\":\"Ann\"}",
+   "data_raw": "{\"name\":\"Ann\"}",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "data-json-array",
+  "curl": "curl https://api.example.com/bulk -d '[1,2,3]'",
+  "tokens": [
+   "https://api.example.com/bulk",
+   "-d",
+   "[1,2,3]"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/bulk",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "data": "[1,2,3]",
+   "data_raw": "[1,2,3]",
+   "base_url": "https://api.example.com",
+   "endpoint": "/bulk",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "data-form",
+  "curl": "curl https://api.example.com/login -d 'user=ann&pass=x'",
+  "tokens": [
+   "https://api.example.com/login",
+   "-d",
+   "user=ann&pass=x"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/login",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "data": "user=ann&pass=x",
+   "data_raw": "user=ann&pass=x",
+   "base_url": "https://api.example.com",
+   "endpoint": "/login",
+   "data_type": "form-urlencoded"
+  }
+ },
+ {
+  "id": "data-single-pair",
+  "curl": "curl https://api.example.com/login -d 'user=ann'",
+  "tokens": [
+   "https://api.example.com/login",
+   "-d",
+   "user=ann"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/login",
+   "data": "user=ann",
+   "data_raw": "user=ann",
+   "base_url": "https://api.example.com",
+   "endpoint": "/login",
+   "data_type": "form-urlencoded"
+  }
+ },
+ {
+  "id": "data-plain",
+  "curl": "curl https://api.example.com/echo -d 'hello'",
+  "tokens": [
+   "https://api.example.com/echo",
+   "-d",
+   "hello"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/echo",
+   "data": "hello",
+   "data_raw": "hello",
+   "base_url": "https://api.example.com",
+   "endpoint": "/echo",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "data-multiple",
+  "curl": "curl https://api.example.com/form -d 'a=1' -d 'b=2'",
+  "tokens": [
+   "https://api.example.com/form",
+   "-d",
+   "a=1",
+   "-d",
+   "b=2"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/form",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "data": "a=1&b=2",
+   "data_raw": "a=1&b=2",
+   "base_url": "https://api.example.com",
+   "endpoint": "/form",
+   "data_type": "form-urlencoded"
+  }
+ },
+ {
+  "id": "data-raw",
+  "curl": "curl https://api.example.com/x --data-raw '@not-a-file'",
+  "tokens": [
+   "https://api.example.com/x",
+   "--data-raw",
+   "@not-a-file"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/x",
+   "data": "@not-a-file",
+   "data_raw": "@not-a-file",
+   "base_url": "https://api.example.com",
+   "endpoint": "/x",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "data-binary-file",
+  "curl": "curl https://api.example.com/upload --data-binary @payload.bin",
+  "tokens": [
+   "https://api.example.com/upload",
+   "--data-binary",
+   "@payload.bin"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "data": "[File contents: payload.bin]",
+   "data_raw": "[File contents: payload.bin]",
+   "data_file": "payload.bin",
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "data-file-json",
+  "curl": "curl https://api.example.com/upload -d @body.json",
+  "tokens": [
+   "https://api.example.com/upload",
+   "-d",
+   "@body.json"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "data": "[File contents: body.json]",
+   "data_raw": "[File contents: body.json]",
+   "data_file": "body.json",
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "data-file-json-with-type",
+  "curl": "curl https://api.example.com/upload -H 'Content-Type: text/plain' -d @body.json",
+  "tokens": [
+   "https://api.example.com/upload",
+   "-H",
+   "Content-Type: text/plain",
+   "-d",
+   "@body.json"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "headers": {
+    "Content-Type": "text/plain"
+   },
+   "data": "[File contents: body.json]",
+   "data_raw": "[File contents: body.json]",
+   "data_file": "body.json",
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "data-two-files",
+  "curl": "curl https://api.example.com/upload -d @a.json -d @b.json",
+  "tokens": [
+   "https://api.example.com/upload",
+   "-d",
+   "@a.json",
+   "-d",
+   "@b.json"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "data": "[File contents: a.json]&[File contents: b.json]",
+   "data_raw": "[File contents: a.json]&[File contents: b.json]",
+   "data_file": "b.json",
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "data-file-and-text",
+  "curl": "curl https://api.example.com/upload -d @a.json -d 'x=1'",
+  "tokens": [
+   "https://api.example.com/upload",
+   "-d",
+   "@a.json",
+   "-d",
+   "x=1"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "data": "[File contents: a.json]&x=1",
+   "data_raw": "[File contents: a.json]&x=1",
+   "data_file": "a.json",
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "data-ascii",
+  "curl": "curl https://api.example.com/x --data-ascii 'k=v&z=1'",
+  "tokens": [
+   "https://api.example.com/x",
+   "--data-ascii",
+   "k=v&z=1"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/x",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "data": "k=v&z=1",
+   "data_raw": "k=v&z=1",
+   "base_url": "https://api.example.com",
+   "endpoint": "/x",
+   "data_type": "form-urlencoded"
+  }
+ },
+ {
+  "id": "data-empty",
+  "curl": "curl https://api.example.com/x -d ''",
+  "tokens": [
+   "https://api.example.com/x",
+   "-d",
+   ""
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/x",
+   "data": "",
+   "data_raw": "",
+   "base_url": "https://api.example.com",
+   "endpoint": "/x"
+  }
+ },
+ {
+  "id": "data-urlencode",
+  "curl": "curl https://api.example.com/x --data-urlencode 'msg=hello world & more'",
+  "tokens": [
+   "https://api.example.com/x",
+   "--data-urlencode",
+   "msg=hello world & more"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/x",
+   "data": "msg=hello%20world%20%26%20more",
+   "base_url": "https://api.example.com",
+   "endpoint": "/x",
+   "data_type": "form-urlencoded"
+  }
+ },
+ {
+  "id": "data-urlencode-plain",
+  "curl": "curl https://api.example.com/x --data-urlencode 'just text/here'",
+  "tokens": [
+   "https://api.example.com/x",
+   "--data-urlencode",
+   "just text/here"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/x",
+   "data": "just%20text/here",
+   "base_url": "https://api.example.com",
+   "endpoint": "/x",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "data-urlencode-with-data",
+  "curl": "curl https://api.example.com/x -d 'a=1' --data-urlencode 'b=x y'",
+  "tokens": [
+   "https://api.example.com/x",
+   "-d",
+   "a=1",
+   "--data-urlencode",
+   "b=x y"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/x",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "data": "a=1&b=x%20y",
+   "data_raw": "a=1",
+   "base_url": "https://api.example.com",
+   "endpoint": "/x",
+   "data_type": "form-urlencoded"
+  }
+ },
+ {
+  "id": "data-urlencode-unicode",
+  "curl": "curl https://api.example.com/x --data-urlencode 'city=São Paulo'",
+  "tokens": [
+   "https://api.example.com/x",
+   "--data-urlencode",
+   "city=São Paulo"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/x",
+   "data": "city=S%C3%A3o%20Paulo",
+   "base_url": "https://api.example.com",
+   "endpoint": "/x",
+   "data_type": "form-urlencoded"
+  }
+ },
+ {
+  "id": "get-flag-with-data",
+  "curl": "curl -G https://api.example.com/search -d 'q=test' -d 'page=1'",
+  "tokens": [
+   "-G",
+   "https://api.example.com/search",
+   "-d",
+   "q=test",
+   "-d",
+   "page=1"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/search?q=test&page=1",
+   "query_params": {
+    "q": "test",
+    "page": "1"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/search"
+  }
+ },
+ {
+  "id": "get-flag-existing-query",
+  "curl": "curl -G 'https://api.example.com/search?x=1' --data-urlencode 'q=a b'",
+  "tokens": [
+   "-G",
+   "https://api.example.com/search?x=1",
+   "--data-urlencode",
+   "q=a b"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/search?x=1&q=a%20b",
+   "query_params": {
+    "x": "1",
+    "q": "a b"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/search"
+  }
+ },
+ {
+  "id": "get-flag-empty-data",
+  "curl": "curl -G https://api.example.com/search -d ''",
+  "tokens": [
+   "-G",
+   "https://api.example.com/search",
+   "-d",
+   ""
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/search",
+   "base_url": "https://api.example.com",
+   "endpoint": "/search"
+  }
+ },
+ {
+  "id": "get-flag-no-data",
+  "curl": "curl --get https://api.example.com/search",
+  "tokens": [
+   "--get",
+   "https://api.example.com/search"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/search",
+   "base_url": "https://api.example.com",
+   "endpoint": "/search"
+  }
+ },
+ {
+  "id": "json-flag",
+  "curl": "curl --json '{\"a\":1}' https://api.example.com/x",
+  "tokens": [
+   "--json",
+   "{\"a\":1}",
+   "https://api.example.com/x"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/x",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "data": "{\"a\":1}",
+   "data_raw": "{\"a\":1}",
+   "base_url": "https://api.example.com",
+   "endpoint": "/x",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "json-flag-with-accept",
+  "curl": "curl --json '{\"a\":1}' -H 'Accept: text/plain' https://api.example.com/x",
+  "tokens": [
+   "--json",
+   "{\"a\":1}",
+   "-H",
+   "Accept: text/plain",
+   "https://api.example.com/x"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/x",
+   "headers": {
+    "Accept": "text/plain",
+    "Content-Type": "application/json"
+   },
+   "data": "{\"a\":1}",
+   "data_raw": "{\"a\":1}",
+   "base_url": "https://api.example.com",
+   "endpoint": "/x",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "json-flag-file",
+  "curl": "curl --json @data.json https://api.example.com/x",
+  "tokens": [
+   "--json",
+   "@data.json",
+   "https://api.example.com/x"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/x",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "data": "[File contents: data.json]",
+   "data_raw": "[File contents: data.json]",
+   "data_file": "data.json",
+   "base_url": "https://api.example.com",
+   "endpoint": "/x",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "form-fields",
+  "curl": "curl https://api.example.com/form -F 'name=Ann' -F 'age=30'",
+  "tokens": [
+   "https://api.example.com/form",
+   "-F",
+   "name=Ann",
+   "-F",
+   "age=30"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/form",
+   "headers": {
+    "Content-Type": "multipart/form-data"
+   },
+   "form_data": {
+    "name": "Ann",
+    "age": "30"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/form",
+   "data_type": "multipart"
+  }
+ },
+ {
+  "id": "form-file",
+  "curl": "curl https://api.example.com/upload -F 'file=@photo.jpg'",
+  "tokens": [
+   "https://api.example.com/upload",
+   "-F",
+   "file=@photo.jpg"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "headers": {
+    "Content-Type": "multipart/form-data"
+   },
+   "form_files": {
+    "file": "photo.jpg"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "multipart"
+  }
+ },
+ {
+  "id": "form-file-type",
+  "curl": "curl https://api.example.com/upload -F 'file=@photo.jpg;type=image/jpeg'",
+  "tokens": [
+   "https://api.example.com/upload",
+   "-F",
+   "file=@photo.jpg;type=image/jpeg"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "headers": {
+    "Content-Type": "multipart/form-data"
+   },
+   "form_files": {
+    "file": "photo.jpg"
+   },
+   "form_file_types": {
+    "file": "image/jpeg"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "multipart"
+  }
+ },
+ {
+  "id": "form-file-filename",
+  "curl": "curl https://api.example.com/upload -F 'file=@/tmp/a.txt;filename=b.txt'",
+  "tokens": [
+   "https://api.example.com/upload",
+   "-F",
+   "file=@/tmp/a.txt;filename=b.txt"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "headers": {
+    "Content-Type": "multipart/form-data"
+   },
+   "form_files": {
+    "file": "/tmp/a.txt"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "multipart"
+  }
+ },
+ {
+  "id": "form-mixed",
+  "curl": "curl https://api.example.com/upload -F 'meta=info' -F 'doc=@report.pdf;type=application/pdf'",
+  "tokens": [
+   "https://api.example.com/upload",
+   "-F",
+   "meta=info",
+   "-F",
+   "doc=@report.pdf;type=application/pdf"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "headers": {
+    "Content-Type": "multipart/form-data"
+   },
+   "form_data": {
+    "meta": "info"
+   },
+   "form_files": {
+    "doc": "report.pdf"
+   },
+   "form_file_types": {
+    "doc": "application/pdf"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "multipart"
+  }
+ },
+ {
+  "id": "form-with-content-type",
+  "curl": "curl https://api.example.com/upload -H 'Content-Type: multipart/mixed' -F 'a=1'",
+  "tokens": [
+   "https://api.example.com/upload",
+   "-H",
+   "Content-Type: multipart/mixed",
+   "-F",
+   "a=1"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "headers": {
+    "Content-Type": "multipart/mixed"
+   },
+   "form_data": {
+    "a": "1"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "multipart"
+  }
+ },
+ {
+  "id": "form-invalid",
+  "curl": "curl https://api.example.com/upload -F 'novalue'",
+  "tokens": [
+   "https://api.example.com/upload",
+   "-F",
+   "novalue"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/upload",
+   "warnings": [
+    "Invalid form entry format: novalue"
+   ],
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload"
+  }
+ },
+ {
+  "id": "form-long-flag",
+  "curl": "curl https://api.example.com/upload --form 'x=y'",
+  "tokens": [
+   "https://api.example.com/upload",
+   "--form",
+   "x=y"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/upload",
+   "headers": {
+    "Content-Type": "multipart/form-data"
+   },
+   "form_data": {
+    "x": "y"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/upload",
+   "data_type": "multipart"
+  }
+ },
+ {
+  "id": "cookies-flag",
+  "curl": "curl -b 'session=abc; theme=dark' https://example.com",
+  "tokens": [
+   "-b",
+   "session=abc; theme=dark",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "cookies": {
+    "session": "abc",
+    "theme": "dark"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "cookies-file",
+  "curl": "curl -b @cookies.txt https://example.com",
+  "tokens": [
+   "-b",
+   "@cookies.txt",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "cookie_file": "cookies.txt",
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "cookies-long",
+  "curl": "curl --cookie 'a=1;b=2' https://example.com",
+  "tokens": [
+   "--cookie",
+   "a=1;b=2",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "cookies": {
+    "a": "1",
+    "b": "2"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "cookie-jar",
+  "curl": "curl -c jar.txt https://example.com",
+  "tokens": [
+   "-c",
+   "jar.txt",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "transfer_config": {
+    "cookie_jar": "jar.txt"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "location",
+  "curl": "curl -L https://example.com/redirect",
+  "tokens": [
+   "-L",
+   "https://example.com/redirect"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com/redirect",
+   "transfer_config": {
+    "location": true,
+    "follow_redirects": true
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/redirect"
+  }
+ },
+ {
+  "id": "location-max-redirs",
+  "curl": "curl -L --max-redirs 5 https://example.com/redirect",
+  "tokens": [
+   "-L",
+   "--max-redirs",
+   "5",
+   "https://example.com/redirect"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com/redirect",
+   "transfer_config": {
+    "location": true,
+    "follow_redirects": true,
+    "max_redirs": 5
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/redirect"
+  }
+ },
+ {
+  "id": "max-redirs-invalid",
+  "curl": "curl --max-redirs five https://example.com",
+  "tokens": [
+   "--max-redirs",
+   "five",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Invalid value for --max-redirs: five"
+   ],
+   "transfer_config": {},
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "user-pass",
+  "curl": "curl -u admin:secret https://api.example.com/admin",
+  "tokens": [
+   "-u",
+   "admin:secret",
+   "https://api.example.com/admin"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/admin",
+   "auth_config": {
+    "user": "admin",
+    "password": "secret"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/admin"
+  }
+ },
+ {
+  "id": "user-only",
+  "curl": "curl -u admin https://api.example.com/admin",
+  "tokens": [
+   "-u",
+   "admin",
+   "https://api.example.com/admin"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/admin",
+   "auth_config": {
+    "user": "admin"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/admin"
+  }
+ },
+ {
+  "id": "user-colon-in-pass",
+  "curl": "curl --user 'admin:pa:ss' https://api.example.com/admin",
+  "tokens": [
+   "--user",
+   "admin:pa:ss",
+   "https://api.example.com/admin"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/admin",
+   "auth_config": {
+    "user": "admin",
+    "password": "pa:ss"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/admin"
+  }
+ },
+ {
+  "id": "url-credentials",
+  "curl": "curl https://bob:pw@api.example.com/private",
+  "tokens": [
+   "https://bob:pw@api.example.com/private"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://bob:pw@api.example.com/private",
+   "warnings": [
+    "Warning: Credentials detected in URL. Consider using -u flag instead."
+   ],
+   "base_url": "https://api.example.com",
+   "auth_config": {
+    "user": "bob",
+    "password": "pw"
+   },
+   "endpoint": "/private"
+  }
+ },
+ {
+  "id": "url-credentials-encoded",
+  "curl": "curl 'https://bob%40corp:p%3Aw@api.example.com/private'",
+  "tokens": [
+   "https://bob%40corp:p%3Aw@api.example.com/private"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://bob%40corp:p%3Aw@api.example.com/private",
+   "warnings": [
+    "Warning: Credentials detected in URL. Consider using -u flag instead."
+   ],
+   "base_url": "https://api.example.com",
+   "auth_config": {
+    "user": "bob@corp",
+    "password": "p:w"
+   },
+   "endpoint": "/private"
+  }
+ },
+ {
+  "id": "url-user-only",
+  "curl": "curl https://bob@api.example.com/private",
+  "tokens": [
+   "https://bob@api.example.com/private"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://bob@api.example.com/private",
+   "warnings": [
+    "Warning: Credentials detected in URL. Consider using -u flag instead."
+   ],
+   "base_url": "https://api.example.com",
+   "auth_config": {
+    "user": "bob"
+   },
+   "endpoint": "/private"
+  }
+ },
+ {
+  "id": "url-credentials-and-u",
+  "curl": "curl -u alice:x https://bob:pw@api.example.com/private",
+  "tokens": [
+   "-u",
+   "alice:x",
+   "https://bob:pw@api.example.com/private"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://bob:pw@api.example.com/private",
+   "warnings": [
+    "Warning: Credentials detected in URL. Consider using -u flag instead."
+   ],
+   "auth_config": {
+    "user": "alice",
+    "password": "x"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/private"
+  }
+ },
+ {
+  "id": "auth-digest",
+  "curl": "curl --digest -u a:b https://example.com",
+  "tokens": [
+   "--digest",
+   "-u",
+   "a:b",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "auth_config": {
+    "type": "digest",
+    "user": "a",
+    "password": "b"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "auth-basic",
+  "curl": "curl --basic -u a:b https://example.com",
+  "tokens": [
+   "--basic",
+   "-u",
+   "a:b",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "auth_config": {
+    "type": "basic",
+    "user": "a",
+    "password": "b"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "auth-ntlm",
+  "curl": "curl --ntlm -u a:b https://example.com",
+  "tokens": [
+   "--ntlm",
+   "-u",
+   "a:b",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "auth_config": {
+    "type": "ntlm",
+    "user": "a",
+    "password": "b"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "auth-negotiate",
+  "curl": "curl --negotiate -u : https://example.com",
+  "tokens": [
+   "--negotiate",
+   "-u",
+   ":",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "auth_config": {
+    "type": "negotiate",
+    "user": "",
+    "password": ""
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "auth-bearer",
+  "curl": "curl --oauth2-bearer tok123 https://example.com",
+  "tokens": [
+   "--oauth2-bearer",
+   "tok123",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "auth_config": {
+    "bearer_token": "tok123",
+    "type": "oauth2"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "auth-aws",
+  "curl": "curl --aws-sigv4 'aws:amz:us-east-1:execute-api' https://example.com",
+  "tokens": [
+   "--aws-sigv4",
+   "aws:amz:us-east-1:execute-api",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "auth_config": {
+    "aws_sigv4": "aws:amz:us-east-1:execute-api",
+    "type": "aws-sigv4"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "ssl-insecure",
+  "curl": "curl -k https://self-signed.example.com",
+  "tokens": [
+   "-k",
+   "https://self-signed.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://self-signed.example.com",
+   "ssl_config": {
+    "basic": {
+     "insecure": true,
+     "verify": false
+    }
+   },
+   "base_url": "https://self-signed.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "ssl-insecure-long",
+  "curl": "curl --insecure https://self-signed.example.com",
+  "tokens": [
+   "--insecure",
+   "https://self-signed.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://self-signed.example.com",
+   "ssl_config": {
+    "basic": {
+     "insecure": true,
+     "verify": false
+    }
+   },
+   "base_url": "https://self-signed.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "ssl-cert",
+  "curl": "curl --cert client.pem --key client.key --cacert ca.pem --capath /etc/ssl --cert-type PEM https://mtls.example.com",
+  "tokens": [
+   "--cert",
+   "client.pem",
+   "--key",
+   "client.key",
+   "--cacert",
+   "ca.pem",
+   "--capath",
+   "/etc/ssl",
+   "--cert-type",
+   "PEM",
+   "https://mtls.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://mtls.example.com",
+   "ssl_config": {
+    "basic": {
+     "cert": "client.pem",
+     "key": "client.key",
+     "cacert": "ca.pem",
+     "capath": "/etc/ssl",
+     "cert_type": "PEM"
+    }
+   },
+   "base_url": "https://mtls.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "ssl-cert-short",
+  "curl": "curl -E client.pem https://mtls.example.com",
+  "tokens": [
+   "-E",
+   "client.pem",
+   "https://mtls.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://mtls.example.com",
+   "ssl_config": {
+    "basic": {
+     "cert": "client.pem"
+    }
+   },
+   "base_url": "https://mtls.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "http10",
+  "curl": "curl --http1.0 https://example.com",
+  "tokens": [
+   "--http1.0",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "protocol_config": {
+    "http_version": "1.0"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "http11",
+  "curl": "curl --http1.1 https://example.com",
+  "tokens": [
+   "--http1.1",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "protocol_config": {
+    "http_version": "1.1"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "http2",
+  "curl": "curl --http2 https://example.com",
+  "tokens": [
+   "--http2",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "protocol_config": {
+    "http_version": "2",
+    "http2": true
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "http3",
+  "curl": "curl --http3 https://example.com",
+  "tokens": [
+   "--http3",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "protocol_config": {
+    "http_version": "3",
+    "http3": true
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "timeouts",
+  "curl": "curl --connect-timeout 5 -m 30 https://example.com",
+  "tokens": [
+   "--connect-timeout",
+   "5",
+   "-m",
+   "30",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "network_config": {
+    "connect_timeout": 5,
+    "max_time": 30
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "timeouts-fractional",
+  "curl": "curl --connect-timeout 1.5 --max-time 2.25 https://example.com",
+  "tokens": [
+   "--connect-timeout",
+   "1.5",
+   "--max-time",
+   "2.25",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "network_config": {
+    "connect_timeout": 1.5,
+    "max_time": 2.25
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "timeouts-invalid",
+  "curl": "curl --connect-timeout abc -m nan https://example.com",
+  "tokens": [
+   "--connect-timeout",
+   "abc",
+   "-m",
+   "nan",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Invalid value for --connect-timeout: abc",
+    "Invalid value for --max-time: nan"
+   ],
+   "network_config": {},
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "retry",
+  "curl": "curl --retry 3 https://example.com",
+  "tokens": [
+   "--retry",
+   "3",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "network_config": {
+    "retry": 3
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "retry-invalid",
+  "curl": "curl --retry x https://example.com",
+  "tokens": [
+   "--retry",
+   "x",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Invalid value for --retry: x"
+   ],
+   "network_config": {},
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "proxy",
+  "curl": "curl -x http://proxy.local:3128 -U user:pw --noproxy localhost https://example.com",
+  "tokens": [
+   "-x",
+   "http://proxy.local:3128",
+   "-U",
+   "user:pw",
+   "--noproxy",
+   "localhost",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "proxy_config": {
+    "basic": {
+     "proxy": "http://proxy.local:3128",
+     "proxy_user": "user:pw",
+     "noproxy": "localhost"
+    }
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "proxy-long",
+  "curl": "curl --proxy socks5://127.0.0.1:1080 https://example.com",
+  "tokens": [
+   "--proxy",
+   "socks5://127.0.0.1:1080",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "proxy_config": {
+    "basic": {
+     "proxy": "socks5://127.0.0.1:1080"
+    }
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "user-agent-referer",
+  "curl": "curl -A 'MyAgent/1.0' -e https://referer.example.com https://example.com",
+  "tokens": [
+   "-A",
+   "MyAgent/1.0",
+   "-e",
+   "https://referer.example.com",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "transfer_config": {
+    "user_agent": "MyAgent/1.0",
+    "referer": "https://referer.example.com"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "referer-not-url",
+  "curl": "curl --referer https://ref.example.com --user-agent UA https://target.example.com/x",
+  "tokens": [
+   "--referer",
+   "https://ref.example.com",
+   "--user-agent",
+   "UA",
+   "https://target.example.com/x"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://target.example.com/x",
+   "transfer_config": {
+    "referer": "https://ref.example.com",
+    "user_agent": "UA"
+   },
+   "base_url": "https://target.example.com",
+   "endpoint": "/x"
+  }
+ },
+ {
+  "id": "compressed",
+  "curl": "curl --compressed https://example.com",
+  "tokens": [
+   "--compressed",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "transfer_config": {
+    "compressed": true
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "output-flags",
+  "curl": "curl -o out.json -i -v -s -f https://example.com",
+  "tokens": [
+   "-o",
+   "out.json",
+   "-i",
+   "-v",
+   "-s",
+   "-f",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "output_config": {
+    "output": "out.json",
+    "include": true,
+    "verbose": true,
+    "silent": true,
+    "fail": true
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "bundle-ssl",
+  "curl": "curl -sSLk https://example.com",
+  "tokens": [
+   "-sSLk",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Unsupported/unknown flags ignored: -S"
+   ],
+   "output_config": {
+    "silent": true
+   },
+   "transfer_config": {
+    "location": true,
+    "follow_redirects": true
+   },
+   "ssl_config": {
+    "basic": {
+     "insecure": true,
+     "verify": false
+    }
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "bundle-with-value",
+  "curl": "curl -sXPOST https://example.com",
+  "tokens": [
+   "-sXPOST",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "output_config": {
+    "silent": true
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "bundle-invalid",
+  "curl": "curl -Wxyz https://example.com",
+  "tokens": [
+   "-Wxyz",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Unsupported/unknown flags ignored: -Wxyz"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "url-flag",
+  "curl": "curl --url https://example.com/via-flag",
+  "tokens": [
+   "--url",
+   "https://example.com/via-flag"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com/via-flag",
+   "base_url": "https://example.com",
+   "endpoint": "/via-flag"
+  }
+ },
+ {
+  "id": "url-flag-missing",
+  "curl": "curl --url",
+  "tokens": [
+   "--url"
+  ],
+  "error": {
+   "code": "MISSING_URL",
+   "message": "No URL found in cURL command"
+  }
+ },
+ {
+  "id": "unsupported-one",
+  "curl": "curl --tcp-nodelay https://example.com",
+  "tokens": [
+   "--tcp-nodelay",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Unsupported/unknown flags ignored: --tcp-nodelay"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "unsupported-with-value",
+  "curl": "curl -w '%{http_code}' https://example.com",
+  "tokens": [
+   "-w",
+   "%{http_code}",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Unsupported/unknown flags ignored: -w"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "unsupported-value-looks-like-url",
+  "curl": "curl --resolve example.com:443:127.0.0.1 https://example.com",
+  "tokens": [
+   "--resolve",
+   "example.com:443:127.0.0.1",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Unsupported/unknown flags ignored: --resolve"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "no-value-x",
+  "curl": "curl https://example.com -X",
+  "tokens": [
+   "https://example.com",
+   "-X"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Flag -X provided without value"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "no-value-d",
+  "curl": "curl https://example.com -d",
+  "tokens": [
+   "https://example.com",
+   "-d"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Flag -d provided without value"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "no-value-b",
+  "curl": "curl https://example.com -b",
+  "tokens": [
+   "https://example.com",
+   "-b"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Flag -b provided without value"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "no-value-u",
+  "curl": "curl https://example.com -u",
+  "tokens": [
+   "https://example.com",
+   "-u"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "line-continuations",
+  "curl": "curl -X POST \\\n  https://api.example.com/users \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"a\":1}'",
+  "tokens": [
+   "-X",
+   "POST",
+   "https://api.example.com/users",
+   "-H",
+   "Content-Type: application/json",
+   "-d",
+   "{\"a\":1}"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/users",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "data": "{\"a\":1}",
+   "data_raw": "{\"a\":1}",
+   "base_url": "https://api.example.com",
+   "endpoint": "/users",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "double-quotes-escapes",
+  "curl": "curl -H \"X-Q: say \\\"hi\\\"\" \"https://example.com/a b\"",
+  "tokens": [
+   "-H",
+   "X-Q: say \"hi\"",
+   "https://example.com/a b"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com/a b",
+   "headers": {
+    "X-Q": "say \"hi\""
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/a b"
+  }
+ },
+ {
+  "id": "ansi-c-quote",
+  "curl": "curl -d $'line1\\nline2\\t\\x41' https://example.com",
+  "tokens": [
+   "-d",
+   "line1\nline2\tA",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "data": "line1\nline2\tA",
+   "data_raw": "line1\nline2\tA",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "ansi-c-unicode",
+  "curl": "curl -d $'caf\\u00e9 \\U0001F600' https://example.com",
+  "tokens": [
+   "-d",
+   "café 😀",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "data": "café 😀",
+   "data_raw": "café 😀",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "mixed-quotes",
+  "curl": "curl -d 'it'\"'\"'s' https://example.com",
+  "tokens": [
+   "-d",
+   "it's",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "data": "it's",
+   "data_raw": "it's",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "unicode-body",
+  "curl": "curl -d '{\"name\":\"Zoë 漢字\"}' https://example.com",
+  "tokens": [
+   "-d",
+   "{\"name\":\"Zoë 漢字\"}",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "data": "{\"name\":\"Zoë 漢字\"}",
+   "data_raw": "{\"name\":\"Zoë 漢字\"}",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "chrome-bash",
+  "curl": "curl 'https://www.example.com/api/v1/items?limit=20' \\\n  -H 'accept: application/json, text/plain, */*' \\\n  -H 'accept-language: en-US,en;q=0.9' \\\n  -H 'sec-ch-ua-mobile: ?0' \\\n  -H 'user-agent: Mozilla/5.0' \\\n  --compressed",
+  "tokens": [
+   "https://www.example.com/api/v1/items?limit=20",
+   "-H",
+   "accept: application/json, text/plain, */*",
+   "-H",
+   "accept-language: en-US,en;q=0.9",
+   "-H",
+   "sec-ch-ua-mobile: ?0",
+   "-H",
+   "user-agent: Mozilla/5.0",
+   "--compressed"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://www.example.com/api/v1/items?limit=20",
+   "headers": {
+    "accept": "application/json, text/plain, */*",
+    "accept-language": "en-US,en;q=0.9",
+    "sec-ch-ua-mobile": "?0",
+    "user-agent": "Mozilla/5.0"
+   },
+   "query_params": {
+    "limit": "20"
+   },
+   "transfer_config": {
+    "compressed": true
+   },
+   "base_url": "https://www.example.com",
+   "endpoint": "/api/v1/items"
+  }
+ },
+ {
+  "id": "chrome-cmd",
+  "curl": "curl ^\"https://www.example.com/api/v1/items?limit=20^\" ^\n  -H ^\"accept: application/json^\" ^\n  -H ^\"content-type: application/json^\" ^\n  --data-raw ^\"^{^\\^\"a^\\^\":1^}^\" ^\n  --compressed",
+  "tokens": [
+   "https://www.example.com/api/v1/items?limit=20",
+   "-H",
+   "accept: application/json",
+   "-H",
+   "content-type: application/json",
+   "--data-raw",
+   "{\"a\":1}",
+   "--compressed"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://www.example.com/api/v1/items?limit=20",
+   "headers": {
+    "accept": "application/json",
+    "content-type": "application/json"
+   },
+   "data": "{\"a\":1}",
+   "data_raw": "{\"a\":1}",
+   "query_params": {
+    "limit": "20"
+   },
+   "transfer_config": {
+    "compressed": true
+   },
+   "base_url": "https://www.example.com",
+   "endpoint": "/api/v1/items",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "powershell-curl-exe",
+  "curl": "curl.exe -X POST `\n  -H \"Content-Type: application/json\" `\n  \"https://api.example.com/users\"",
+  "tokens": [
+   "-X",
+   "POST",
+   "-H",
+   "Content-Type: application/json",
+   "https://api.example.com/users"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://api.example.com/users",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/users"
+  }
+ },
+ {
+  "id": "powershell-iwr",
+  "curl": "$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession\n$session.UserAgent = \"Mozilla/5.0\"\n$session.Cookies.Add((New-Object System.Net.Cookie(\"sid\", \"abc\", \"/\", \"example.com\")))\nInvoke-WebRequest -UseBasicParsing -Uri \"https://example.com/api/items\" `\n-Method \"POST\" `\n-WebSession $session `\n-Headers @{\n\"accept\"=\"application/json\"\n  \"x-id\"=\"7\"\n} `\n-ContentType \"application/json\" `\n-Body \"{`\"a`\":1}\"",
+  "tokens": [
+   "$session",
+   "=",
+   "New-Object",
+   "Microsoft.PowerShell.Commands.WebRequestSession",
+   "$session.UserAgent",
+   "=",
+   "Mozilla/5.0",
+   "$session.Cookies.Add((New-Object",
+   "System.Net.Cookie(sid,",
+   "abc,",
+   "/,",
+   "example.com)))",
+   "Invoke-WebRequest",
+   "-UseBasicParsing",
+   "-Uri",
+   "https://example.com/api/items",
+   "-Method",
+   "POST",
+   "-WebSession",
+   "$session",
+   "-Headers",
+   "@{",
+   "accept=application/json",
+   "x-id=7",
+   "}",
+   "-ContentType",
+   "application/json",
+   "-Body",
+   "{\"a\":1}"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com/api/items",
+   "headers": {
+    "accept": "application/json",
+    "x-id": "7",
+    "Content-Type": "application/json"
+   },
+   "data": "{\"a\":1}",
+   "data_raw": "{\"a\":1}",
+   "cookies": {
+    "sid": "abc"
+   },
+   "transfer_config": {
+    "user_agent": "Mozilla/5.0"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/api/items",
+   "data_type": "json"
+  }
+ },
+ {
+  "id": "powershell-irm-simple",
+  "curl": "irm https://api.example.com/status",
+  "tokens": [
+   "irm",
+   "https://api.example.com/status"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/status",
+   "base_url": "https://api.example.com",
+   "endpoint": "/status"
+  }
+ },
+ {
+  "id": "powershell-iwr-extra",
+  "curl": "Invoke-RestMethod -Uri 'https://api.example.com/x' -TimeoutSec 10 -SkipCertificateCheck -MaximumRedirection 3",
+  "tokens": [
+   "Invoke-RestMethod",
+   "-Uri",
+   "https://api.example.com/x",
+   "-TimeoutSec",
+   "10",
+   "-SkipCertificateCheck",
+   "-MaximumRedirection",
+   "3"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://api.example.com/x",
+   "warnings": [
+    "Unsupported/unknown flags ignored: -maximumredirection"
+   ],
+   "ssl_config": {
+    "basic": {
+     "insecure": true,
+     "verify": false
+    }
+   },
+   "network_config": {
+    "max_time": 10
+   },
+   "base_url": "https://api.example.com",
+   "endpoint": "/x"
+  }
+ },
+ {
+  "id": "powershell-unclosed",
+  "curl": "Invoke-WebRequest -Uri \"https://example.com",
+  "tokens_error": "Unclosed double quote starting at position 23",
+  "error": {
+   "code": "TOKENIZATION_ERROR",
+   "message": "Failed to tokenize cURL command"
+  }
+ },
+ {
+  "id": "err-empty",
+  "curl": "   ",
+  "tokens": [],
+  "error": {
+   "code": "EMPTY_COMMAND",
+   "message": "The cURL command is empty"
+  }
+ },
+ {
+  "id": "err-unclosed-quote",
+  "curl": "curl 'https://example.com",
+  "tokens_error": "Unclosed single quote starting at position 0",
+  "error": {
+   "code": "TOKENIZATION_ERROR",
+   "message": "Failed to tokenize cURL command"
+  }
+ },
+ {
+  "id": "err-missing-url",
+  "curl": "curl -X POST -H 'A: b'",
+  "tokens": [
+   "-X",
+   "POST",
+   "-H",
+   "A: b"
+  ],
+  "error": {
+   "code": "MISSING_URL",
+   "message": "No URL found in cURL command"
+  }
+ },
+ {
+  "id": "err-bad-scheme",
+  "curl": "curl ws://example.com/socket",
+  "tokens": [
+   "ws://example.com/socket"
+  ],
+  "error": {
+   "code": "INVALID_URL",
+   "message": "The provided URL is not valid"
+  }
+ },
+ {
+  "id": "err-no-host",
+  "curl": "curl http:///path",
+  "tokens": [
+   "http:///path"
+  ],
+  "error": {
+   "code": "INVALID_URL",
+   "message": "The provided URL is not valid"
+  }
+ },
+ {
+  "id": "ftp-url",
+  "curl": "curl ftp://files.example.com/pub/file.txt",
+  "tokens": [
+   "ftp://files.example.com/pub/file.txt"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "ftp://files.example.com/pub/file.txt",
+   "base_url": "ftp://files.example.com",
+   "endpoint": "/pub/file.txt"
+  }
+ },
+ {
+  "id": "file-url",
+  "curl": "curl file:///etc/hosts",
+  "tokens": [
+   "file:///etc/hosts"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "file:///etc/hosts",
+   "base_url": "file://",
+   "endpoint": "/etc/hosts"
+  }
+ },
+ {
+  "id": "upper-scheme",
+  "curl": "curl HTTPS://Example.COM/Path",
+  "tokens": [
+   "HTTPS://Example.COM/Path"
+  ],
+  "error": {
+   "code": "INVALID_URL",
+   "message": "The provided URL is not valid"
+  }
+ },
+ {
+  "id": "http-prefix-no-scheme",
+  "curl": "curl httpbin.org/get",
+  "tokens": [
+   "httpbin.org/get"
+  ],
+  "error": {
+   "code": "INVALID_URL",
+   "message": "The provided URL is not valid"
+  }
+ },
+ {
+  "id": "referer-before-url",
+  "curl": "curl -e http://first.example.com http://second.example.com",
+  "tokens": [
+   "-e",
+   "http://first.example.com",
+   "http://second.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "http://second.example.com",
+   "transfer_config": {
+    "referer": "http://first.example.com"
+   },
+   "base_url": "http://second.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "two-urls",
+  "curl": "curl https://a.example.com https://b.example.com",
+  "tokens": [
+   "https://a.example.com",
+   "https://b.example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://a.example.com",
+   "base_url": "https://a.example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "dup-cookie-header",
+  "curl": "curl -H 'Cookie: a=1; b=2' https://example.com",
+  "tokens": [
+   "-H",
+   "Cookie: a=1; b=2",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "headers": {
+    "Cookie": "a=1; b=2"
+   },
+   "cookies": {
+    "a": "1",
+    "b": "2"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "blank-query",
+  "curl": "curl 'https://example.com/x?a=&b&c=1'",
+  "tokens": [
+   "https://example.com/x?a=&b&c=1"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com/x?a=&b&c=1",
+   "query_params": {
+    "c": "1"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/x"
+  }
+ },
+ {
+  "id": "dup-accept-mixed-case",
+  "curl": "curl -H 'Accept: text/html' -H 'accept: application/json' https://example.com",
+  "tokens": [
+   "-H",
+   "Accept: text/html",
+   "-H",
+   "accept: application/json",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "headers": {
+    "Accept": "text/html",
+    "accept": "application/json"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "form-text-type",
+  "curl": "curl https://example.com -F 'meta={\"a\":1};type=application/json'",
+  "tokens": [
+   "https://example.com",
+   "-F",
+   "meta={\"a\":1};type=application/json"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "headers": {
+    "Content-Type": "multipart/form-data"
+   },
+   "form_data": {
+    "meta": "{\"a\":1};type=application/json"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "multipart"
+  }
+ },
+ {
+  "id": "form-text-from-file",
+  "curl": "curl https://example.com -F 'notes=<notes.txt'",
+  "tokens": [
+   "https://example.com",
+   "-F",
+   "notes=<notes.txt"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "headers": {
+    "Content-Type": "multipart/form-data"
+   },
+   "form_data": {
+    "notes": "<notes.txt"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "multipart"
+  }
+ },
+ {
+  "id": "data-stdin",
+  "curl": "curl https://example.com -d @-",
+  "tokens": [
+   "https://example.com",
+   "-d",
+   "@-"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "data": "[File contents: -]",
+   "data_raw": "[File contents: -]",
+   "data_file": "-",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "bare-host",
+  "curl": "curl example.com/path",
+  "tokens": [
+   "example.com/path"
+  ],
+  "error": {
+   "code": "MISSING_URL",
+   "message": "No URL found in cURL command"
+  }
+ },
+ {
+  "id": "bare-localhost",
+  "curl": "curl localhost:3000/api",
+  "tokens": [
+   "localhost:3000/api"
+  ],
+  "error": {
+   "code": "MISSING_URL",
+   "message": "No URL found in cURL command"
+  }
+ },
+ {
+  "id": "header-remove",
+  "curl": "curl -H 'Accept:' -H 'X-A: 1' https://example.com",
+  "tokens": [
+   "-H",
+   "Accept:",
+   "-H",
+   "X-A: 1",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "headers": {
+    "Accept": "",
+    "X-A": "1"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "header-empty",
+  "curl": "curl -H 'X-Empty;' https://example.com",
+  "tokens": [
+   "-H",
+   "X-Empty;",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Invalid header format (missing colon): X-Empty;"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "header-file",
+  "curl": "curl -H @headers.txt https://example.com",
+  "tokens": [
+   "-H",
+   "@headers.txt",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Invalid header format (missing colon): @headers.txt"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "unsupported-many",
+  "curl": "curl --tcp-nodelay --path-as-is --no-buffer https://example.com",
+  "tokens": [
+   "--tcp-nodelay",
+   "--path-as-is",
+   "--no-buffer",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "warnings": [
+    "Unsupported/unknown flags ignored: --path-as-is, --no-buffer, --tcp-nodelay"
+   ],
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "dup-auth-header",
+  "curl": "curl -H 'authorization: Bearer a' -H 'Authorization: Bearer b' https://example.com",
+  "tokens": [
+   "-H",
+   "authorization: Bearer a",
+   "-H",
+   "Authorization: Bearer b",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "headers": {
+    "authorization": "Bearer a",
+    "Authorization": "Bearer b"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "data-urlencode-leading-eq",
+  "curl": "curl https://example.com --data-urlencode '=a b'",
+  "tokens": [
+   "https://example.com",
+   "--data-urlencode",
+   "=a b"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "data": "=a%20b",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "form-urlencoded"
+  }
+ },
+ {
+  "id": "cookie-no-equals",
+  "curl": "curl -b cookies.txt https://example.com",
+  "tokens": [
+   "-b",
+   "cookies.txt",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "proto-key",
+  "curl": "curl 'https://example.com/x?__proto__=1&constructor=2' -H '__proto__: x'",
+  "tokens": [
+   "https://example.com/x?__proto__=1&constructor=2",
+   "-H",
+   "__proto__: x"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com/x?__proto__=1&constructor=2",
+   "headers": {
+    "__proto__": "x"
+   },
+   "query_params": {
+    "__proto__": "1",
+    "constructor": "2"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/x"
+  }
+ },
+ {
+  "id": "tok-locale-string",
+  "curl": "curl -H $\"X-A: b\" https://example.com",
+  "tokens": [
+   "-H",
+   "X-A: b",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "headers": {
+    "X-A": "b"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "tok-backtick-in-word",
+  "curl": "curl -d a`b https://example.com",
+  "tokens": [
+   "-d",
+   "a`b",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "data": "a`b",
+   "data_raw": "a`b",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "tok-backslash-escapes",
+  "curl": "curl -d it\\'s\\ here\\\" https://example.com/a\\b",
+  "tokens": [
+   "-d",
+   "it's here\"",
+   "https://example.com/a\\b"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com/a\\b",
+   "data": "it's here\"",
+   "data_raw": "it's here\"",
+   "base_url": "https://example.com",
+   "endpoint": "/a\\b",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "tok-dollar-var",
+  "curl": "curl -H \"X-Token: $TOKEN\" https://example.com",
+  "tokens": [
+   "-H",
+   "X-Token: $TOKEN",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "headers": {
+    "X-Token": "$TOKEN"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "tok-unclosed-ansi",
+  "curl": "curl -d $'abc https://example.com",
+  "tokens_error": "Unclosed $'...' quote starting at position 3",
+  "error": {
+   "code": "TOKENIZATION_ERROR",
+   "message": "Failed to tokenize cURL command"
+  }
+ },
+ {
+  "id": "tok-unclosed-double",
+  "curl": "curl -d \"abc https://example.com",
+  "tokens_error": "Unclosed double quote starting at position 3",
+  "error": {
+   "code": "TOKENIZATION_ERROR",
+   "message": "Failed to tokenize cURL command"
+  }
+ },
+ {
+  "id": "tok-latin1-bytes",
+  "curl": "curl -d $'caf\\xe9 \\303\\251 \\cA \\q' https://example.com",
+  "tokens": [
+   "-d",
+   "café é \u0001 \\q",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "data": "café é \u0001 \\q",
+   "data_raw": "café é \u0001 \\q",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "tok-utf8-bytes",
+  "curl": "curl -d $'\\xe2\\x82\\xac' https://example.com",
+  "tokens": [
+   "-d",
+   "€",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "data": "€",
+   "data_raw": "€",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "tok-surrogate-pair",
+  "curl": "curl -d $'\\ud83d\\ude00 \\ud83d' https://example.com",
+  "tokens": [
+   "-d",
+   "😀 �",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "data": "😀 �",
+   "data_raw": "😀 �",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "raw"
+  }
+ },
+ {
+  "id": "tok-crlf-continuation",
+  "curl": "curl -X POST \\\r\n  https://example.com \\\r\n  -d 'a=1'",
+  "tokens": [
+   "-X",
+   "POST",
+   "https://example.com",
+   "-d",
+   "a=1"
+  ],
+  "parsed": {
+   "method": "POST",
+   "url": "https://example.com",
+   "data": "a=1",
+   "data_raw": "a=1",
+   "base_url": "https://example.com",
+   "endpoint": "/",
+   "data_type": "form-urlencoded"
+  }
+ },
+ {
+  "id": "tok-cmd-leading-caret",
+  "curl": "^\"https://example.com/a^\" -H ^\"x: y^\"",
+  "tokens": [
+   "https://example.com/a",
+   "-H",
+   "x: y"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com/a",
+   "headers": {
+    "x": "y"
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/a"
+  }
+ },
+ {
+  "id": "tok-empty-arg",
+  "curl": "curl '' https://example.com",
+  "tokens": [
+   "",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "tok-tab-separated",
+  "curl": "curl\t-s\thttps://example.com",
+  "tokens": [
+   "-s",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "output_config": {
+    "silent": true
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "tok-backtick-crlf",
+  "curl": "curl.exe `\r\n -s `\r\n https://example.com",
+  "tokens": [
+   "-s",
+   "https://example.com"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "output_config": {
+    "silent": true
+   },
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ },
+ {
+  "id": "tok-trailing-backslash",
+  "curl": "curl https://example.com \\",
+  "tokens": [
+   "https://example.com",
+   "\\"
+  ],
+  "parsed": {
+   "method": "GET",
+   "url": "https://example.com",
+   "base_url": "https://example.com",
+   "endpoint": "/"
+  }
+ }
+]

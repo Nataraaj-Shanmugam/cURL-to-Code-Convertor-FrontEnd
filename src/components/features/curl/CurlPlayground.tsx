@@ -1,17 +1,25 @@
 import { useState, useEffect, useCallback, useRef, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
-import { isApiError } from "@/lib/api/apiClient";
 import { EXAMPLE_CURLS } from "@/constants/curl";
 import { Alert } from "@/components/ui/alert";
 import { MethodBadge } from "@/components/ui/method-badge";
-import { Terminal, Play, RotateCcw, ChevronRight, Loader2, Upload, Plus, X, Layers, ShieldCheck, Copy } from "lucide-react";
+import {
+  Terminal,
+  Play,
+  RotateCcw,
+  ChevronRight,
+  Upload,
+  Plus,
+  X,
+  Layers,
+  ShieldCheck,
+  Copy,
+  BookOpen,
+} from "lucide-react";
 import ImportDialog from "@/components/features/import/ImportDialog";
 import { parseCurlBatch, parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import type { BatchParseFailure } from "@/types/batch";
-import { useBackendStatus } from "@/contexts/BackendStatusContext";
-import BackendWaitNotice from "@/components/features/backend/BackendWaitNotice";
-import BackendStatusBanner from "@/components/features/backend/BackendStatusBanner";
 import { isBlockedByModal } from "@/lib/utils/shortcuts";
 import { redactCurlString } from "@/lib/utils/redaction";
 import { copyToClipboard } from "@/lib/utils/notify";
@@ -26,6 +34,25 @@ type Entry = { id: number; value: string };
 
 const lineCount = (text: string) => text.split("\n").length;
 
+const EXAMPLE_TEXTS = new Set<string>(EXAMPLE_CURLS.map((e) => e.curl));
+
+/** Mac keyboards say ⌘; everyone else presses Ctrl. */
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+
+/**
+ * Where an example goes: the first empty box; else it replaces an untouched example in a single box; else it
+ * is added as another command, so nothing the user typed is lost.
+ */
+function placeExample(prev: Entry[], curl: string): Entry[] {
+  const emptyIdx = prev.findIndex((e) => !e.value.trim());
+  if (emptyIdx !== -1) return prev.map((e, i) => (i === emptyIdx ? { ...e, value: curl } : e));
+  if (prev.length === 1 && EXAMPLE_TEXTS.has(prev[0]!.value.trim()))
+    return [{ ...prev[0]!, value: curl }];
+  return [...prev, createEntry(curl)];
+}
+
 /**
  * "Report this cURL" on a parse error: opens /feedback as a bug report with the command available
  * to attach. Only the redacted text goes into the route state (history.state outlives a reload),
@@ -34,7 +61,11 @@ const lineCount = (text: string) => text.split("\n").length;
 function ReportCurlLink({ curl }: { curl: string }) {
   const state: FeedbackLocationState = { category: "bug", curlCommand: redactCurlString(curl) };
   return (
-    <Link to="/feedback" state={state} className="font-medium underline underline-offset-2 hover:no-underline">
+    <Link
+      to="/feedback"
+      state={state}
+      className="font-medium underline underline-offset-2 hover:no-underline"
+    >
       Report this cURL
     </Link>
   );
@@ -42,30 +73,14 @@ function ReportCurlLink({ curl }: { curl: string }) {
 
 function CurlPlayground() {
   const [entries, setEntries] = useState<Entry[]>(() => [createEntry()]);
-  const [loading, setLoading] = useState(false);
+  const [showExamples, setShowExamples] = useState(false);
   const [error, setError] = useState("");
-  // True when another attempt could fix the error (network, timeout, waking backend): offer Retry.
-  const [errorRetryable, setErrorRetryable] = useState(false);
-  // A parse requested before the backend was awake, held until it is.
-  const [waitingForBackend, setWaitingForBackend] = useState(false);
-  const waitControllerRef = useRef<AbortController | null>(null);
-  const backend = useBackendStatus();
   // The command whose parse produced `error`, so the error can offer "Report this cURL".
   const [errorCurl, setErrorCurl] = useState("");
   // Parse errors for individual commands in a batch, keyed by entry id.
   const [entryErrors, setEntryErrors] = useState<Record<number, string>>({});
   const [showImportDialog, setShowImportDialog] = useState(false);
   const navigate = useNavigate();
-
-  // A parse can outlive this page; don't navigate on its behalf after the user has left.
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      waitControllerRef.current?.abort();
-    };
-  }, []);
 
   // Desktop only: on a phone, focusing the field would raise the keyboard over the page before anyone has read it.
   const firstInputRef = useRef<HTMLTextAreaElement>(null);
@@ -80,26 +95,18 @@ function CurlPlayground() {
   // Blank entries are ignored: what decides single vs. batch is how many commands were filled in.
   const isBatchParse = filledEntries.length > 1;
 
-  // Parse one curl → editor
+  // Parse one curl → editor. Parsing runs in the browser and is synchronous.
   const handleParseSingle = useCallback(
-    async (rawCurl: string) => {
+    (rawCurl: string) => {
       const curl = rawCurl.trim();
       if (!curl) return;
 
-      setLoading(true);
       setError("");
-      setErrorRetryable(false);
       setEntryErrors({});
 
-      const outcome = await parseCurlCommand(curl);
-      // The user may have left the Playground while this was in flight: don't pull them back.
-      if (!mountedRef.current) return;
-      setLoading(false);
-
+      const outcome = parseCurlCommand(curl);
       if (!outcome.ok) {
-        // Includes a "success" response without data, which must not open a previously saved request.
         setError(outcome.message);
-        setErrorRetryable(outcome.retryable ?? false);
         setErrorCurl(curl);
         return;
       }
@@ -112,27 +119,23 @@ function CurlPlayground() {
   );
 
   // Parse several curls → batch editor. Parsing happens here, before navigating, so the batch
-  // editor is handed finished items instead of having to wait on (and re-seed from) an async parse.
+  // editor is handed finished items.
   const parseBatch = useCallback(
-    async (batch: Entry[]) => {
+    (batch: Entry[]) => {
       // Remember each command's position in the list the user sees; blanks are skipped.
       const sources = batch
         .map((entry, position) => ({ entry, position, curl: entry.value.trim() }))
         .filter((source) => source.curl);
       if (sources.length === 0) return;
       if (sources.length === 1) {
-        await handleParseSingle(sources[0]!.curl);
+        handleParseSingle(sources[0]!.curl);
         return;
       }
 
-      setLoading(true);
       setError("");
-      setErrorRetryable(false);
       setEntryErrors({});
 
-      const { items, failures } = await parseCurlBatch(sources.map((s) => s.curl));
-      if (!mountedRef.current) return;
-      setLoading(false);
+      const { items, failures } = parseCurlBatch(sources.map((s) => s.curl));
 
       // Report failures against the position the user sees ("Command 3"), not the filtered one.
       const located: BatchParseFailure[] = failures.map((failure) => ({
@@ -148,7 +151,6 @@ function CurlPlayground() {
         });
         setEntryErrors(byEntry);
         setError(`None of the ${sources.length} cURL commands could be parsed.`);
-        setErrorRetryable(failures.some((failure) => failure.retryable));
         setErrorCurl("");
         return;
       }
@@ -158,49 +160,12 @@ function CurlPlayground() {
     [handleParseSingle, navigate]
   );
 
-  // The commands as they are now; a parse held for a waking backend sends the latest text.
-  const entriesRef = useRef(entries);
-  entriesRef.current = entries;
-
   // Smart parse: one filled command → editor, several → batch editor
-  const handleParse = useCallback(async () => {
-    if (loading) return; // the Ctrl/Cmd+Enter shortcut bypasses the disabled button
-
-    if (backend.status !== "ready") {
-      // Hold the parse until the backend is awake instead of letting it fail or time out.
-      const controller = new AbortController();
-      waitControllerRef.current = controller;
-      setLoading(true);
-      setWaitingForBackend(true);
-      setError("");
-      setErrorRetryable(false);
-      try {
-        await backend.waitUntilReady(controller.signal);
-      } catch (err) {
-        if (!mountedRef.current) return;
-        setLoading(false);
-        if (!(isApiError(err) && err.kind === "aborted")) {
-          setError(err instanceof Error ? err.message : "The generator isn't available right now.");
-          setErrorRetryable(true);
-        }
-        return;
-      } finally {
-        if (waitControllerRef.current === controller) waitControllerRef.current = null;
-        if (mountedRef.current) setWaitingForBackend(false);
-      }
-      if (!mountedRef.current) return;
-      setLoading(false);
-    }
-
-    await parseBatch(entriesRef.current);
-  }, [backend, loading, parseBatch]);
-
-  const cancelWaiting = () => waitControllerRef.current?.abort();
+  const handleParse = useCallback(() => parseBatch(entries), [entries, parseBatch]);
 
   const handleReset = () => {
     setEntries((prev) => [{ id: prev[0]?.id ?? nextId++, value: "" }]);
     setError("");
-    setErrorRetryable(false);
     setEntryErrors({});
   };
 
@@ -251,18 +216,10 @@ function CurlPlayground() {
 
   const allEmpty = entries.every((e) => !e.value.trim());
   const hasEmpty = entries.some((e) => !e.value.trim());
+  const examplesAlwaysShown = allEmpty || (isMulti && hasEmpty);
 
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6 bg-grid min-h-[calc(100vh-12rem)]">
-      {/* Screen-reader live region for async status; errors are announced by their own alerts */}
-      <div aria-live="polite" aria-atomic="true" className="sr-only">
-        {waitingForBackend
-          ? "The generator is waking up. Your cURL will be parsed as soon as it is ready."
-          : loading
-          ? "Parsing cURL command\u2026"
-          : ""}
-      </div>
-
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -272,7 +229,8 @@ function CurlPlayground() {
           <div>
             <h1 className="text-2xl font-bold font-mono">cURL Playground</h1>
             <p className="text-sm text-muted-foreground">
-              Paste {isMulti ? "multiple cURL commands" : "a cURL command"} to parse and generate test code
+              Paste {isMulti ? "multiple cURL commands" : "a cURL command"} to parse and generate
+              test code
             </p>
           </div>
         </div>
@@ -289,9 +247,6 @@ function CurlPlayground() {
         )}
       </div>
 
-      {/* Why Parse may wait or fail (waking / unavailable); the held-parse notice below replaces it while waiting. */}
-      <BackendStatusBanner id="backend-status-banner" hidden={waitingForBackend} />
-
       {/* cURL inputs */}
       <div className="space-y-3">
         {entries.map((entry, idx) => (
@@ -307,13 +262,19 @@ function CurlPlayground() {
               </div>
               {/* leading-5 = the height of the Copy button that appears with text, so typing or pasting the
                   first character does not grow this bar and shift the page (FE-PERF-4). */}
-              <label htmlFor={`curl-input-${entry.id}`} className="text-xs leading-5 text-muted-foreground font-mono ml-2">
+              <label
+                htmlFor={`curl-input-${entry.id}`}
+                className="text-xs leading-5 text-muted-foreground font-mono ml-2"
+              >
                 {commandLabel(idx)}
               </label>
               <div className="flex-1" />
               {entry.value.trim() && (
                 <>
-                  <span className="text-xs text-muted-foreground font-mono" data-testid="line-count">
+                  <span
+                    className="text-xs text-muted-foreground font-mono"
+                    data-testid="line-count"
+                  >
                     {lineCount(entry.value)} {lineCount(entry.value) === 1 ? "line" : "lines"}
                   </span>
                   <button
@@ -350,7 +311,9 @@ function CurlPlayground() {
                   : `$ curl -X GET "https://api.example.com/resource" \\\n  -H "Accept: application/json"`
               }
               className={`w-full resize-y p-4 font-mono text-sm focus:outline-none bg-card text-foreground placeholder:text-muted-foreground leading-relaxed ${
-                isMulti ? "min-h-[100px] sm:min-h-[120px]" : "min-h-[160px] sm:min-h-[220px] lg:min-h-[280px]"
+                isMulti
+                  ? "min-h-[100px] sm:min-h-[120px]"
+                  : "min-h-[160px] sm:min-h-[220px] lg:min-h-[280px]"
               }`}
               spellCheck={false}
               aria-invalid={entryErrors[entry.id] ? true : undefined}
@@ -379,45 +342,31 @@ function CurlPlayground() {
           <span className="text-sm font-medium">Add another cURL</span>
         </button>
 
-        <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="curl-data-notice">
+        <p
+          className="flex items-start gap-1.5 text-xs text-muted-foreground"
+          data-testid="curl-data-notice"
+        >
           <ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            Your cURL is sent to the cURLCraft backend to be parsed (and later to generate code). This page doesn&apos;t
-            store it beyond your browser session.
+            Your cURL never leaves your browser: it is parsed and turned into code on this page, and
+            kept only for your browser session.
           </span>
         </p>
       </div>
 
       {/* Actions */}
       <div className="flex items-center gap-3 flex-wrap">
-        <Button
-          onClick={handleParse}
-          disabled={loading || !hasAnyContent}
-          aria-describedby={
-            !waitingForBackend && (backend.status === "waking" || backend.status === "unavailable")
-              ? "backend-status-banner"
-              : undefined
-          }
-          size="lg"
-          className="gap-2"
-        >
-          {loading ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : isBatchParse ? (
-            <Layers className="w-4 h-4" />
-          ) : (
-            <Play className="w-4 h-4" />
-          )}
-          {waitingForBackend
-            ? "Waiting for generator..."
-            : loading
-            ? "Parsing..."
-            : isBatchParse
-              ? `Parse All (${filledEntries.length})`
-              : "Parse cURL"}
+        <Button onClick={handleParse} disabled={!hasAnyContent} size="lg" className="gap-2">
+          {isBatchParse ? <Layers className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          {isBatchParse ? `Parse All (${filledEntries.length})` : "Parse cURL"}
         </Button>
 
-        <Button variant="outline" onClick={handleReset} disabled={allEmpty && entries.length === 1} className="gap-2">
+        <Button
+          variant="outline"
+          onClick={handleReset}
+          disabled={allEmpty && entries.length === 1}
+          className="gap-2"
+        >
           <RotateCcw className="w-4 h-4" />
           Reset
         </Button>
@@ -427,15 +376,32 @@ function CurlPlayground() {
           Import
         </Button>
 
-        <span className="text-xs text-muted-foreground hidden sm:inline" aria-label="Keyboard shortcut: Control or Command plus Enter">
-          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">{"\u2318"}</kbd>
+        {!examplesAlwaysShown && (
+          <Button
+            variant="outline"
+            onClick={() => setShowExamples((v) => !v)}
+            aria-expanded={showExamples}
+            aria-controls="playground-examples"
+            className="gap-2"
+          >
+            <BookOpen className="w-4 h-4" aria-hidden="true" />
+            Examples
+          </Button>
+        )}
+
+        <span
+          className="text-xs text-muted-foreground hidden sm:inline"
+          aria-label={`Keyboard shortcut: ${IS_MAC ? "Command" : "Control"} plus Enter`}
+        >
+          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">
+            {IS_MAC ? "\u2318" : "Ctrl"}
+          </kbd>
           {" + "}
-          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">{"\u21B5"}</kbd>
+          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">
+            {"\u21B5"}
+          </kbd>
         </span>
       </div>
-
-      {/* Waiting for a waking backend */}
-      {waitingForBackend && <BackendWaitNotice onCancel={cancelWaiting} />}
 
       {/* Error */}
       {error && (
@@ -443,11 +409,6 @@ function CurlPlayground() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{error}</span>
             {errorCurl && <ReportCurlLink curl={errorCurl} />}
-            {errorRetryable && (
-              <Button variant="outline" size="sm" onClick={() => void handleParse()} disabled={loading}>
-                Retry
-              </Button>
-            )}
           </div>
         </Alert>
       )}
@@ -469,31 +430,27 @@ function CurlPlayground() {
         }}
       />
 
-      {/* Example commands — show when all empty, or in multi-mode with any empty entry */}
-      {(allEmpty || (isMulti && hasEmpty)) && (
-        <div className="space-y-3">
+      {/* Example commands: shown while a box is empty, and from the Examples button once all are filled */}
+      {(examplesAlwaysShown || showExamples) && (
+        <div className="space-y-3" id="playground-examples">
           <p className="text-sm font-medium text-muted-foreground">Try an example:</p>
           <div className="grid grid-cols-2 gap-3">
             {EXAMPLE_CURLS.map((example) => (
               <button
                 key={example.label}
-                onClick={() =>
-                  setEntries((prev) => {
-                    const updated = [...prev];
-                    const emptyIdx = updated.findIndex((e) => !e.value.trim());
-                    if (emptyIdx !== -1) {
-                      updated[emptyIdx] = { ...updated[emptyIdx]!, value: example.curl };
-                    }
-                    return updated;
-                  })
-                }
+                onClick={() => {
+                  setEntries((prev) => placeExample(prev, example.curl));
+                  setShowExamples(false);
+                }}
                 className="group flex flex-col gap-2.5 p-4 rounded-lg border border-border bg-card hover:border-primary/40 hover:shadow-md transition-all text-left"
               >
                 <div className="flex items-center gap-2">
                   <MethodBadge method={example.method} />
                   <span className="text-sm font-semibold text-foreground">{example.label}</span>
                 </div>
-                <p className="text-[11px] text-muted-foreground font-mono truncate w-full">{example.curl}</p>
+                <p className="text-[11px] text-muted-foreground font-mono truncate w-full">
+                  {example.curl}
+                </p>
                 <div className="flex items-center gap-1 text-[11px] text-primary opacity-0 group-hover:opacity-100 transition-opacity">
                   <ChevronRight className="w-3 h-3" />
                   <span>Use this example</span>

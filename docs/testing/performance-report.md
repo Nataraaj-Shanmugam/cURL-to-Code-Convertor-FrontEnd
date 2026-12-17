@@ -1,5 +1,10 @@
 # Frontend performance report
 
+> **3.1 note.** Since 3.1 there is no back end: the cURL is parsed, and code generated, on the page. The harness now types
+> real cURL commands (`perf/lib.mjs`) and fails a run that sends anything to an `/api/` path. Parse-to-editor therefore
+> includes parsing, and the old "response to editor" split is gone. The numbers below were measured on 3.0 with a mocked
+> back end; run `node perf/check.mjs --rebaseline` on the reference machine to take a new baseline before relying on them.
+
 Branch `test/fe-perf` (base release/3.0 @16fb4f4). Chromium 1243 headless via Playwright 1.63, `vite preview` of a production-mode
 build (`npm run perf:build`: `--mode perf`, minified, same chunking; the env guard only blocks loopback URLs in production/preprod modes),
 backend mocked at the network layer (`page.route`, so every number is frontend-only). No CPU throttling, 1366x900.
@@ -14,6 +19,14 @@ average 8-12 was 2-4x slower (baseline editor parse-to-editor 404 ms vs 187 ms; 
 1846 ms vs 541 ms). Budgets carry 1.6-2x headroom for that reason; a failing `perf:check` on a busy machine should be re-run before it is believed.
 
 **Run `perf:check` on an idle runner.** Timing budgets are not enforced in CI: CI runs only `perf:check --bundle-only`, which is deterministic. The full check (`npm run perf:check`) belongs on an idle machine. On a loaded machine it failed once with `stress.headers500.typingP95Ms` 201 ms against a budget of 171 ms, and passed on rerun at 144 ms on an idle box.
+
+**Budget change (3.1 bundle, browser code generation).** In 3.1 the cURL parser and the code generator run on the page, so they ship to the browser. The editor chunk now holds the generator (ParsedCurlEditor.js 86 -> 100 KB gzip, measured 97.8), the batch page holds the batch parser hand-off (BatchEditorPage.js 8 -> 9 KB, measured 8.4), the batch web worker carries its own copy of the generator (batchWorker.js, new, 22 KB, measured 20), and total JS rises with them (268 -> 300 KB, measured 294). The initial chunk is unchanged in budget (120 KB) and measured 110 KB: none of this loads on Home or the Playground. The generator is not split out of the editor chunk because the live preview will run it on every edit. A `--rebaseline` resets these to the formula result.
+
+**Budget change (3.1 bundle, four more targets).** The HttpClient, Playwright TypeScript, Playwright Java and pytest generators are separate chunks that load only when a person picks that target, on the page or in the batch worker, so each ships twice (page copy and worker copy). None of them loads on Home, the Playground or the editor until a target other than REST Assured is chosen, and each chunk stays under the 10 KB per-chunk default. Total JS rises with them (300 -> 345 KB, measured 331); the initial chunk is unchanged (budget 120, measured 110).
+
+**Budget change (3.1 bundle, Generate dialog on demand).** The Generate dialog now loads the first time a person opens it, and the generator core moved out of the editor chunk with it. ParsedCurlEditor.js drops from 100 KB to about 72 KB and its budget is tightened to 82. The generator core is one shared chunk that the dialog and the live code both load; the bundler names it after a module in it (ResultPanel.js since Vite 8), and it gets its own 30 KB budget (measured 25). A `--rebaseline` resets these to the formula result.
+
+**Toolchain change (3.1, Vite 8 and React Router 7).** React Router 7 is larger than 6 and has no production export condition, so the build points it at its production files (scripts/routerProduction.ts). Vite 8 (Rolldown) tree-shakes it better than Vite 7 did: measured first-load JS was 112 KB on Vite 5 with Router 6, 122 KB on Vite 7 with Router 7, and 117 KB on Vite 8 with Router 7, against the 120 KB budget. Total JS dropped from 340 KB to 333 KB. Browser timings were not re-measured for this change.
 
 **Budget change (headers500 typing p95).** That budget is now 240 ms, not 171 ms. The 171 ms value was the 2x headroom on the original idle baseline of 85 ms, and a single loaded run was enough to breach it. 240 ms is about 1.7x the most recent idle reading (144 ms) and above the loaded reading (201 ms). The trade-off: a return to the pre-FE-PERF-2 behaviour (107 ms idle p95) would no longer fail this budget. The 2000-node body scenarios, which were the severe regressions, keep their own tight budgets (`body2000` typing p95 60 ms), so they still fail. A `--rebaseline` resets this value to the formula result (baseline x 2, about 171 ms on the idle baseline); re-apply 240 ms by hand if you rebaseline.
 Medians of 5 (web) or 3 (stress) fresh-context runs.
@@ -149,5 +162,5 @@ Harness caveat: profile phases include Playwright's own selector evaluation (`ge
 
 ## 6. Scripts
 
-`perf/bundle-size.mjs` (size per chunk, budget check), `perf/measure.mjs` (+ `scenarios.mjs`, `lib.mjs`: web vitals, stress, mocked backend, in-page probes), `perf/profile.mjs`, `perf/check.mjs`, `perf/vite.perf.config.ts`
+`perf/bundle-size.mjs` (size per chunk, budget check), `perf/measure.mjs` (+ `scenarios.mjs`, `lib.mjs`: web vitals, stress, scenario cURL commands, in-page probes), `perf/profile.mjs`, `perf/check.mjs`, `perf/vite.perf.config.ts`
 (outDir `dist-perf`, per-module size plugin, `PERF_PROFILE=1` for sourcemapped unminified build). `body5mb` has a budget since the FE-PERF-1 fix.

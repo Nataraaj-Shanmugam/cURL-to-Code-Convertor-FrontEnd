@@ -126,7 +126,7 @@ describe('redaction of Windows shells keeps the command readable', () => {
     expect(out).toContain(`curl ^"https://api.example.test/v1/me?access_token=${R}^&page=2^" ^`);
     expect(out).toContain(`-H ^"authorization: Bearer ${R}^" ^`);
     expect(out).toContain(`-H ^"x-api-key: ${R}^" ^`);
-    expect(out).toContain(`-b ^"sid=${R}; theme=${R}^" ^`);
+    expect(out).toContain(`-b ^"sid=${R}; theme=dark^" ^`);
     expect(out).toContain(`^\\^"password^\\^":^\\^"${R}^\\^"`);
     expect(out).toContain('-H ^"accept: */*^"');
   });

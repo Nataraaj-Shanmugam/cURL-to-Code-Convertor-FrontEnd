@@ -1,54 +1,45 @@
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
 import Feedback from '@/pages/Feedback';
 import { renderWithProviders } from '../test-utils';
-import { server } from '../mocks/server';
 
 const DETAILS = 'Please add a way to import HAR files too.';
 
+const issueBody = () =>
+  new URL(screen.getByRole('link', { name: /Open GitHub issue/i }).getAttribute('href')!).searchParams.get('body') ?? '';
+
 describe('Feedback page (/feedback)', () => {
-  it('is reachable on its own, with one h1 and the production fields', () => {
+  it('is reachable on its own, with one h1 and the form fields', () => {
     renderWithProviders(<Feedback />, { routerProps: { initialEntries: ['/feedback'] } });
     expect(screen.getByRole('heading', { level: 1, name: 'Feedback' })).toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: /Category/ })).toBeInTheDocument();
     expect(screen.getByLabelText(/Details/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Email/i)).toBeInTheDocument();
     // Nothing to attach when it is not opened from a parse error.
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
-  it('submits { email, category, details, metadata } and thanks the user', async () => {
-    let payload: Record<string, unknown> = {};
-    server.use(
-      http.post('*/api/feedback', async ({ request }) => {
-        payload = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json({ success: true });
-      }),
-    );
+  it('builds the issue from the form, then thanks the user once GitHub is opened', async () => {
     const user = userEvent.setup();
     renderWithProviders(<Feedback />, { routerProps: { initialEntries: ['/feedback'] } });
     await user.click(screen.getByRole('radio', { name: 'Feature request' }));
     await user.type(screen.getByLabelText(/Details/), DETAILS);
-    await user.click(screen.getByRole('button', { name: /Submit Feedback/i }));
+    await user.click(screen.getByRole('button', { name: /Review feedback/i }));
 
-    expect(await screen.findByText('Thank you for your feedback!')).toBeInTheDocument();
-    expect(payload).toMatchObject({ email: '', category: 'feature', details: DETAILS });
-    expect(payload.metadata).toHaveProperty('screenResolution');
+    expect(issueBody()).toContain('**Category:** Feature request');
+    expect(issueBody()).toContain(DETAILS);
+    expect(issueBody()).toContain(`page ${window.location.pathname}`);
+
+    const link = screen.getByRole('link', { name: /Open GitHub issue/i });
+    link.addEventListener('click', (e) => e.preventDefault());
+    await user.click(link);
+    expect(await screen.findByText('Thank you! GitHub opened in a new tab.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Send more feedback/i }));
     expect(screen.getByLabelText(/Details/)).toHaveValue('');
   });
 
   it('opened from "Report this cURL": a bug is preselected and the command can be attached, redacted', async () => {
-    let payload: Record<string, unknown> = {};
-    server.use(
-      http.post('*/api/feedback', async ({ request }) => {
-        payload = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json({ success: true });
-      }),
-    );
     const user = userEvent.setup();
     renderWithProviders(<Feedback />, {
       routerProps: {
@@ -63,10 +54,10 @@ describe('Feedback page (/feedback)', () => {
 
     await user.click(attach);
     await user.type(screen.getByLabelText(/Details/), 'Parsing this command fails for me.');
-    await user.click(screen.getByRole('button', { name: /Submit Feedback/i }));
-    await waitFor(() => expect(payload.curl_command).toBeTruthy());
-    expect(payload.category).toBe('bug');
-    expect(JSON.stringify(payload)).not.toContain('tok-12345678');
+    await user.click(screen.getByRole('button', { name: /Review feedback/i }));
+    expect(issueBody()).toContain('### cURL command');
+    expect(issueBody()).toContain('curl https://x.test');
+    expect(issueBody()).not.toContain('tok-12345678');
   });
 
   it('ignores an unknown category in the route state', () => {

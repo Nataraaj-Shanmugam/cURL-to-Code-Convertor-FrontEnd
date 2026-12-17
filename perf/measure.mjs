@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Browser measurements on `vite preview` of the perf build, backend mocked at the network layer.
+ * Browser measurements on `vite preview` of the perf build. The app parses and generates on the page;
+ * any request to an /api/ path is blocked and fails the run.
  *
  *   node perf/measure.mjs web                      # LCP / CLS / TBT / TTI for Home, Playground, Editor
  *   node perf/measure.mjs stress [names...]        # editor stress scenarios
