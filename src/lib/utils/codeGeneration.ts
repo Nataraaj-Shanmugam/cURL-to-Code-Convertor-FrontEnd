@@ -10,6 +10,8 @@ import type {
   PomGenerationConfig,
 } from "@/types/curl";
 import { javaIdentifierError } from "@/lib/utils/codegenValidation";
+import { withBaseUri } from "@/lib/utils/baseUri";
+import { isInsecureCurl, withRelaxedHttps } from "@/lib/utils/insecureFlag";
 
 /** The class name the backend uses when a request names none (Method-only mode sends none). */
 const DEFAULT_SERVICE_NAME = "ApiTest";
@@ -216,12 +218,22 @@ export interface GeneratedResult {
   testngHint: string;
 }
 
-/** Test code, POJOs, POM and warnings from a successful response (production's field names). */
+/**
+ * Test code, POJOs, POM and warnings from a successful response (production's field names).
+ *
+ * A method generated on its own has no @BeforeClass, so it is pointed at the request's host (and given the request's
+ * -k) here; otherwise it would run against RestAssured's default, localhost.
+ */
 export function readGenerateResponse(
   response: CodeGenerationResponse,
   config: CodeGenerationConfig,
+  parsed?: ParsedCurl,
 ): GeneratedResult {
-  const testCode = response.generated_code || response.complete_code || "";
+  let testCode = response.generated_code || response.complete_code || "";
+  if (config.option === "method" && testCode && parsed) {
+    testCode = withBaseUri(testCode, parsed.base_url);
+    if (isInsecureCurl(parsed)) testCode = withRelaxedHttps(testCode);
+  }
   const pojoCode =
     response.pojo_code || (response.pojo_classes ? Object.values(response.pojo_classes).join("\n\n") : "");
   const pomXml = response.pomXml || "";

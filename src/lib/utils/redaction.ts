@@ -8,7 +8,9 @@
  *  - values of headers, query parameters, form fields and JSON body keys whose NAME matches
  *    SECRET_NAME_PATTERN (token, key, secret, password, session, auth, ...);
  *  - basic-auth credentials (`-u user:pass`, `auth_config`), proxy credentials, URL userinfo;
- *  - every value in the cookies section;
+ *  - cookie values whose name is secret or session-like (`sid`) or whose value looks like an opaque id
+ *    (settings such as `theme=dark` stay visible);
+ *  - provider keys with a fixed prefix (sk_live_, ghp_, AKIA..., xoxb-, glpat-, AIza...) and webhook URLs;
  *  - every value nested under a secret-named key (`{"auth": {"p": "..."}}`);
  *  - JWT-shaped values (`eyJ...`) under any name, anywhere;
  *  - secret-named parameters in a URL query string or #fragment (`#access_token=...`);
@@ -40,11 +42,56 @@ const SECRET_NAME_WORDS = new Set(["pass", "pin", "otp", "totp", "hotp", "mfa", 
 /** Names that contain a secret word but are not secret: the HTTP/2 `:authority` header is the host. */
 const NOT_SECRET_NAMES = new Set(["authority", ":authority"]);
 
+/**
+ * Words that contain a secret word but mean something else (`authorName`, `keyword`, `monkey`). A name made only of
+ * these (plus harmless words) is not secret; `author_token` still is.
+ */
+const NOT_SECRET_WORDS = new Set([
+  "author",
+  "authors",
+  "authored",
+  "authority",
+  "keyboard",
+  "keyword",
+  "keywords",
+  "keynote",
+  "monkey",
+  "donkey",
+  "turkey",
+  "hockey",
+  "jockey",
+  "whiskey",
+]);
+
+/** Cookie name words that mark a session cookie even without a secret word (`sid`, `PHPSESSID`, `connect.sid`). */
+const SESSION_COOKIE_WORDS = new Set(["sid", "ssid", "sess", "sessid"]);
+
 /** Names that are secret only on their own: the OAuth authorization `code` (`?code=...`). */
 const SECRET_EXACT_NAMES = new Set(["code"]);
 
-/** A JSON Web Token: base64url `{"...` header, payload and (possibly empty) signature. */
-const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*/g;
+/**
+ * Values that are credentials whatever name they sit under: a JSON Web Token (base64url `{"...` header, payload and
+ * possibly empty signature) and the fixed-prefix keys of common providers (Stripe, GitHub, AWS access key ids, Slack,
+ * GitLab, Google API keys, OpenAI / Anthropic style `sk-` keys).
+ */
+const TOKEN_PATTERN = new RegExp(
+  [
+    String.raw`\beyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*`,
+    String.raw`\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}`,
+    String.raw`\bgh[pousr]_[A-Za-z0-9]{20,}`,
+    String.raw`\bgithub_pat_[A-Za-z0-9_]{20,}`,
+    String.raw`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`,
+    String.raw`\bxox[abposr]-[A-Za-z0-9-]{10,}`,
+    String.raw`\bglpat-[A-Za-z0-9_-]{20,}`,
+    String.raw`\bAIza[0-9A-Za-z_-]{35}`,
+    String.raw`\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}`,
+  ].join("|"),
+  "g",
+);
+
+/** Incoming-webhook URLs carry their secret in the path: Slack `/services/T../B../xyz`, Discord `/api/webhooks/id/token`. */
+const WEBHOOK_PATTERN =
+  /(\bhooks\.slack\.com\/)((?:services|workflows|triggers)\/[A-Za-z0-9/_-]+)|(\bdiscord(?:app)?\.com\/api\/webhooks\/)([A-Za-z0-9/_-]+)/g;
 
 const ALWAYS_SECRET_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "set-cookie"]);
 
@@ -122,7 +169,11 @@ function nameWords(name: string): string[] {
 
 export function isSecretName(name: string): boolean {
   if (NOT_SECRET_NAMES.has(name.trim().toLowerCase())) return false;
-  if (SECRET_NAME_PATTERN.test(name)) return true;
+  if (SECRET_NAME_PATTERN.test(name)) {
+    const words = nameWords(name);
+    if (!words.some((word) => NOT_SECRET_WORDS.has(word))) return true;
+    if (SECRET_NAME_PATTERN.test(words.filter((word) => !NOT_SECRET_WORDS.has(word)).join("_"))) return true;
+  }
   if (SECRET_EXACT_NAMES.has(name.trim().toLowerCase())) return true;
   return nameWords(name).some((word) => SECRET_NAME_WORDS.has(word));
 }
@@ -170,21 +221,44 @@ function clone(value: unknown): unknown {
   return value;
 }
 
-/** Replaces every JWT-shaped substring, whatever the name it sits under. */
-function scrubJwts(text: string, sub: Sub): string {
-  return text.replace(JWT_PATTERN, (jwt) => sub(jwt));
+/** Replaces every token-shaped substring (JWTs, provider keys, webhook secrets), whatever the name it sits under. */
+function scrubTokens(text: string, sub: Sub): string {
+  return text
+    .replace(TOKEN_PATTERN, (token) => sub(token))
+    .replace(WEBHOOK_PATTERN, (m, slackHost?: string, slackPath?: string, discordHost?: string, discordPath?: string) =>
+      slackHost ? `${slackHost}${sub(slackPath ?? "")}` : discordHost ? `${discordHost}${sub(discordPath ?? "")}` : m,
+    );
 }
 
-/** scrubJwts on every string leaf. */
-function scrubJwtsDeep(value: unknown, sub: Sub): unknown {
-  if (typeof value === "string") return scrubJwts(value, sub);
-  if (Array.isArray(value)) return value.map((item) => scrubJwtsDeep(item, sub));
+/** scrubTokens on every string leaf. */
+function scrubTokensDeep(value: unknown, sub: Sub): unknown {
+  if (typeof value === "string") return scrubTokens(value, sub);
+  if (Array.isArray(value)) return value.map((item) => scrubTokensDeep(item, sub));
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = scrubJwtsDeep(v, sub);
+    for (const [k, v] of Object.entries(value)) out[k] = scrubTokensDeep(v, sub);
     return out;
   }
   return value;
+}
+
+/**
+ * A value that looks like an opaque identifier rather than a setting: long, or a mix of letters and digits with no
+ * spaces. `dark`, `en-US` and `1` are settings; `a8f3k2m9q1` and `GA1.2.123.456` are not.
+ */
+function looksOpaque(value: string): boolean {
+  const v = value.trim().replace(/^"(.*)"$/, "$1");
+  if (v.length >= 16) return true;
+  return v.length >= 8 && /[A-Za-z]/.test(v) && /\d/.test(v) && /^[\w+/=.%-]+$/.test(v);
+}
+
+/** A cookie is secret when its name says so (`token`, `sid`, `PHPSESSID`) or its value looks like an opaque id. */
+export function isSecretCookie(name: string, value: unknown): boolean {
+  if (isSecretName(name)) return true;
+  if (nameWords(name).some((word) => SESSION_COOKIE_WORDS.has(word) || word.includes("sess"))) return true;
+  if (typeof value === "string") return looksOpaque(value);
+  if (typeof value === "number") return looksOpaque(String(value));
+  return value !== null && typeof value === "object";
 }
 
 export function redactAuthorizationValue(value: string, opts: RedactOptions = {}): string {
@@ -194,7 +268,10 @@ export function redactAuthorizationValue(value: string, opts: RedactOptions = {}
   return sub(value);
 }
 
-/** `a=1; b=2` -> `a=<secret>; b=<secret>`. Names and Set-Cookie attributes stay; bare tokens (file names) stay. */
+/**
+ * `sid=abc; theme=dark` -> `sid=<secret>; theme=dark`. Values of secret cookies (see isSecretCookie) are replaced;
+ * names, settings, Set-Cookie attributes and bare tokens (file names) stay.
+ */
 export function redactCookieString(value: string, opts: RedactOptions = {}): string {
   const sub = makeSub(opts);
   return value
@@ -205,6 +282,7 @@ export function redactCookieString(value: string, opts: RedactOptions = {}): str
       const name = segment.slice(0, eq);
       const val = segment.slice(eq + 1);
       if (COOKIE_ATTRIBUTES.has(name.trim().toLowerCase()) || val.trim() === "") return segment;
+      if (!isSecretCookie(name.trim(), val.trim())) return segment;
       const lead = /^\s*/.exec(val)![0];
       return `${name}=${lead}${sub(val.trim())}`;
     })
@@ -218,13 +296,13 @@ export function redactCookieString(value: string, opts: RedactOptions = {}): str
 export function redactUrlString(text: string, opts: RedactOptions = {}): string {
   const sub = makeSub(opts);
   const out = text
-    .replace(/(:\/\/)([^/\s@?#'"]+)@/g, (_m, scheme: string, userinfo: string) => `${scheme}${sub(userinfo)}@`)
+    .replace(/(:\/\/)([^/\s?#'"]+)@/g, (_m, scheme: string, userinfo: string) => `${scheme}${sub(userinfo)}@`)
     // A cmd-escaped `^&` / closing `^"` ends the value; the caret is kept.
     .replace(/([?&#])([^=&#\s'"]+)=((?:[^&#\s'"^]|\^(?![&"]))*)/g, (m, sep: string, name: string, val: string) => {
       if (!val || !isSecretName(safeDecode(name))) return m;
       return `${sep}${name}=${sub(val)}`;
     });
-  return scrubJwts(out, sub);
+  return scrubTokens(out, sub);
 }
 
 /** Redacts one header value according to the header's name. Non-secret headers only get their URLs scrubbed. */
@@ -305,7 +383,7 @@ function redactBodyStringAt(body: string, opts: RedactOptions, depth: number): s
       return redactText(body, opts);
     }
   }
-  if (/^&*[^=\s&]+=/.test(trimmed)) return scrubJwts(redactFormEncoded(body, opts), sub);
+  if (/^&*[^=\s&]+=/.test(trimmed)) return scrubTokens(redactFormEncoded(body, opts), sub);
   return redactText(body, opts);
 }
 
@@ -592,23 +670,30 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
     },
   );
 
-  // curl -d / --data* / -F with url-encoded or name=value content (JSON bodies are handled by the literal pairs below)
+  // curl -d / --data* / -F with url-encoded or name=value content, quoted or not (JSON bodies are handled by the
+  // literal pairs below)
   out = out.replace(
-    new RegExp(`(${ARG_START}(?:-d|--data|--data-raw|--data-binary|--data-ascii|--data-urlencode|--json|-F|--form|--form-string)(?:\\s+|=))${QUOTED}`, "g"),
-    (m: string, prefix: string, single?: string, double?: string) => {
-      const inner = single ?? double ?? "";
+    new RegExp(`(${ARG_START}(?:-d|--data|--data-raw|--data-binary|--data-ascii|--data-urlencode|--json|-F|--form|--form-string)(?:\\s+|=))${QUOTED_OR_BARE}`, "g"),
+    (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
+      const inner = single ?? double ?? bare ?? "";
       const lead = inner.trimStart();
       if (lead.startsWith("{") || lead.startsWith("[") || lead.startsWith("@")) return m;
-      return rebuildArg(prefix, single, double, undefined, redactFormEncoded(inner, opts));
+      const next = redactFormEncoded(inner, opts);
+      return next === inner ? m : rebuildArg(prefix, single, double, bare, next);
     },
   );
 
   // REST Assured: .cookie("name", "value"), .cookies("a", "b", ...)
   out = out.replace(/(\.cookies?\s*\()([^()]*)(\))/g, (_m, open: string, args: string, close: string) => {
     let index = 0;
+    let name = "";
     const next = args.replace(/"(?:[^"\\]|\\.)*"/g, (literal) => {
-      const isValue = index++ % 2 === 1;
-      return isValue ? `"${sub(literal.slice(1, -1))}"` : literal;
+      const inner = literal.slice(1, -1);
+      if (index++ % 2 === 0) {
+        name = inner;
+        return literal;
+      }
+      return isSecretCookie(name, inner) ? `"${sub(inner)}"` : literal;
     });
     return `${open}${next}${close}`;
   });
@@ -784,7 +869,7 @@ function redactPathParameter(item: unknown, sub: Sub): unknown {
 function redactSection(key: string, value: unknown, opts: RedactOptions): unknown {
   if (value === null || value === undefined) return value;
   // A JWT is a secret whatever name it sits under.
-  return scrubJwtsDeep(redactSectionByName(key, value, opts), makeSub(opts));
+  return scrubTokensDeep(redactSectionByName(key, value, opts), makeSub(opts));
 }
 
 function redactSectionByName(key: string, value: unknown, opts: RedactOptions): unknown {
@@ -796,7 +881,13 @@ function redactSectionByName(key: string, value: unknown, opts: RedactOptions): 
     for (const [name, v] of Object.entries(value)) out[name] = redactHeaderValue(name, v, opts);
     return out;
   }
-  if (key === "cookies") return typeof value === "string" ? redactCookieString(value, opts) : mapLeaves(value, sub);
+  if (key === "cookies") {
+    if (typeof value === "string") return redactCookieString(value, opts);
+    if (!isPlainObject(value)) return mapLeaves(value, sub);
+    const out: Record<string, unknown> = {};
+    for (const [name, v] of Object.entries(value)) out[name] = isSecretCookie(name, v) ? mapLeaves(v, sub) : clone(v);
+    return out;
+  }
   if (key === "query_params" || key === "form_data") return redactKeyedRecord(value, sub);
   if (key === "data" || key === "raw_data") {
     if (typeof value === "string") return redactBodyString(value, opts);

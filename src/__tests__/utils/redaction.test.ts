@@ -51,7 +51,7 @@ describe('redactParsedCurl', () => {
   });
 
   it('redacts cookie header values but keeps cookie names', () => {
-    expect(out.headers!.Cookie).toBe(`sid=${R}; theme=${R}`);
+    expect(out.headers!.Cookie).toBe(`sid=${R}; theme=dark`);
   });
 
   it('redacts headers whose name matches the secret pattern, case-insensitively', () => {
@@ -69,8 +69,8 @@ describe('redactParsedCurl', () => {
     expect(out.url).toBe(`https://api.example.com/users?api_key=${R}&page=1`);
   });
 
-  it('redacts every cookie value', () => {
-    expect(out.cookies).toEqual({ session_id: R, theme: R });
+  it('redacts secret cookie values and keeps settings such as theme=dark', () => {
+    expect(out.cookies).toEqual({ session_id: R, theme: 'dark' });
   });
 
   it('redacts secret keys in JSON bodies and form data, at any depth', () => {
@@ -129,8 +129,8 @@ describe('redactText / redactCurlString', () => {
   });
 
   it('redacts cookies from -H Cookie and -b/--cookie, but not a cookie-jar file', () => {
-    expect(redactCurlString(`curl x -H 'Cookie: a=1; b=2'`)).toContain(`'Cookie: a=${R}; b=${R}'`);
-    expect(redactCurlString(`curl x -b 'sid=zzz; t=1'`)).toContain(`-b 'sid=${R}; t=${R}'`);
+    expect(redactCurlString(`curl x -H 'Cookie: a=k9f3m2q8z1; b=2'`)).toContain(`'Cookie: a=${R}; b=2'`);
+    expect(redactCurlString(`curl x -b 'sid=zzz; t=1'`)).toContain(`-b 'sid=${R}; t=1'`);
     expect(redactCurlString(`curl x --cookie sid=zzz`)).toContain(`--cookie sid=${R}`);
     expect(redactCurlString(`curl x -b cookies.txt`)).toBe('curl x -b cookies.txt');
   });
@@ -206,7 +206,8 @@ describe('redactText / redactCurlString', () => {
 describe('field helpers', () => {
   it('redactFieldValue works from editor paths', () => {
     expect(redactFieldValue('headers.Authorization', 'Bearer abc', { placeholder: MASK })).toBe(`Bearer ${MASK}`);
-    expect(redactFieldValue('cookies.theme', 'dark')).toBe(R);
+    expect(redactFieldValue('cookies.theme', 'dark')).toBe('dark');
+    expect(redactFieldValue('cookies.sid', 'dark')).toBe(R);
     expect(redactFieldValue('data.nested.client_secret', 'x-x-x-x')).toBe(R);
     expect(redactFieldValue('data.items[0].token', 'x-x-x-x')).toBe(R);
     expect(redactFieldValue('headers.Accept', 'json')).toBe('json');
@@ -232,7 +233,7 @@ describe('field helpers', () => {
     expect(masked.headers!.Authorization).toBe(`Bearer ${MASK}`);
     const revealed = maskParsedCurl(parsed, new Set([auth.id]));
     expect(revealed.headers!.Authorization).toBe(`Bearer ${TOKEN}`);
-    expect(revealed.headers!.Cookie).toBe(`sid=${MASK}; theme=${MASK}`);
+    expect(revealed.headers!.Cookie).toBe(`sid=${MASK}; theme=dark`);
   });
 
   it('collectSecretValues returns the substrings that were replaced, longest first', () => {

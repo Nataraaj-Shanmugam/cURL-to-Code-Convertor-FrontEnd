@@ -146,7 +146,7 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
       const response = await curlApi.generateFromParsed(parsedData, config);
       if (id !== requestId.current) return; // cancelled, closed or superseded: ignore the late result
       if (response.success) {
-        setResult(readGenerateResponse(response, config));
+        setResult(readGenerateResponse(response, config, parsedData));
         setCurrentStep("result");
       } else {
         setError("Failed to generate code: " + generationErrorMessage(response.error));
