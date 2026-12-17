@@ -14,7 +14,17 @@ export interface ParsedCurl {
   headers?: Record<string, string>;
   data?: string | object;
   form_data?: Record<string, unknown>;
+  /** `-F 'field=value;type=…'`: the part's content type, by field name. */
+  form_data_types?: Record<string, string>;
+  form_files?: Record<string, string>;
+  form_file_types?: Record<string, string>;
   cookies?: Record<string, unknown>;
+  /** The body as given (before --data-urlencode parts are added). */
+  data_raw?: string;
+  data_type?: "json" | "form-urlencoded" | "raw" | "multipart";
+  data_file?: string;
+  cookie_file?: string;
+  warnings?: string[];
 
   // Config sections — returned by BE as grouped objects
   auth_config?: Record<string, unknown>;

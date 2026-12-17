@@ -55,3 +55,5 @@ perf/results/
 
 # Machine-specific Claude Code settings (absolute paths of one machine; never commit)
 .claude/settings.local.json
+
+__pycache__/
