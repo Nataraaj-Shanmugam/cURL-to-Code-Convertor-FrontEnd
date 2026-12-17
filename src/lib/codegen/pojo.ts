@@ -260,12 +260,9 @@ export function generatePojo(data: BodyValue, opts: PojoOptions): PojoResult {
 
     const lines: string[] = [];
     if (isMain) lines.push(...imports(fields, inner), "");
-    lines.push(
-      `${indent}@Data`,
-      `${indent}@Builder`,
-      `${indent}@NoArgsConstructor`,
-      `${indent}@AllArgsConstructor`
-    );
+    lines.push(`${indent}@Data`, `${indent}@Builder`, `${indent}@NoArgsConstructor`);
+    // With no fields both annotations would declare the same no-argument constructor ({"variables": {}}).
+    if (fields.length) lines.push(`${indent}@AllArgsConstructor`);
     if (json) lines.push(`${indent}@JsonInclude(JsonInclude.Include.NON_NULL)`);
     if (xml) {
       if (isMain)

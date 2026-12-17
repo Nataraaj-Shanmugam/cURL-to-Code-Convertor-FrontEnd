@@ -1224,7 +1224,7 @@ function redactSectionByName(key: string, value: unknown, opts: RedactOptions): 
     return out;
   }
   if (key === "query_params" || key === "form_data") return redactKeyedRecord(value, sub);
-  if (key === "data" || key === "raw_data") {
+  if (key === "data" || key === "raw_data" || key === "data_raw") {
     if (typeof value === "string") return redactBodyString(value, opts);
     return redactJsonValue(value, sub, opts);
   }

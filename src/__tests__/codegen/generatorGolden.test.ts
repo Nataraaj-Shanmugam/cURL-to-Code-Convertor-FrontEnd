@@ -75,6 +75,15 @@ function normaliseOld(code: string, retrySkipped: boolean, contentType?: string)
   return out;
 }
 
+// 3.0 put @AllArgsConstructor on a class with no fields too, which Lombok rejects (two no-argument
+// constructors); 3.1 leaves it off there.
+function normaliseOldPojo(code: string | undefined): string | undefined {
+  return code?.replace(
+    /^([ \t]*)@AllArgsConstructor\n((?:\1@.*\n)*\1(?:public )?(?:static )?class \w+ \{\s*\})/gm,
+    "$2"
+  );
+}
+
 function normaliseNew(code: string): string {
   const lines = code.split("\n").filter((l) => !/^import /.test(l));
   const out: string[] = [];
@@ -117,7 +126,7 @@ describe("REST Assured generator matches the 3.0 back end", () => {
     expect(normaliseNew(result.generated_code ?? "")).toBe(
       normaliseOld(c.generated_code, retrySkipped, contentTypeOf(parsed))
     );
-    expect(result.pojo_code ?? "").toBe(c.pojo_code);
+    expect(result.pojo_code ?? "").toBe(normaliseOldPojo(c.pojo_code));
     expect(warnings.filter((w) => !NEW_WARNINGS.some((re) => re.test(w)))).toEqual(
       c.warnings.map((w) => w.replace(" (POJOGenerationError)", ""))
     );

@@ -1,6 +1,7 @@
 /** Secret masking gaps found in the second review of 3.1 (PR 11). */
 import { describe, expect, it } from "vitest";
 import { parseCurl } from "@/lib/curl/parser";
+import { parseBodyData } from "@/lib/hooks/useEditorState";
 import { reconstructCurl } from "@/lib/utils/curlReconstructor";
 import {
   REDACTED_PLACEHOLDER as R,
@@ -223,5 +224,21 @@ describe("eighth review of 3.1 (PR 11)", () => {
     const start = performance.now();
     redactText(line);
     expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
+
+describe("ninth review of 3.1 (PR 11)", () => {
+  it.each([
+    `curl -X POST https://auth.example.com/oauth/token -d 'client_secret=${KEY}&client_id=app&grant_type=client_credentials'`,
+    `curl -X POST https://api.example.com/login -d 'password=${KEY}&username=bob'`,
+    `curl https://api.example.com/x -d 'api_key=${KEY}'`,
+    `curl https://api.example.com/graphql -H 'content-type: application/json' --data-raw '{"query":"mutation { login(password: \\"${KEY}\\") }"}'`,
+  ])("no known secret survives anywhere in the redacted request: %s", (curl) => {
+    const parsed = parseBodyData(parseCurl(curl));
+    const text = JSON.stringify(redactParsedCurl(parsed));
+    const secrets = collectSecretValues(parsed);
+    expect(secrets.length).toBeGreaterThan(0);
+    for (const secret of secrets) expect(text).not.toContain(secret);
+    expect(text).not.toContain(KEY);
   });
 });

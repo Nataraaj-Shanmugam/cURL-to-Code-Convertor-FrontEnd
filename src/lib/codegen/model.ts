@@ -443,7 +443,11 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
   const authConfig = rec(parsed.auth_config);
   const authType = String(authConfig.type || "basic").toLowerCase();
   let auth: Auth | null = null;
-  if (truthy(authConfig.user) && ["basic", "digest", "ntlm", "negotiate"].includes(authType)) {
+  // `-u :TOKEN` (Azure DevOps, GitHub) has an empty user name and still sends Basic auth.
+  if (
+    (truthy(authConfig.user) || truthy(authConfig.password)) &&
+    ["basic", "digest", "ntlm", "negotiate"].includes(authType)
+  ) {
     let user = pyText(authConfig.user);
     let password = authConfig.password ? pyText(authConfig.password) : "";
     if (user.includes(":") && !password) {

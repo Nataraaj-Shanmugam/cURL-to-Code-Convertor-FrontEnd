@@ -137,6 +137,14 @@ describe("second review of 3.1 (PR 11)", () => {
   });
 });
 
+const ALL_TARGETS = [
+  "java-restassured",
+  "java-httpclient",
+  "playwright-ts",
+  "playwright-java",
+  "python-pytest",
+] as const;
+
 describe("seventh review of 3.1 (PR 11)", () => {
   const SESSION = ["s3cr3t", "session", "value123"].join("");
   const ALL = [
@@ -178,5 +186,37 @@ describe("seventh review of 3.1 (PR 11)", () => {
   it("REST Assured keeps an encoded dot segment, as curl sends it", () => {
     const code = restAssured("curl 'https://example.com/files/a/%2e%2e/x'").generated_code!;
     expect(code).toContain('get("/files/a/%2e%2e/x")');
+  });
+});
+
+describe("ninth review of 3.1 (PR 11)", () => {
+  const TOKEN = ["ghp_", "abcdefghijklmnop", "qrstuvwxyz0123"].join("");
+
+  it("a POJO class with no fields gets one no-argument constructor", () => {
+    const result = restAssured(
+      `curl 'https://api.example.com/graphql' -H 'content-type: application/json' --data-raw '{"operationName":"GetUser","variables":{},"query":"query GetUser { me { id } }"}'`,
+      { needPojo: true }
+    );
+    const code = [
+      result.generated_code,
+      result.pojo_code,
+      ...Object.values(result.pojo_classes ?? {}),
+    ].join("\n");
+    const at = code.indexOf("class Variables");
+    expect(at).toBeGreaterThan(0);
+    const annotations = code.slice(code.lastIndexOf("@Data", at), at);
+    expect(annotations).toContain("@NoArgsConstructor");
+    expect(annotations).not.toContain("@AllArgsConstructor");
+    expect(code).toContain("@AllArgsConstructor");
+  });
+
+  it.each(ALL_TARGETS)("%s sends Basic auth for a password-only -u", async (target) => {
+    const curl = `curl -u ':${TOKEN}' https://api.github.com/user`;
+    const code =
+      target === "java-restassured"
+        ? restAssured(curl, { secretsAsEnv: true } as Partial<CodeGenerationConfig>).generated_code!
+        : await emit(target, curl);
+    expect(code).toMatch(/basic|Basic|auth|Authorization/);
+    expect(code).not.toContain(TOKEN);
   });
 });
