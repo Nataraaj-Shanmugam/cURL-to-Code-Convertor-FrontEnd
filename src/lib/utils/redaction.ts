@@ -504,9 +504,15 @@ function redactLiteralPairs(
   for (let i = 0; i + 1 < tokens.length; i++) {
     const a = tokens[i]!;
     const b = tokens[i + 1]!;
-    if (a.start < cursor || !/^\s*[:,=]\s*$/.test(text.slice(a.end, b.start))) continue;
+    const sep = text.slice(a.end, b.start);
+    if (a.start < cursor || !/^\s*[:,=]\s*$/.test(sep)) continue;
+    // After `"key": "value"` the value is never the next pair's name ({"subject":"Forgot password","priority":…}).
+    const keyValue = /[:=]/.test(sep);
     const name = inner(a);
-    if (!isSecretHeaderName(name)) continue;
+    if (!isSecretHeaderName(name)) {
+      if (keyValue) i++;
+      continue;
+    }
     let last = i + 1;
     while (
       last + 1 < tokens.length &&
@@ -517,9 +523,11 @@ function redactLiteralPairs(
       .slice(i + 1, last + 1)
       .map(inner)
       .join("");
-    if (!value) continue;
-    const replaced = redactHeaderValue(name, value, opts);
-    if (typeof replaced !== "string" || replaced === value) continue;
+    const replaced = value ? redactHeaderValue(name, value, opts) : value;
+    if (typeof replaced !== "string" || replaced === value) {
+      if (keyValue) i = last;
+      continue;
+    }
     out += text.slice(cursor, b.start + quoteLength) + replaced;
     cursor = tokens[last]!.end - quoteLength;
     i = last - 1;

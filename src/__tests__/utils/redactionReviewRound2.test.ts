@@ -140,3 +140,22 @@ describe("fifth review of 3.1 (PR 11)", () => {
     expect(secrets).toContain(["Summer", " 24"].join(""));
   });
 });
+
+describe("sixth review of 3.1 (PR 11)", () => {
+  it.each([
+    ['{"subject":"Forgot password","priority":"high"}', ["priority"]],
+    ['{"grant_type":"password","username":"bob","scope":"read"}', ["username", "scope"]],
+    ['{"grant_type":"client_credentials","client_id":"abc"}', ["client_id"]],
+    ['{"type":"api_key","description":"main key"}', ["description"]],
+  ])("never takes a JSON value for the next key's name: %s", (body, keys) => {
+    const curl = `curl https://a.com/x -H 'Content-Type: application/json' -d '${body}'`;
+    const secrets = collectSecretValues(parseCurl(curl));
+    for (const key of keys) expect(secrets).not.toContain(key);
+    expect(redactText(body)).toBe(body);
+  });
+
+  it("still masks a secret value that follows", () => {
+    const body = `{"grant_type":"password","username":"bob","password":"${KEY}"}`;
+    expect(redactText(body)).toBe(`{"grant_type":"password","username":"bob","password":"${R}"}`);
+  });
+});
