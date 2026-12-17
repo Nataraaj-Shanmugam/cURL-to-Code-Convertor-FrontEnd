@@ -266,6 +266,25 @@ describe("BatchCodeGenerationDialog settings (B15)", () => {
     expect(code).not.toContain("abc123tokenvalue");
   });
 
+  it("lists the environment variables in .env.example and gives no testng.xml for JUnit 5", async () => {
+    const user = userEvent.setup();
+    open([makeItem("1", "GET", "/a", { headers: { Authorization: "Bearer abc123tokenvalue" } })]);
+
+    await user.selectOptions(screen.getByLabelText("Test framework"), "junit5");
+    await user.selectOptions(screen.getByLabelText("pom.xml"), "full");
+    await user.click(
+      screen.getByRole("checkbox", { name: "Read secrets from environment variables" })
+    );
+    await user.click(generateBtn());
+    await panelText();
+
+    expect(screen.queryByRole("tab", { name: /testng\.xml/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: ".env.example" }));
+    const env = await screen.findByRole("tabpanel");
+    expect(env).toHaveTextContent("API_TOKEN=");
+    expect(env).not.toHaveTextContent("abc123tokenvalue");
+  });
+
   it("gives a full pom.xml and testng.xml when asked, for the chosen Java version", async () => {
     const user = userEvent.setup();
     open(ITEMS());

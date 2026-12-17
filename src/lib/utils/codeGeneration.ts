@@ -19,6 +19,8 @@ export type PomType = PomGenerationConfig["pomType"];
 
 export const JAVA_VERSIONS: readonly JavaVersion[] = ["8", "11", "17", "21"];
 
+export type TestFramework = NonNullable<CodeGenerationConfig["testFramework"]>;
+
 /** Methods that carry no request body, so POJO generation is not offered for them (production: isNonBodyMethod). */
 const NON_BODY_METHODS = ["GET", "DELETE", "HEAD", "OPTIONS"];
 
@@ -47,6 +49,11 @@ export interface CodeGenForm {
   version: string;
   /** null = use the format detected from the request. */
   dataFormatOverride: DataFormat | null;
+  testFramework: TestFramework;
+  /** Write the request as one given().when().then() chain. */
+  fluentStyle: boolean;
+  /** Read tokens, passwords and secret headers from environment variables. */
+  secretsAsEnv: boolean;
 }
 
 export const DEFAULT_FORM: CodeGenForm = {
@@ -68,6 +75,9 @@ export const DEFAULT_FORM: CodeGenForm = {
   artifactId: "rest-assured-tests",
   version: "1.0-SNAPSHOT",
   dataFormatOverride: null,
+  testFramework: "testng",
+  fluentStyle: false,
+  secretsAsEnv: false,
 };
 
 // Production's fixed values for the fields it has no control for.
@@ -87,7 +97,12 @@ export type FormField =
   | "version";
 
 /** Fields that live in the collapsed "Maven & advanced" section. */
-export const ADVANCED_FIELDS: readonly FormField[] = ["maxResponseTimeMs", "groupId", "artifactId", "version"];
+export const ADVANCED_FIELDS: readonly FormField[] = [
+  "maxResponseTimeMs",
+  "groupId",
+  "artifactId",
+  "version",
+];
 
 /** The POM coordinates are asked for only when a full POM is produced for a full class. */
 export const needsCoordinates = (form: CodeGenForm): boolean =>
@@ -97,13 +112,17 @@ export interface FormContext {
   pojoDisabled: boolean;
 }
 
-const identifierError = (value: string): string | undefined => javaIdentifierError(value) ?? undefined;
+const identifierError = (value: string): string | undefined =>
+  javaIdentifierError(value) ?? undefined;
 
 /**
  * Errors for the fields that are in use right now. Derived from the form each time, never stored, so a field that
  * is hidden (class name in Method-only mode, POJO name with POJO off, ...) can never block Generate.
  */
-export function validateForm(form: CodeGenForm, ctx: FormContext): Partial<Record<FormField, string>> {
+export function validateForm(
+  form: CodeGenForm,
+  ctx: FormContext
+): Partial<Record<FormField, string>> {
   const errors: Partial<Record<FormField, string>> = {};
   if (!form.option) errors.option = "Choose what to generate";
   if (form.option === "full") {
@@ -147,7 +166,7 @@ export function parseTestGroups(value: string): string[] {
 /** The config handed to the browser generator (generateResponse in src/lib/codegen). */
 export function buildGenerateConfig(
   form: CodeGenForm,
-  opts: { dataFormat: DataFormat; pojoDisabled: boolean },
+  opts: { dataFormat: DataFormat; pojoDisabled: boolean }
 ): CodeGenerationConfig {
   if (!form.option) throw new Error("A generation type is required");
   const needPojo = form.needPojo && !opts.pojoDisabled;
@@ -161,7 +180,9 @@ export function buildGenerateConfig(
     statusCode: form.statusCode,
     loggingRequired: form.loggingRequired,
     needPojo,
-    useFluentApi: false,
+    useFluentApi: form.fluentStyle,
+    testFramework: form.testFramework,
+    secretsAsEnv: form.secretsAsEnv,
     includeRetry: false,
     testGroups: parseTestGroups(form.testGroups),
     testPriority: 1,
@@ -181,7 +202,7 @@ export function buildGenerateConfig(
             name: POM_NAME,
             description: POM_DESCRIPTION,
           },
-          includeJunit: false,
+          includeJunit: form.testFramework === "junit5",
           includeAllure: false,
           includeExtent: false,
           includeExcel: false,
@@ -198,7 +219,10 @@ export function buildGenerateConfig(
 
 // ── generated result ─────────────────────────────────────────────────────────
 
-export type ResultTab = "test" | "pojo" | "pom" | "testng";
+export type ResultTab = "test" | "pojo" | "pom" | "testng" | "env";
+
+/** File name of the list of environment variables the generated code reads. */
+export const ENV_FILE_NAME = ".env.example";
 
 export interface GeneratedResult {
   option: "full" | "method";
@@ -210,7 +234,9 @@ export interface GeneratedResult {
   /** True when pomXml is a complete project file rather than a dependency list. */
   pomIsFull: boolean;
   warnings: string[];
-  /** testng.xml to go with a full POM; empty otherwise. */
+  /** Names of the environment variables the code reads, one `NAME=` per line; empty when it reads none. */
+  envExample: string;
+  /** testng.xml to go with a full POM for a TestNG test; empty otherwise. */
   testngXml: string;
   testngFileName: string;
   testngHint: string;
@@ -220,10 +246,14 @@ export interface GeneratedResult {
  * Test code, POJOs, POM and warnings from a generation response. A method generated on its own already carries the
  * request's host and -k (the emitter adds them), so it does not run against localhost.
  */
-export function readGenerateResponse(response: CodeGenerationResponse, config: CodeGenerationConfig): GeneratedResult {
+export function readGenerateResponse(
+  response: CodeGenerationResponse,
+  config: CodeGenerationConfig
+): GeneratedResult {
   const testCode = response.generated_code || response.complete_code || "";
   const pojoCode =
-    response.pojo_code || (response.pojo_classes ? Object.values(response.pojo_classes).join("\n\n") : "");
+    response.pojo_code ||
+    (response.pojo_classes ? Object.values(response.pojo_classes).join("\n\n") : "");
   const pomXml = response.pomXml || "";
   const pomIsFull = !!pomXml && config.pomConfig?.pomType === "full";
   return {
@@ -235,19 +265,30 @@ export function readGenerateResponse(response: CodeGenerationResponse, config: C
     pomXml,
     pomIsFull,
     warnings: response.warnings ?? [],
-    ...testngFiles(testCode, pomIsFull ? pomXml : "", config.serviceName ?? DEFAULT_SERVICE_NAME),
+    envExample: response.env_example ?? "",
+    ...testngFiles(
+      testCode,
+      pomIsFull ? pomXml : "",
+      config.serviceName ?? DEFAULT_SERVICE_NAME,
+      config.testFramework
+    ),
   };
 }
 
-/** testng.xml, its file name and where to save it, to go with a full POM (`fullPom`); empty without one. */
+/**
+ * testng.xml, its file name and where to save it, to go with a full POM (`fullPom`); empty without one, and
+ * empty for a JUnit 5 test, which Maven runs without a suite file.
+ */
 export function testngFiles(
   testCode: string,
   fullPom: string,
   serviceName: string,
+  framework: TestFramework = "testng"
 ): Pick<GeneratedResult, "testngXml" | "testngFileName" | "testngHint"> {
-  const suite = fullPom ? suiteFileFromPom(fullPom) : undefined;
+  const withSuite = !!fullPom && framework === "testng";
+  const suite = withSuite ? suiteFileFromPom(fullPom) : undefined;
   return {
-    testngXml: fullPom ? buildTestngXml(testCode, serviceName) : "",
+    testngXml: withSuite ? buildTestngXml(testCode, serviceName) : "",
     testngFileName: suite ? suite.split("/").pop()! : "testng.xml",
     testngHint: suite
       ? `The generated pom.xml runs ${suite}. Save this file at that path, relative to pom.xml, then run mvn test.`
@@ -256,7 +297,8 @@ export function testngFiles(
   };
 }
 
-const TYPE_DECLARATION = /^\s*public\s+(?:(?:abstract|final|static)\s+)*(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)/gm;
+const TYPE_DECLARATION =
+  /^\s*public\s+(?:(?:abstract|final|static)\s+)*(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)/gm;
 
 /** Names of the public top-level types declared in Java source. */
 /** Public top-level type names; nested types (e.g. `public static class Address`) are skipped. */
@@ -289,7 +331,11 @@ function braceDepth(code: string, end: number): number {
 const PACKAGE_DECLARATION = /^\s*package\s+([\w.]+)\s*;/m;
 
 function escapeXml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 /** A TestNG suite that runs the generated test class. */
@@ -350,7 +396,10 @@ export function resultFiles(result: GeneratedResult): ResultFile[] {
       content: result.pomXml,
     });
   }
-  if (result.testngXml) files.push({ tab: "testng", name: result.testngFileName, content: result.testngXml });
+  if (result.testngXml)
+    files.push({ tab: "testng", name: result.testngFileName, content: result.testngXml });
+  if (result.envExample)
+    files.push({ tab: "env", name: ENV_FILE_NAME, content: result.envExample });
   return files;
 }
 

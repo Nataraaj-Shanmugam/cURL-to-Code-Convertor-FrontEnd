@@ -6,8 +6,18 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { MethodBadge } from "@/components/ui/method-badge";
 import { Loader2, AlertCircle } from "lucide-react";
 import { collectSecretValues } from "@/lib/utils/redaction";
-import { JAVA_VERSIONS, testngFiles, type GeneratedResult, type JavaVersion } from "@/lib/utils/codeGeneration";
-import { DEFAULT_BATCH_SETTINGS, type BatchJob, type BatchPom, type BatchSettings } from "@/lib/codegen/batch";
+import {
+  JAVA_VERSIONS,
+  testngFiles,
+  type GeneratedResult,
+  type JavaVersion,
+} from "@/lib/utils/codeGeneration";
+import {
+  DEFAULT_BATCH_SETTINGS,
+  type BatchJob,
+  type BatchPom,
+  type BatchSettings,
+} from "@/lib/codegen/batch";
 import { isBatchCancelled, runBatch } from "@/lib/codegen/runBatch";
 import ResultPanel from "./codegen/ResultPanel";
 import { SELECT_CLASS } from "./codegen/AdvancedSection";
@@ -58,11 +68,7 @@ function FailureList({ failures }: { failures: GenerationFailure[] }) {
   );
 }
 
-function BatchCodeGenerationDialog({
-  open,
-  onOpenChange,
-  items,
-}: BatchCodeGenerationDialogProps) {
+function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGenerationDialogProps) {
   const [step, setStep] = useState<"config" | "result">("config");
   const [className, setClassName] = useState("BatchApiTest");
   const [methodNames, setMethodNames] = useState<Record<string, string>>(() =>
@@ -77,6 +83,8 @@ function BatchCodeGenerationDialog({
   const [combinedPom, setCombinedPom] = useState("");
   const [pomIsFull, setPomIsFull] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [envExample, setEnvExample] = useState("");
+  const [framework, setFramework] = useState<BatchSettings["testFramework"]>("testng");
   const [settings, setSettings] = useState<BatchSettings>(DEFAULT_BATCH_SETTINGS);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -85,7 +93,8 @@ function BatchCodeGenerationDialog({
 
   useEffect(() => () => runRef.current?.abort(), []);
 
-  const updateSettings = (patch: Partial<BatchSettings>) => setSettings((prev) => ({ ...prev, ...patch }));
+  const updateSettings = (patch: Partial<BatchSettings>) =>
+    setSettings((prev) => ({ ...prev, ...patch }));
 
   const statusFor = (item: BatchItem) =>
     statusOverrides[item.id] ?? defaultStatusForMethod(item.parsed.method);
@@ -109,7 +118,8 @@ function BatchCodeGenerationDialog({
     );
   }, [items, methodNames, statusOverrides, settings.assertionRequired]);
   const hasErrors =
-    !!classNameError || items.some((item) => rowErrors[item.id]?.method || rowErrors[item.id]?.status);
+    !!classNameError ||
+    items.some((item) => rowErrors[item.id]?.method || rowErrors[item.id]?.status);
 
   // Secrets of every request in the batch, so values that no pattern recognises are still masked.
   const secretValues = useMemo(
@@ -155,6 +165,8 @@ function BatchCodeGenerationDialog({
       setCombinedPom(result.pomXml);
       setPomIsFull(result.pomIsFull);
       setWarnings(result.warnings);
+      setEnvExample(result.envExample);
+      setFramework(settings.testFramework);
       setStep("result");
     } catch (e) {
       if (isBatchCancelled(e)) {
@@ -182,11 +194,12 @@ function BatchCodeGenerationDialog({
       pomXml: combinedPom,
       pomIsFull,
       warnings,
-      ...testngFiles(combinedCode, pomIsFull ? combinedPom : "", className.trim()),
+      envExample,
+      ...testngFiles(combinedCode, pomIsFull ? combinedPom : "", className.trim(), framework),
     }),
     // className is read when the result is produced; editing it on the config step must not rename it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [combinedCode, combinedPom, pomIsFull, warnings]
+    [combinedCode, combinedPom, pomIsFull, warnings, envExample, framework]
   );
 
   const handleClose = () => {
@@ -196,6 +209,7 @@ function BatchCodeGenerationDialog({
     setStep("config");
     setCombinedCode("");
     setCombinedPom("");
+    setEnvExample("");
     setError(null);
     setFailures([]);
     setProgress(0);
@@ -217,7 +231,8 @@ function BatchCodeGenerationDialog({
             {error && (
               <div
                 role="alert"
-                className="flex items-start gap-2 p-3 bg-destructive/10 text-destructive rounded-md text-sm border border-destructive/30">
+                className="flex items-start gap-2 p-3 bg-destructive/10 text-destructive rounded-md text-sm border border-destructive/30"
+              >
                 <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                 <div className="min-w-0 space-y-1">
                   <p className="font-medium">{error}</p>
@@ -256,14 +271,21 @@ function BatchCodeGenerationDialog({
               <legend className="text-sm font-medium mb-1">Settings for every test</legend>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label htmlFor="batch-framework" className="text-xs text-muted-foreground mb-1 block">
+                  <label
+                    htmlFor="batch-framework"
+                    className="text-xs text-muted-foreground mb-1 block"
+                  >
                     Test framework
                   </label>
                   <select
                     id="batch-framework"
                     className={SELECT_CLASS}
                     value={settings.testFramework}
-                    onChange={(e) => updateSettings({ testFramework: e.target.value as BatchSettings["testFramework"] })}
+                    onChange={(e) =>
+                      updateSettings({
+                        testFramework: e.target.value as BatchSettings["testFramework"],
+                      })
+                    }
                   >
                     <option value="testng">TestNG</option>
                     <option value="junit5">JUnit 5</option>
@@ -306,10 +328,26 @@ function BatchCodeGenerationDialog({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {(
                   [
-                    ["assertionRequired", "Check the status code", "Fail a test when the status differs from its expected status"],
-                    ["loggingRequired", "Log requests and responses", "Print each request and response while the tests run"],
-                    ["useFluentApi", "given / when / then style", "Write each request as one given().when().then() chain"],
-                    ["secretsAsEnv", "Read secrets from environment variables", "Tokens, passwords and secret headers stay out of the code"],
+                    [
+                      "assertionRequired",
+                      "Check the status code",
+                      "Fail a test when the status differs from its expected status",
+                    ],
+                    [
+                      "loggingRequired",
+                      "Log requests and responses",
+                      "Print each request and response while the tests run",
+                    ],
+                    [
+                      "useFluentApi",
+                      "given / when / then style",
+                      "Write each request as one given().when().then() chain",
+                    ],
+                    [
+                      "secretsAsEnv",
+                      "Read secrets from environment variables",
+                      "Tokens, passwords and secret headers stay out of the code",
+                    ],
                   ] as const
                 ).map(([key, label, hint]) => (
                   <label key={key} className="flex items-start gap-2 cursor-pointer">
@@ -373,7 +411,10 @@ function BatchCodeGenerationDialog({
                           aria-describedby={errors?.method ? `method-error-${item.id}` : undefined}
                         />
                         {errors?.method && (
-                          <p id={`method-error-${item.id}`} className="text-xs text-destructive mt-1">
+                          <p
+                            id={`method-error-${item.id}`}
+                            className="text-xs text-destructive mt-1"
+                          >
                             {errors.method}
                           </p>
                         )}
@@ -402,7 +443,10 @@ function BatchCodeGenerationDialog({
                           aria-describedby={errors?.status ? `status-error-${item.id}` : undefined}
                         />
                         {errors?.status && (
-                          <p id={`status-error-${item.id}`} className="text-xs text-destructive mt-1">
+                          <p
+                            id={`status-error-${item.id}`}
+                            className="text-xs text-destructive mt-1"
+                          >
                             {errors.status}
                           </p>
                         )}
@@ -456,7 +500,11 @@ function BatchCodeGenerationDialog({
                 </div>
               </div>
             )}
-            <ResultPanel result={batchResult} secretValues={secretValues} testTabLabel="Combined Test Class" />
+            <ResultPanel
+              result={batchResult}
+              secretValues={secretValues}
+              testTabLabel="Combined Test Class"
+            />
 
             <div className="flex justify-between pt-3 border-t mt-3">
               <Button variant="outline" onClick={() => setStep("config")}>

@@ -21,10 +21,11 @@ import {
   type CodeGenForm,
   type FormField,
   type GeneratedResult,
+  type TestFramework,
 } from "@/lib/utils/codeGeneration";
 import { RadioGroup } from "@/components/ui/radio-group";
 import RadioCard from "./codegen/RadioCard";
-import AdvancedSection from "./codegen/AdvancedSection";
+import AdvancedSection, { SELECT_CLASS } from "./codegen/AdvancedSection";
 import ResultPanel from "./codegen/ResultPanel";
 
 interface CodeGenerationDialogProps {
@@ -57,7 +58,12 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   );
 }
 
-function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisabled }: CodeGenerationDialogProps) {
+function CodeGenerationDialogInner({
+  open,
+  onOpenChange,
+  parsedData,
+  isPojoDisabled,
+}: CodeGenerationDialogProps) {
   const [form, setForm] = useState<CodeGenForm>(DEFAULT_FORM);
   const [touched, setTouched] = useState<ReadonlySet<FormField>>(new Set());
   const [attempted, setAttempted] = useState(false);
@@ -81,7 +87,7 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
   // Errors are derived from the fields in use right now, never stored (a hidden field cannot block Generate).
   const errors = validateForm(form, { pojoDisabled });
   const shownErrors = Object.fromEntries(
-    Object.entries(errors).filter(([field]) => attempted || touched.has(field as FormField)),
+    Object.entries(errors).filter(([field]) => attempted || touched.has(field as FormField))
   ) as Partial<Record<FormField, string>>;
   const errorCount = Object.keys(errors).length;
 
@@ -155,7 +161,8 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
   const handleClose = () => onOpenChange(false);
 
   const selectOption = (option: "full" | "method") => patchForm({ option });
-  const fieldClass = (field: FormField) => `font-mono ${shownErrors[field] ? "border-destructive" : ""}`;
+  const fieldClass = (field: FormField) =>
+    `font-mono ${shownErrors[field] ? "border-destructive" : ""}`;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
@@ -176,10 +183,10 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
         {/* Screen-reader live region */}
         <div aria-live="polite" aria-atomic="true" className="sr-only">
           {currentStep === "result"
-              ? "Code generation complete. Review the generated code below."
-              : error
-                ? `Error: ${error}`
-                : ""}
+            ? "Code generation complete. Review the generated code below."
+            : error
+              ? `Error: ${error}`
+              : ""}
         </div>
 
         {redactedCount > 0 && (
@@ -189,8 +196,9 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
           >
             <ShieldAlert className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
             <span>
-              {redactedCount} secret value{redactedCount === 1 ? " was" : "s were"} redacted from this request and not
-              re-entered. The generated code will contain <code className="font-mono">[REDACTED]</code> in their place.
+              {redactedCount} secret value{redactedCount === 1 ? " was" : "s were"} redacted from
+              this request and not re-entered. The generated code will contain{" "}
+              <code className="font-mono">[REDACTED]</code> in their place.
             </span>
           </div>
         )}
@@ -212,10 +220,20 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                   aria-invalid={shownErrors.option ? true : undefined}
                   aria-describedby={shownErrors.option ? "option-error" : undefined}
                 >
-                  <RadioCard id="option-full" value="full" selected={form.option === "full"} title="Full Test Class">
+                  <RadioCard
+                    id="option-full"
+                    value="full"
+                    selected={form.option === "full"}
+                    title="Full Test Class"
+                  >
                     <p>Complete Java class with imports, @BeforeClass setup, and @Test method</p>
                   </RadioCard>
-                  <RadioCard id="option-method" value="method" selected={form.option === "method"} title="Test Method Only">
+                  <RadioCard
+                    id="option-method"
+                    value="method"
+                    selected={form.option === "method"}
+                    title="Test Method Only"
+                  >
                     <p>Just the @Test method with required imports</p>
                   </RadioCard>
                 </RadioGroup>
@@ -262,8 +280,12 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                   </div>
 
                   {/* POJO Generation */}
-                  <div className={`space-y-3 p-3 border rounded-md ${pojoDisabled ? "opacity-60" : ""}`}>
-                    <label className={`flex items-start gap-3 ${pojoDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}>
+                  <div
+                    className={`space-y-3 p-3 border rounded-md ${pojoDisabled ? "opacity-60" : ""}`}
+                  >
+                    <label
+                      className={`flex items-start gap-3 ${pojoDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+                    >
                       <Checkbox
                         checked={form.needPojo && !pojoDisabled}
                         disabled={pojoDisabled}
@@ -294,13 +316,20 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                         <Input
                           id="pojo-class-name"
                           value={form.pojoClassName}
-                          onChange={(e) => patchForm({ pojoClassName: e.target.value }, "pojoClassName")}
+                          onChange={(e) =>
+                            patchForm({ pojoClassName: e.target.value }, "pojoClassName")
+                          }
                           placeholder="RequestBody"
                           className={fieldClass("pojoClassName")}
                           aria-invalid={!!shownErrors.pojoClassName}
-                          aria-describedby={shownErrors.pojoClassName ? "pojo-class-name-error" : undefined}
+                          aria-describedby={
+                            shownErrors.pojoClassName ? "pojo-class-name-error" : undefined
+                          }
                         />
-                        <FieldError id="pojo-class-name-error" message={shownErrors.pojoClassName} />
+                        <FieldError
+                          id="pojo-class-name-error"
+                          message={shownErrors.pojoClassName}
+                        />
                         <p className="text-xs text-muted-foreground mt-1">
                           Base name for your POJO classes (e.g., UserRequest, OrderDetails)
                         </p>
@@ -319,7 +348,9 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                       />
                       <div className="flex-1">
                         <span className="text-sm font-medium">Include Assertions</span>
-                        <p className="text-xs text-muted-foreground mt-1">Add TestNG assertions for response validation</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Fail the test when the response status differs from the expected one
+                        </p>
                       </div>
                     </label>
 
@@ -338,7 +369,9 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                           max="599"
                           className={`w-32 ${shownErrors.statusCode ? "border-destructive" : ""}`}
                           aria-invalid={!!shownErrors.statusCode}
-                          aria-describedby={shownErrors.statusCode ? "status-code-error" : undefined}
+                          aria-describedby={
+                            shownErrors.statusCode ? "status-code-error" : undefined
+                          }
                         />
                         <FieldError id="status-code-error" message={shownErrors.statusCode} />
                       </div>
@@ -353,10 +386,63 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                       />
                       <div className="flex-1">
                         <span className="text-sm font-medium">Include Logging</span>
-                        <p className="text-xs text-muted-foreground mt-1">Add console output for debugging</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Add console output for debugging
+                        </p>
                       </div>
                     </label>
                   </div>
+
+                  {/* Test style */}
+                  <fieldset className="space-y-3">
+                    <legend className="text-sm font-medium mb-1">Test style</legend>
+                    <div className="max-w-xs">
+                      <label
+                        htmlFor="test-framework"
+                        className="text-xs text-muted-foreground mb-1 block"
+                      >
+                        Test framework
+                      </label>
+                      <select
+                        id="test-framework"
+                        className={SELECT_CLASS}
+                        value={form.testFramework}
+                        onChange={(e) =>
+                          patchForm({ testFramework: e.target.value as TestFramework })
+                        }
+                      >
+                        <option value="testng">TestNG</option>
+                        <option value="junit5">JUnit 5</option>
+                      </select>
+                    </div>
+                    {(
+                      [
+                        [
+                          "fluentStyle",
+                          "given / when / then style",
+                          "Write the request as one given().when().then() chain",
+                        ],
+                        [
+                          "secretsAsEnv",
+                          "Read secrets from environment variables",
+                          "Tokens, passwords and secret headers stay out of the code",
+                        ],
+                      ] as const
+                    ).map(([key, label, hint]) => (
+                      <label key={key} className="flex items-start gap-3 cursor-pointer">
+                        <Checkbox
+                          checked={form[key]}
+                          onCheckedChange={(checked) => patchForm({ [key]: !!checked })}
+                          className="mt-0.5"
+                          aria-label={label}
+                        />
+                        <div className="flex-1">
+                          <span className="text-sm font-medium">{label}</span>
+                          <p className="text-xs text-muted-foreground mt-1">{hint}</p>
+                        </div>
+                      </label>
+                    ))}
+                  </fieldset>
 
                   <AdvancedSection
                     open={advancedOpen}
@@ -390,7 +476,11 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                 <Button variant="outline" onClick={handleClose}>
                   Cancel
                 </Button>
-                <Button onClick={handleGenerateCodeWithConfig} disabled={!form.option} className="bg-primary">
+                <Button
+                  onClick={handleGenerateCodeWithConfig}
+                  disabled={!form.option}
+                  className="bg-primary"
+                >
                   Generate Code
                 </Button>
               </div>

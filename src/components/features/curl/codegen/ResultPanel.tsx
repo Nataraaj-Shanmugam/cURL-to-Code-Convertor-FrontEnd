@@ -6,6 +6,7 @@ import { MASK, redactText } from "@/lib/utils/redaction";
 import {
   downloadAllFiles,
   downloadTextFile,
+  ENV_FILE_NAME,
   resultFiles,
   type GeneratedResult,
   type ResultTab,
@@ -15,7 +16,9 @@ import { RevealToggle } from "../editor/SecretValue";
 
 const TAB_CLASS = (active: boolean) =>
   `px-4 py-2 text-sm font-medium rounded-md transition-all ${
-    active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground hover:bg-muted"
+    active
+      ? "bg-primary text-primary-foreground shadow-sm"
+      : "text-muted-foreground hover:text-foreground hover:bg-muted"
   }`;
 
 interface ResultPanelProps {
@@ -31,7 +34,11 @@ interface ResultPanelProps {
  * "Copy with secrets", downloads. Shared by the single and the batch code generation dialogs so both
  * handle secrets the same way.
  */
-export default function ResultPanel({ result, secretValues, testTabLabel = "Test Code" }: ResultPanelProps) {
+export default function ResultPanel({
+  result,
+  secretValues,
+  testTabLabel = "Test Code",
+}: ResultPanelProps) {
   const files = useMemo(() => resultFiles(result), [result]);
   const [activeTab, setActiveTab] = useState<ResultTab>("test");
   const [revealed, setRevealed] = useState(false);
@@ -45,16 +52,21 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
 
   const tabs: { id: ResultTab; label: string }[] = [{ id: "test", label: testTabLabel }];
   if (result.pojoCode) tabs.push({ id: "pojo", label: "POJO Classes" });
-  if (result.pomXml) tabs.push({ id: "pom", label: result.pomIsFull ? "pom.xml" : "Dependencies (pom.xml)" });
+  if (result.pomXml)
+    tabs.push({ id: "pom", label: result.pomIsFull ? "pom.xml" : "Dependencies (pom.xml)" });
   if (result.testngXml) tabs.push({ id: "testng", label: "testng.xml" });
+  if (result.envExample) tabs.push({ id: "env", label: ENV_FILE_NAME });
 
   const file = files.find((f) => f.tab === activeTab);
   const raw = file?.content ?? "";
-  const masked = useMemo(() => redactText(raw, { knownSecrets: secretValues, placeholder: MASK }), [raw, secretValues]);
+  const masked = useMemo(
+    () => redactText(raw, { knownSecrets: secretValues, placeholder: MASK }),
+    [raw, secretValues]
+  );
   const hasSecrets = masked !== raw;
   const anySecrets = useMemo(
     () => files.some((f) => redactText(f.content, { knownSecrets: secretValues }) !== f.content),
-    [files, secretValues],
+    [files, secretValues]
   );
 
   const copy = async (mode: "redacted" | "raw") => {
@@ -77,7 +89,12 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
     });
   };
 
-  const language = activeTab === "pom" || activeTab === "testng" ? "xml" : "java";
+  const language =
+    activeTab === "env"
+      ? undefined
+      : activeTab === "pom" || activeTab === "testng"
+        ? "xml"
+        : "java";
   const shown = hasSecrets && !revealed ? masked : raw;
 
   return (
@@ -93,7 +110,11 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
         </div>
       )}
 
-      <div role="tablist" aria-label="Generated output tabs" className="flex gap-1 mb-4 border-b bg-muted/50 rounded-t-md p-1 flex-wrap">
+      <div
+        role="tablist"
+        aria-label="Generated output tabs"
+        className="flex gap-1 mb-4 border-b bg-muted/50 rounded-t-md p-1 flex-wrap"
+      >
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -114,13 +135,24 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
           {hasSecrets ? (
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground mr-auto">
               <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{revealed ? "Secrets are visible on screen." : "Secrets are masked on screen."}</span>
-              <RevealToggle label="generated code" revealed={revealed} onToggle={() => setRevealed((r) => !r)} />
+              <span>
+                {revealed ? "Secrets are visible on screen." : "Secrets are masked on screen."}
+              </span>
+              <RevealToggle
+                label="generated code"
+                revealed={revealed}
+                onToggle={() => setRevealed((r) => !r)}
+              />
             </div>
           ) : (
             <span className="mr-auto text-xs text-muted-foreground font-mono">{file?.name}</span>
           )}
-          <Button variant="outline" size="sm" onClick={() => copy("redacted")} className={copied === "redacted" ? "text-primary" : ""}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => copy("redacted")}
+            className={copied === "redacted" ? "text-primary" : ""}
+          >
             {copied === "redacted" ? (
               <>
                 <CheckCircle2 className="w-4 h-4 mr-2" />
@@ -134,7 +166,12 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
             )}
           </Button>
           {hasSecrets && (
-            <Button variant="outline" size="sm" onClick={() => copy("raw")} className={copied === "raw" ? "text-primary" : ""}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => copy("raw")}
+              className={copied === "raw" ? "text-primary" : ""}
+            >
               {copied === "raw" ? (
                 <>
                   <CheckCircle2 className="w-4 h-4 mr-2" />
@@ -166,10 +203,20 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
               aria-label="Redact secrets in downloaded files"
             />
             Redact secrets in downloaded files
-            <span className="text-xs text-muted-foreground">(off: files contain the real values so the tests can run)</span>
+            <span className="text-xs text-muted-foreground">
+              (off: files contain the real values so the tests can run)
+            </span>
           </label>
         )}
-        {activeTab === "testng" && <p className="px-3 py-2 text-xs text-muted-foreground border-b">{result.testngHint}</p>}
+        {activeTab === "testng" && (
+          <p className="px-3 py-2 text-xs text-muted-foreground border-b">{result.testngHint}</p>
+        )}
+        {activeTab === "env" && (
+          <p className="px-3 py-2 text-xs text-muted-foreground border-b">
+            The test reads these environment variables instead of keeping the secrets in the code.
+            Set each one before you run the tests.
+          </p>
+        )}
         <div
           role="tabpanel"
           id={`tabpanel-${activeTab}`}
