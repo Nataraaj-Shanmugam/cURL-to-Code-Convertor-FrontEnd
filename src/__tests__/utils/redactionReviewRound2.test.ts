@@ -1,6 +1,12 @@
 /** Secret masking gaps found in the second review of 3.1 (PR 11). */
 import { describe, expect, it } from "vitest";
-import { REDACTED_PLACEHOLDER as R, redactCurlString, redactText } from "@/lib/utils/redaction";
+import { parseCurl } from "@/lib/curl/parser";
+import {
+  REDACTED_PLACEHOLDER as R,
+  collectSecretValues,
+  redactCurlString,
+  redactText,
+} from "@/lib/utils/redaction";
 
 // Secret-shaped values built at run time, so none sits in the source.
 const KEY = ["9f8a7b6c", "5d4e3f2a1b0c"].join("");
@@ -50,5 +56,56 @@ describe("a long run of whitespace", () => {
     const out = redactText(text);
     expect(performance.now() - started).toBeLessThan(2000);
     expect(out).not.toContain(KEY);
+  });
+});
+
+describe("third review of 3.1 (PR 11)", () => {
+  const PW = ["PROXY", "pw3333"].join("");
+
+  it.each([
+    `curl -x http://pu:${PW}@proxy:3128 https://api.example.com/x`,
+    `curl -x pu:${PW}@proxy:3128 https://api.example.com/x`,
+    `curl -x http://proxy:3128 -U pu:${PW} https://api.example.com/x`,
+  ])("knows a proxy password on its own: %s", (curl) => {
+    const secrets = collectSecretValues(parseCurl(curl));
+    expect(secrets).toContain(PW);
+    expect(
+      redactText(`proxyAuthenticator("pu", "${PW}")`, { knownSecrets: secrets })
+    ).not.toContain(PW);
+  });
+
+  it.each([
+    [`curl https://a.com/login -d 'password=${KEY}`, `curl https://a.com/login -d 'password=${R}`],
+    [`curl https://a.com/login -F 'password=${KEY}`, `curl https://a.com/login -F 'password=${R}`],
+    [
+      `curl https://a.com/login --data-urlencode "password=${KEY}`,
+      `curl https://a.com/login --data-urlencode "password=${R}`,
+    ],
+  ])("masks a body field whose quote never closes: %s", (input, expected) => {
+    expect(redactCurlString(input)).toBe(expected);
+  });
+
+  it("masks a JSON body whose quote never closes", () => {
+    const out = redactCurlString(`curl https://a.com -d '{"user":"bob","password":"${KEY}"}`);
+    expect(out).not.toContain(KEY);
+  });
+
+  it.each([
+    `curl ^"https://a.com/x^" -b ^"session=${KEY}; theme=dark`,
+    `curl ^"https://a.com/x^" -u ^"bob:${KEY}`,
+  ])("masks an unclosed Windows cmd argument: %s", (input) => {
+    expect(redactCurlString(input)).not.toContain(KEY);
+  });
+
+  it("leaves a closed Windows cmd -u argument in one piece", () => {
+    const out = redactCurlString(`curl ^"https://a.com/x^" -u ^"bob:${KEY}^"`);
+    expect(out).not.toContain(KEY);
+    expect(out).toMatch(/-u \^"[^\s]*\^"$/);
+  });
+
+  it("masks the whole value of a closed header that holds a space and a dash", () => {
+    const tail = ["xyz", "SECRETBBB"].join("");
+    const out = redactCurlString(`curl -H 'X-Api-Key: ${KEY} -${tail}' https://x.com`);
+    expect(out).toBe(`curl -H 'X-Api-Key: ${R}' https://x.com`);
   });
 });

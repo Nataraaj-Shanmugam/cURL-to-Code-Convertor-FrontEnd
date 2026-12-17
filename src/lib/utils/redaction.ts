@@ -581,13 +581,14 @@ function redactSecretContainers(
 }
 
 const ARG_START = String.raw`(?:^|[\s;&|])`;
-const QUOTED_OR_BARE = String.raw`(?:'([^']*)'|"((?:[^"\\]|\\.)*)"|((?:[^\s'"\\]|\\.)+))`;
+const QUOTED_OR_BARE = String.raw`(?:'([^']*)'|"((?:[^"\\]|\\.)*)"|((?!\^)(?:[^\s'"\\]|\\.)+))`;
 /**
  * A text that runs into a line break or another flag (`-H 'A: b -H 'X-Api-Key: k'`) is a quote the user never
  * closed, not one argument: the "closing" quote is the next argument's opening one.
  */
 const ARG_RUN_ON = String.raw`\r?\n|\s-{1,2}[A-Za-z]`;
-const QUOTED_HEADER = String.raw`(?:'((?:(?!${ARG_RUN_ON})[^'])*)'|"((?:(?!${ARG_RUN_ON})(?:[^"\\]|\\.))*)")`;
+const ARG_END = String.raw`(?=[ \t]|\r?\n|$)`;
+const QUOTED_HEADER = String.raw`(?:'((?:(?!${ARG_RUN_ON})[^'])*|[^'\r\n]*(?='${ARG_END}))'|"((?:(?!${ARG_RUN_ON})(?:[^"\\]|\\.))*|(?:[^"\\\r\n]|\\.)*(?="${ARG_END}))")`;
 
 /** Re-emits a matched shell argument with `inner` swapped in, keeping its original quoting. */
 function rebuildArg(
@@ -725,7 +726,8 @@ function redactPowerShell(
     });
 }
 
-const UNCLOSED_FLAGS = String.raw`(-H|--header|--proxy-header|-[uU]|--user|--proxy-user|-b|--cookie|--oauth2-bearer|--pass|--proxy-pass|-x|--proxy)`;
+const DATA_FLAGS = String.raw`-d|--data|--data-raw|--data-binary|--data-ascii|--data-urlencode|--json|-F|--form|--form-string`;
+const UNCLOSED_FLAGS = String.raw`(-H|--header|--proxy-header|-[uU]|--user|--proxy-user|-b|--cookie|--oauth2-bearer|--pass|--proxy-pass|-x|--proxy|${DATA_FLAGS})`;
 
 /**
  * `-H 'X-Api-Key: abc https://x.com` (the quote never closes): curl would not run it, so the patterns above,
@@ -733,7 +735,7 @@ const UNCLOSED_FLAGS = String.raw`(-H|--header|--proxy-header|-[uU]|--user|--pro
  * next flag that the user most likely meant to follow it.
  */
 function redactUnclosedArgs(text: string, opts: RedactOptions, sub: Sub): string {
-  const re = new RegExp(String.raw`(${ARG_START}${UNCLOSED_FLAGS}(?:\s+|=)?\$?)(['"])`, "g");
+  const re = new RegExp(String.raw`(${ARG_START}${UNCLOSED_FLAGS}(?:\s+|=)?\$?\^?)(['"])`, "g");
   let out = "";
   let cursor = 0;
   for (const m of text.matchAll(re)) {
@@ -742,7 +744,12 @@ function redactUnclosedArgs(text: string, opts: RedactOptions, sub: Sub): string
     const quote = m[3]!;
     const rest = text.slice(start);
     const close = quote === "'" ? rest.indexOf("'") : rest.search(/(?:^|[^\\])(?:\\\\)*"/);
-    const closed = close >= 0 && !new RegExp(ARG_RUN_ON).test(rest.slice(0, close + 1));
+    // Closed when nothing before the closing quote looks like the next argument, or the quote ends the argument.
+    const closed =
+      close >= 0 &&
+      (!new RegExp(ARG_RUN_ON).test(rest.slice(0, close + 1)) ||
+        (!/\r?\n/.test(rest.slice(0, close)) &&
+          new RegExp(`^${ARG_END}`).test(rest.slice(close + 1))));
     if (closed) continue;
     const lineEnd = rest.search(/\r?\n/);
     const line = lineEnd < 0 ? rest : rest.slice(0, lineEnd);
@@ -765,6 +772,14 @@ function redactUnclosedArgs(text: string, opts: RedactOptions, sub: Sub): string
       next = value.includes("=") ? redactCookieString(value, opts) : value;
     } else if (flag === "-x" || flag === "--proxy") {
       next = redactProxyString(value, opts);
+    } else if (new RegExp(`^(?:${DATA_FLAGS})$`).test(flag)) {
+      const lead = value.trimStart();
+      next =
+        lead.startsWith("{") || lead.startsWith("[")
+          ? redactBodyString(value, opts)
+          : lead.startsWith("@")
+            ? value
+            : redactFormEncoded(value, opts);
     } else {
       next = sub(value);
     }
@@ -1376,6 +1391,12 @@ export function redactParsedCurlWithSecrets<T extends ParsedCurl>(
       opts.collect?.(secret);
     },
   });
+  // Proxy userinfo and --proxy-user are masked as one user:pass piece, but generated code passes the password
+  // on its own (proxyAuthenticator("pu", "pw")), so it is a known secret by itself too.
+  for (const s of [...found]) {
+    const pair = /^([^:\s/@]+):(\S+)$/.exec(s);
+    if (pair) found.add(pair[2]!);
+  }
   const secrets = [...found]
     .filter((s) => s.length >= MIN_KNOWN_SECRET_LENGTH)
     .sort((a, b) => b.length - a.length);
