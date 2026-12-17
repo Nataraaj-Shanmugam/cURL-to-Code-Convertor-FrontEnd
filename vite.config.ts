@@ -11,6 +11,8 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  // The batch worker loads a language's generator only when a batch uses it, which needs an ES module worker.
+  worker: { format: 'es' },
   server: {
     port: 5173,
     open: true,

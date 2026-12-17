@@ -11,6 +11,13 @@ import type {
   PomGenerationConfig,
 } from "@/types/curl";
 import { buildRequestModel, resolveFormat, type SecretPart } from "./model";
+import {
+  DEFAULT_TARGET,
+  type TargetFile,
+  type TargetId,
+  type TargetModule,
+  type TestCase,
+} from "./targets/info";
 import { emitRestAssured } from "./emitters/restAssured";
 import { sanitizeJavaName } from "./java";
 import { generatePom } from "./pom";
@@ -20,6 +27,8 @@ export type BatchPom = "none" | "dependencies" | "full";
 
 /** Settings shared by every method in the class. */
 export interface BatchSettings {
+  /** Language and framework of the class. */
+  target: TargetId;
   assertionRequired: boolean;
   loggingRequired: boolean;
   testFramework: "testng" | "junit5";
@@ -31,6 +40,7 @@ export interface BatchSettings {
 }
 
 export const DEFAULT_BATCH_SETTINGS: BatchSettings = {
+  target: DEFAULT_TARGET,
   assertionRequired: true,
   loggingRequired: true,
   testFramework: "testng",
@@ -62,6 +72,8 @@ export type BatchItemResult =
       body: string;
       format: DataFormat;
       warnings: string[];
+      /** The request as a test, for a target other than REST Assured (imports and body are then empty). */
+      test?: TestCase;
     }
   | { ok: false; name: string; message: string };
 
@@ -78,7 +90,13 @@ export interface BatchResult {
   /** Each request's warnings, prefixed with its name. */
   warnings: string[];
   failures: BatchFailure[];
+  /** Every file, for a target other than REST Assured. */
+  files?: TargetFile[];
 }
+
+/** Whether the job's target has a generator of its own, loaded before the job runs (targets/load.ts). */
+export const needsTargetModule = (job: BatchJob): boolean =>
+  (job.settings.target ?? DEFAULT_TARGET) !== "java-restassured";
 
 const POM_PROJECT = {
   groupId: "com.example",
@@ -132,6 +150,27 @@ export function generateBatchItem(
 ): BatchItemResult {
   const item = job.items[index]!;
   try {
+    if (needsTargetModule(job)) {
+      const model = buildRequestModel(item.parsed, {
+        secrets: job.settings.secretsAsEnv ? "env" : "inline",
+        registry,
+      });
+      const test: TestCase = {
+        model,
+        name: item.methodName,
+        statusCode: Number(item.statusCode) || 200,
+        title: item.name,
+      };
+      return {
+        ok: true,
+        name: item.name,
+        imports: [],
+        body: "",
+        format: "json",
+        warnings: [],
+        test,
+      };
+    }
     const config = batchItemConfig(job, item);
     const format = resolveFormat(item.parsed, undefined);
     const model = buildRequestModel(item.parsed, {
@@ -158,12 +197,58 @@ function combinedFormat(formats: DataFormat[]): DataFormat {
   return xml && json ? "both" : xml ? "xml" : "json";
 }
 
-/** The class, POM and environment list from every request's result. */
+/** A target other than REST Assured writes the whole project from the requests' tests. */
+function assembleWithTarget(
+  job: BatchJob,
+  results: BatchItemResult[],
+  emitter: TargetModule
+): BatchResult {
+  const s = job.settings;
+  const failures: BatchFailure[] = [];
+  const tests: TestCase[] = [];
+  for (const result of results) {
+    if (!result.ok) failures.push({ name: result.name, message: result.message });
+    else if (result.test) tests.push(result.test);
+  }
+  const out = emitter.emit(tests, {
+    className: job.className || "BatchApiTest",
+    assertStatus: s.assertionRequired,
+    logging: s.loggingRequired,
+    framework: s.testFramework,
+    assertResponseTime: false,
+    maxResponseTimeMs: 2000,
+    javaVersion: s.javaVersion,
+    project: {
+      groupId: POM_PROJECT.groupId,
+      artifactId: "api-tests",
+      version: POM_PROJECT.version,
+    },
+  });
+  return {
+    code: out.files.find((f) => f.tab === "test")?.content ?? "",
+    pomXml: "",
+    pomIsFull: false,
+    envExample: out.files.find((f) => f.tab === "env")?.content ?? "",
+    warnings: out.warnings,
+    failures,
+    files: out.files,
+  };
+}
+
+/**
+ * The class, POM and environment list from every request's result. A target other than REST Assured needs its
+ * generator module (`emitter`).
+ */
 export function assembleBatch(
   job: BatchJob,
   results: BatchItemResult[],
-  registry: SecretPart[]
+  registry: SecretPart[],
+  emitter?: TargetModule
 ): BatchResult {
+  if (needsTargetModule(job)) {
+    if (!emitter) throw new Error("The generator for this language was not loaded.");
+    return assembleWithTarget(job, results, emitter);
+  }
   const className = sanitizeJavaName(job.className || "BatchApiTest", false);
   const imports = new Set<string>();
   const methods: string[] = [];
@@ -218,12 +303,16 @@ export function assembleBatch(
 }
 
 /** The whole job at once, for a web worker or a test. `onProgress` is told after each request. */
-export function generateBatch(job: BatchJob, onProgress?: (done: number) => void): BatchResult {
+export function generateBatch(
+  job: BatchJob,
+  onProgress?: (done: number) => void,
+  emitter?: TargetModule
+): BatchResult {
   const registry: SecretPart[] = [];
   const results: BatchItemResult[] = [];
   job.items.forEach((_, index) => {
     results.push(generateBatchItem(job, index, registry));
     onProgress?.(index + 1);
   });
-  return assembleBatch(job, results, registry);
+  return assembleBatch(job, results, registry, emitter);
 }

@@ -5,12 +5,14 @@
 import {
   assembleBatch,
   generateBatchItem,
+  needsTargetModule,
   type BatchItemResult,
   type BatchJob,
   type BatchResult,
 } from "./batch";
 import type { BatchWorkerMessage } from "./batchMessages";
 import type { SecretPart } from "./model";
+import { loadTarget } from "./targets/load";
 
 export interface RunBatchOptions {
   onProgress?: (done: number) => void;
@@ -91,6 +93,7 @@ async function runOnPage(
 ): Promise<BatchResult> {
   const registry: SecretPart[] = [];
   const results: BatchItemResult[] = [];
+  const emitter = needsTargetModule(job) ? await loadTarget(job.settings.target) : undefined;
   for (let index = 0; index < job.items.length; index++) {
     // Give the page a turn between requests, so it can repaint and the Cancel button can be pressed.
     await nextTick();
@@ -98,5 +101,5 @@ async function runOnPage(
     results.push(generateBatchItem(job, index, registry));
     onProgress?.(index + 1);
   }
-  return assembleBatch(job, results, registry);
+  return assembleBatch(job, results, registry, emitter);
 }

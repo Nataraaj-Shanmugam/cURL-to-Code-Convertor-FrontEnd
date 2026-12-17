@@ -268,7 +268,7 @@ function parseProxy(
   const scheme = (m[1] ?? "http").toLowerCase();
   if (scheme.startsWith("socks")) {
     warnings.push(
-      `The SOCKS proxy '${raw}' is not set in the generated test: REST Assured supports HTTP proxies only. Configure SOCKS in the JVM (socksProxyHost) instead.`
+      `The SOCKS proxy '${raw}' is not set in the generated test, which supports HTTP proxies only. Configure the SOCKS proxy where the test runs instead (for Java, the socksProxyHost system property).`
     );
     return null;
   }

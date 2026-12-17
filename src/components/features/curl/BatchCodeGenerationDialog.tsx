@@ -8,10 +8,13 @@ import { Loader2, AlertCircle } from "lucide-react";
 import { collectSecretValues } from "@/lib/utils/redaction";
 import {
   JAVA_VERSIONS,
+  resultFromTarget,
   testngFiles,
   type GeneratedResult,
   type JavaVersion,
+  type ResultFile,
 } from "@/lib/utils/codeGeneration";
+import { TARGETS, targetInfo, usesJavaFramework, type TargetId } from "@/lib/codegen/targets/info";
 import {
   DEFAULT_BATCH_SETTINGS,
   type BatchJob,
@@ -85,6 +88,8 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
   const [warnings, setWarnings] = useState<string[]>([]);
   const [envExample, setEnvExample] = useState("");
   const [framework, setFramework] = useState<BatchSettings["testFramework"]>("testng");
+  // A target other than REST Assured returns its own files; REST Assured's are built from the fields above.
+  const [files, setFiles] = useState<ResultFile[] | undefined>(undefined);
   const [settings, setSettings] = useState<BatchSettings>(DEFAULT_BATCH_SETTINGS);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -95,6 +100,17 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
 
   const updateSettings = (patch: Partial<BatchSettings>) =>
     setSettings((prev) => ({ ...prev, ...patch }));
+
+  const target = settings.target;
+  const restAssured = target === "java-restassured";
+  const javaTarget = targetInfo(target).language === "java";
+  const classLabel =
+    targetInfo(target).language === "python"
+      ? "Test Module Name"
+      : targetInfo(target).language === "typescript"
+        ? "Test Suite Name"
+        : "Test Class Name";
+  const methodLabel = javaTarget ? "Test method" : "Test name";
 
   const statusFor = (item: BatchItem) =>
     statusOverrides[item.id] ?? defaultStatusForMethod(item.parsed.method);
@@ -166,6 +182,7 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
       setPomIsFull(result.pomIsFull);
       setWarnings(result.warnings);
       setEnvExample(result.envExample);
+      setFiles(result.files);
       setFramework(settings.testFramework);
       setStep("result");
     } catch (e) {
@@ -185,21 +202,24 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
   // The combined class as a result, so it is shown, copied and downloaded exactly like a single
   // request's (secrets masked on screen, "Copy redacted" by default, "Copy with secrets" on request).
   const batchResult = useMemo<GeneratedResult>(
-    () => ({
-      option: "method",
-      serviceName: className.trim(),
-      methodName: className.trim(),
-      testCode: combinedCode,
-      pojoCode: "",
-      pomXml: combinedPom,
-      pomIsFull,
-      warnings,
-      envExample,
-      ...testngFiles(combinedCode, pomIsFull ? combinedPom : "", className.trim(), framework),
-    }),
+    () =>
+      files
+        ? resultFromTarget({ files, warnings }, className.trim(), className.trim())
+        : {
+            option: "method",
+            serviceName: className.trim(),
+            methodName: className.trim(),
+            testCode: combinedCode,
+            pojoCode: "",
+            pomXml: combinedPom,
+            pomIsFull,
+            warnings,
+            envExample,
+            ...testngFiles(combinedCode, pomIsFull ? combinedPom : "", className.trim(), framework),
+          },
     // className is read when the result is produced; editing it on the config step must not rename it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [combinedCode, combinedPom, pomIsFull, warnings, envExample, framework]
+    [files, combinedCode, combinedPom, pomIsFull, warnings, envExample, framework]
   );
 
   const handleClose = () => {
@@ -210,6 +230,7 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
     setCombinedCode("");
     setCombinedPom("");
     setEnvExample("");
+    setFiles(undefined);
     setError(null);
     setFailures([]);
     setProgress(0);
@@ -249,7 +270,7 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
 
             <div>
               <label htmlFor="batch-class-name" className="text-sm font-medium mb-2 block">
-                Test Class Name
+                {classLabel}
               </label>
               <Input
                 id="batch-class-name"
@@ -269,61 +290,93 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
 
             <fieldset className="space-y-3" disabled={isGenerating}>
               <legend className="text-sm font-medium mb-1">Settings for every test</legend>
+              <div>
+                <label htmlFor="batch-target" className="text-xs text-muted-foreground mb-1 block">
+                  Language &amp; framework
+                </label>
+                <select
+                  id="batch-target"
+                  className={SELECT_CLASS}
+                  value={target}
+                  aria-describedby="batch-target-description"
+                  onChange={(e) => updateSettings({ target: e.target.value as TargetId })}
+                >
+                  {TARGETS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                <p id="batch-target-description" className="text-xs text-muted-foreground mt-1">
+                  {targetInfo(target).description}
+                </p>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label
-                    htmlFor="batch-framework"
-                    className="text-xs text-muted-foreground mb-1 block"
-                  >
-                    Test framework
-                  </label>
-                  <select
-                    id="batch-framework"
-                    className={SELECT_CLASS}
-                    value={settings.testFramework}
-                    onChange={(e) =>
-                      updateSettings({
-                        testFramework: e.target.value as BatchSettings["testFramework"],
-                      })
-                    }
-                  >
-                    <option value="testng">TestNG</option>
-                    <option value="junit5">JUnit 5</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="batch-pom" className="text-xs text-muted-foreground mb-1 block">
-                    pom.xml
-                  </label>
-                  <select
-                    id="batch-pom"
-                    className={SELECT_CLASS}
-                    value={settings.pom}
-                    onChange={(e) => updateSettings({ pom: e.target.value as BatchPom })}
-                  >
-                    <option value="dependencies">Dependencies only</option>
-                    <option value="full">Full project file</option>
-                    <option value="none">None</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="batch-java" className="text-xs text-muted-foreground mb-1 block">
-                    Java version
-                  </label>
-                  <select
-                    id="batch-java"
-                    className={SELECT_CLASS}
-                    value={settings.javaVersion}
-                    disabled={settings.pom === "none"}
-                    onChange={(e) => updateSettings({ javaVersion: e.target.value as JavaVersion })}
-                  >
-                    {JAVA_VERSIONS.map((v) => (
-                      <option key={v} value={v}>
-                        Java {v}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {usesJavaFramework(target) && (
+                  <div>
+                    <label
+                      htmlFor="batch-framework"
+                      className="text-xs text-muted-foreground mb-1 block"
+                    >
+                      Test framework
+                    </label>
+                    <select
+                      id="batch-framework"
+                      className={SELECT_CLASS}
+                      value={settings.testFramework}
+                      onChange={(e) =>
+                        updateSettings({
+                          testFramework: e.target.value as BatchSettings["testFramework"],
+                        })
+                      }
+                    >
+                      <option value="testng">TestNG</option>
+                      <option value="junit5">JUnit 5</option>
+                    </select>
+                  </div>
+                )}
+                {restAssured && (
+                  <div>
+                    <label htmlFor="batch-pom" className="text-xs text-muted-foreground mb-1 block">
+                      pom.xml
+                    </label>
+                    <select
+                      id="batch-pom"
+                      className={SELECT_CLASS}
+                      value={settings.pom}
+                      onChange={(e) => updateSettings({ pom: e.target.value as BatchPom })}
+                    >
+                      <option value="dependencies">Dependencies only</option>
+                      <option value="full">Full project file</option>
+                      <option value="none">None</option>
+                    </select>
+                  </div>
+                )}
+                {javaTarget && (
+                  <div>
+                    <label
+                      htmlFor="batch-java"
+                      className="text-xs text-muted-foreground mb-1 block"
+                    >
+                      Java version
+                    </label>
+                    <select
+                      id="batch-java"
+                      className={SELECT_CLASS}
+                      value={settings.javaVersion}
+                      disabled={restAssured && settings.pom === "none"}
+                      onChange={(e) =>
+                        updateSettings({ javaVersion: e.target.value as JavaVersion })
+                      }
+                    >
+                      {JAVA_VERSIONS.map((v) => (
+                        <option key={v} value={v}>
+                          Java {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {(
@@ -349,25 +402,29 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
                       "Tokens, passwords and secret headers stay out of the code",
                     ],
                   ] as const
-                ).map(([key, label, hint]) => (
-                  <label key={key} className="flex items-start gap-2 cursor-pointer">
-                    <Checkbox
-                      checked={settings[key]}
-                      onCheckedChange={(c) => updateSettings({ [key]: !!c })}
-                      className="mt-0.5"
-                      aria-label={label}
-                    />
-                    <span>
-                      <span className="text-sm">{label}</span>
-                      <span className="block text-xs text-muted-foreground">{hint}</span>
-                    </span>
-                  </label>
-                ))}
+                )
+                  .filter(([key]) => restAssured || key !== "useFluentApi")
+                  .map(([key, label, hint]) => (
+                    <label key={key} className="flex items-start gap-2 cursor-pointer">
+                      <Checkbox
+                        checked={settings[key]}
+                        onCheckedChange={(c) => updateSettings({ [key]: !!c })}
+                        className="mt-0.5"
+                        aria-label={label}
+                      />
+                      <span>
+                        <span className="text-sm">{label}</span>
+                        <span className="block text-xs text-muted-foreground">{hint}</span>
+                      </span>
+                    </label>
+                  ))}
               </div>
             </fieldset>
 
             <div className="space-y-2">
-              <p className="text-sm font-medium">Methods and expected status</p>
+              <p className="text-sm font-medium">
+                {javaTarget ? "Methods" : "Tests"} and expected status
+              </p>
               <div className="border rounded-md overflow-hidden max-h-64 overflow-y-auto">
                 {/* Column labels (from sm up; below that each input carries its own small label). */}
                 <div
@@ -375,7 +432,7 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
                   className="hidden sm:flex items-center gap-x-3 px-3 py-1.5 border-b bg-muted/50 text-xs font-medium text-muted-foreground"
                 >
                   <span className="flex-1 min-w-[8rem]">Request</span>
-                  <span className="w-48 shrink-0">Test method</span>
+                  <span className="w-48 shrink-0">{methodLabel}</span>
                   <span className="w-24 shrink-0">Expected status</span>
                 </div>
                 {items.map((item, index) => {
@@ -396,7 +453,7 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
                           htmlFor={`method-name-${item.id}`}
                           className="sm:sr-only block text-xs text-muted-foreground mb-0.5"
                         >
-                          Test method
+                          {methodLabel}
                         </label>
                         <Input
                           id={`method-name-${item.id}`}
@@ -493,8 +550,10 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
                 <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                 <div className="min-w-0 space-y-1">
                   <p className="font-medium">
-                    Code could not be generated for {failures.length} of {items.length} requests.
-                    They appear below as comments and have no test method.
+                    Code could not be generated for {failures.length} of {items.length} requests.{" "}
+                    {files
+                      ? "They were left out of the generated tests."
+                      : "They appear below as comments and have no test method."}
                   </p>
                   <FailureList failures={failures} />
                 </div>

@@ -12,19 +12,15 @@ import { buildRequestModel, resolveFormat, type RequestModel } from "./model";
 import { emitRestAssured, type RestAssuredOptions } from "./emitters/restAssured";
 import { generatePom, javaMajor, type PomOptions } from "./pom";
 
-export type TargetId = "java-restassured";
-
-export interface TargetInfo {
-  id: TargetId;
-  label: string;
-  /** Language for syntax highlighting. */
-  language: "java" | "typescript" | "python";
-  fileExtension: string;
-}
-
-export const TARGETS: readonly TargetInfo[] = [
-  { id: "java-restassured", label: "Java · REST Assured", language: "java", fileExtension: "java" },
-];
+export {
+  DEFAULT_TARGET,
+  TARGETS,
+  isTargetId,
+  targetInfo,
+  usesJavaFramework,
+  type TargetId,
+  type TargetInfo,
+} from "./targets/info";
 
 /** Lines of the .env.example file: the variable names only, never the values from the cURL command. */
 export function envExample(model: RequestModel): string {
