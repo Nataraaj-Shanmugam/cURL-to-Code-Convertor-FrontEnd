@@ -5,6 +5,7 @@ import { buildRequestModel, type SecretPart } from "@/lib/codegen/model";
 import { loadTarget } from "@/lib/codegen/targets/load";
 import type { TargetId, TargetOptions } from "@/lib/codegen/targets/info";
 import { parseCurl } from "@/lib/curl/parser";
+import { collectSecretValues, redactText } from "@/lib/utils/redaction";
 import type { CodeGenerationConfig } from "@/types/curl";
 
 const BASE: CodeGenerationConfig = {
@@ -133,5 +134,44 @@ describe("second review of 3.1 (PR 11)", () => {
     const code =
       target === "java-restassured" ? restAssured(curl).generated_code! : await emit(target, curl);
     expect(code).toContain("/v1beta/models/gemini-1.5-flash:generateContent");
+  });
+});
+
+describe("seventh review of 3.1 (PR 11)", () => {
+  const SESSION = ["s3cr3t", "session", "value123"].join("");
+  const ALL = [
+    "java-restassured",
+    "java-httpclient",
+    "playwright-ts",
+    "playwright-java",
+    "python-pytest",
+  ] as const;
+
+  it.each(ALL)(
+    "redacted %s code keeps a later session cookie's env lookup intact",
+    async (target) => {
+      const curl = `curl 'https://example.com/api/me' -H 'cookie: _ga=GA1.2.3; session_id=${SESSION}; JSESSIONID=${SESSION}x; theme=dark'`;
+      const code =
+        target === "java-restassured"
+          ? restAssured(curl, { secretsAsEnv: true } as Partial<CodeGenerationConfig>)
+              .generated_code!
+          : await emit(target, curl);
+      expect(code).not.toContain(SESSION);
+      expect(redactText(code, { knownSecrets: collectSecretValues(parseCurl(curl)) })).toBe(code);
+    }
+  );
+
+  it("REST Assured sends a percent-encoded path once, not encoded twice", () => {
+    const code = restAssured(
+      "curl 'https://example.com/files/my%20doc.pdf/u%40x?q=a%2Bb'"
+    ).generated_code!;
+    expect(code).toContain('get("/files/my doc.pdf/u@x")');
+    expect(code).not.toContain("%20");
+  });
+
+  it("REST Assured keeps an encoded slash and warns", () => {
+    const result = restAssured("curl 'https://example.com/files/v%2F1/my%20doc'");
+    expect(result.generated_code).toContain('get("/files/v%2F1/my doc")');
+    expect(result.warnings?.join("\n")).toContain("urlEncodingEnabled(false)");
   });
 });

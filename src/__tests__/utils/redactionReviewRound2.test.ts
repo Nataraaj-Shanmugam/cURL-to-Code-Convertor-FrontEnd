@@ -159,3 +159,17 @@ describe("sixth review of 3.1 (PR 11)", () => {
     expect(redactText(body)).toBe(`{"grant_type":"password","username":"bob","password":"${R}"}`);
   });
 });
+
+describe("seventh review of 3.1 (PR 11)", () => {
+  it.each([
+    '.header("Cookie", "a=1; JSESSIONID=" + env("JSESSIONID") + "; theme=dark")',
+    'headers={"Cookie": "_ga=GA1.2.3; session_id=" + os.environ["SESSION_ID"]}',
+    "'Cookie': `a=1; token=${process.env.TOKEN}`, x: \"a; csrftoken=\" + y",
+  ])("leaves a secret-named cookie inside a string alone: %s", (code) => {
+    expect(redactText(code)).toBe(code);
+  });
+
+  it("still masks an assignment outside a string", () => {
+    expect(redactText(`String token = "${KEY}";`)).toBe(`String token = "${R}";`);
+  });
+});

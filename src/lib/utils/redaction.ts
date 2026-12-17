@@ -1020,8 +1020,10 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // Unquoted names: GraphQL / JS `password: "v"`, Java `String token = "v"`
   out = out.replace(
     /(^|[^\w"'\\$-])([A-Za-z_][\w-]*)(\s*[:=]\s*")((?:[^"\\\r\n]|\\.)*)"/g,
-    (m: string, pre: string, name: string, sep: string, value: string) => {
+    (m: string, pre: string, name: string, sep: string, value: string, at: number, all: string) => {
       if (!value || !isSecretHeaderName(name)) return m;
+      // Inside a string literal the quote after `=` closes it: "a=1; JSESSIONID=" + env("JSESSIONID")
+      if (insideDoubleQuotes(all, at + pre.length)) return m;
       const next = String(redactHeaderValue(name, value, opts));
       return next === value ? m : `${pre}${name}${sep}${next}"`;
     }
@@ -1476,4 +1478,16 @@ export function containsRedaction(value: unknown): boolean {
 /** True for a leaf value that is (or contains) the persisted redaction placeholder. */
 export function isRedactedValue(value: unknown): boolean {
   return typeof value === "string" && value.includes(REDACTED_PLACEHOLDER);
+}
+
+/** True when an odd number of unescaped `"` come before `index` on its line. */
+function insideDoubleQuotes(text: string, index: number): boolean {
+  const lineStart = text.lastIndexOf("\n", index - 1) + 1;
+  let open = false;
+  for (let i = lineStart; i < index; i++) {
+    const c = text[i];
+    if (c === "\\") i++;
+    else if (c === '"') open = !open;
+  }
+  return open;
 }

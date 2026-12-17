@@ -333,7 +333,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
   ].filter(Boolean);
 
   const method = model.method;
-  const endpoint = javaEscape(model.endpoint);
+  const endpoint = javaEscape(restAssuredPath(model.endpoint, warnings));
   const call = STANDARD_METHODS.has(method.toLowerCase())
     ? `${method.toLowerCase()}("${endpoint}")`
     : `request("${javaEscape(method)}", "${endpoint}")`;
@@ -966,4 +966,35 @@ function pojoInput(
     return { data: xmlToValue(root), root: root.tag };
   }
   throw new PojoError("Data is not valid JSON or XML");
+}
+
+/**
+ * REST Assured URL-encodes the path itself, so a path copied from cURL with `%20` would go out as `%2520`.
+ * Decode each segment so REST Assured sends the original bytes. A segment whose escapes stand for `/`, `?`,
+ * `#`, `{` or `}` stays as it is, because decoded it would change the URL or read as a path parameter.
+ */
+export function restAssuredPath(path: string, warnings: string[]): string {
+  if (!/%[0-9A-Fa-f]{2}/.test(path)) return path;
+  let kept = false;
+  const next = path
+    .split("/")
+    .map((segment) => {
+      if (!/%[0-9A-Fa-f]{2}/.test(segment)) return segment;
+      if (/%(?:2F|3F|23|7B|7D)/i.test(segment)) {
+        kept = true;
+        return segment;
+      }
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        kept = true;
+        return segment;
+      }
+    })
+    .join("/");
+  if (kept)
+    warnings.push(
+      "The path has percent-encoded characters that REST Assured will encode again (for example %2F). If the server rejects it, add .urlEncodingEnabled(false) and encode the query values yourself."
+    );
+  return next;
 }
