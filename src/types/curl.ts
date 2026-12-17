@@ -50,14 +50,6 @@ export interface ParsedCurl {
   meta?: Record<string, unknown> | null;
 }
 
-
-export interface MultipartField {
-  name: string;
-  value: string | File;
-  filename?: string;
-  contentType?: string;
-}
-
 // What the browser generator returns (src/lib/codegen): the field names of the 3.0 back end's response,
 // generated_code, pojo_code, pomXml, plus pojo_classes / complete_code and env_example.
 export interface CodeGenerationResponse {
@@ -133,13 +125,3 @@ export interface CodeGenerationConfig {
   pomConfig?: PomGenerationConfig;
 }
 
-// Per-item settings kept by older batch items (see types/batch.ts)
-export interface CodeGenConfig {
-  option: string;
-  className: string;
-  methodName: string;
-  assertionRequired: boolean;
-  statusCode: string;
-  loggingRequired: boolean;
-  needPojo: boolean;
-}

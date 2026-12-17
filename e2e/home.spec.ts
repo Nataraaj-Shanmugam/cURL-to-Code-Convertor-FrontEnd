@@ -6,7 +6,7 @@ test.describe("Home Page", () => {
 
     // Hero title
     await expect(page.getByRole("heading", { name: /Curl Craft/i })).toBeVisible();
-    await expect(page.getByText(/Transform cURL commands/i)).toBeVisible();
+    await expect(page.getByText(/Turn cURL commands into ready-to-run API tests/i)).toBeVisible();
 
     // Get Started CTA
     const getStartedBtn = page.getByRole("button", { name: /Get Started/i });

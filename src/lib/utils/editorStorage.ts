@@ -91,7 +91,7 @@ export function saveEditorState(parsed: ParsedCurl, originalCurl?: string, now: 
 export function migrateLegacyEditorState(now: number = Date.now()): void {
   const local = localStore();
   if (!local) return;
-  let legacy: string | null = null;
+  let legacy: string | null;
   try {
     legacy = local.getItem(EDITOR_STORAGE_KEY);
   } catch {

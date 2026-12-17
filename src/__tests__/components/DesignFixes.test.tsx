@@ -145,7 +145,6 @@ describe('D-11 batch rows', () => {
     id,
     originalCurl: 'curl x',
     parsed: { method, base_url: 'https://api.example.com', endpoint },
-    config: { option: 'method', className: 'C', methodName: 'm', assertionRequired: true, statusCode: '200', loggingRequired: true, needPojo: false },
     name: `${method} ${endpoint}`,
   });
 

@@ -29,7 +29,7 @@ import {
   javaIdentifierError,
   statusCodeError,
 } from "@/lib/utils/codegenValidation";
-import { deriveItemPath, deriveMethodName, uniqueName } from "@/lib/hooks/useBatchEditor";
+import { deriveItemPath, suggestMethodNames } from "@/lib/hooks/useBatchEditor";
 import type { BatchItem } from "@/types/batch";
 
 interface BatchCodeGenerationDialogProps {
@@ -41,21 +41,6 @@ interface BatchCodeGenerationDialogProps {
 interface GenerationFailure {
   name: string;
   message: string;
-}
-
-/**
- * Suggests one unique method name per request from its *current* method and endpoint, so an edited
- * request is not named after what it used to be. Names the user types are kept in state instead.
- */
-function suggestMethodNames(items: BatchItem[]): Record<string, string> {
-  const taken = new Set<string>();
-  const names: Record<string, string> = {};
-  items.forEach((item, index) => {
-    const name = uniqueName(deriveMethodName(item.parsed, index), taken);
-    taken.add(name);
-    names[item.id] = name;
-  });
-  return names;
 }
 
 function FailureList({ failures }: { failures: GenerationFailure[] }) {

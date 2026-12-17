@@ -42,15 +42,6 @@ const makeItem = (
   id,
   originalCurl: `curl -X ${method} https://api.example.com${endpoint}`,
   parsed: { method, base_url: "https://api.example.com", endpoint, ...extra },
-  config: {
-    option: "full",
-    className: "BatchApiTest",
-    methodName: "stale",
-    assertionRequired: true,
-    statusCode: "200",
-    loggingRequired: true,
-    needPojo: false,
-  },
   name: `${method} ${endpoint}`,
 });
 
@@ -109,7 +100,6 @@ describe("BatchCodeGenerationDialog validation (QF-7, QS-8)", () => {
 describe("BatchCodeGenerationDialog suggested names (QF-21)", () => {
   it("derives method names from the current method and endpoint, uniquely", () => {
     const edited = makeItem("1", "PUT", "/v2/people");
-    edited.config.methodName = "testGet_users"; // what the item was seeded with before it was edited
     open([edited, makeItem("2", "PUT", "/v2/people")]);
 
     const inputs = screen.getAllByRole("textbox", { name: /Method name for/ });

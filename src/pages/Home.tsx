@@ -306,7 +306,7 @@ export default function Home() {
                   Ready to Transform Your Testing Workflow?
                 </h2>
                 <p className="text-lg text-muted-foreground mb-8 font-sans">
-                  Start converting your cURL commands to REST Assured tests in seconds
+                  Start turning your cURL commands into API tests in seconds
                 </p>
                 <Button onClick={handleGetStarted} size="lg" className="gap-2 text-base group">
                   Open Playground

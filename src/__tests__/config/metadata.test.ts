@@ -90,13 +90,18 @@ describe("deploy security headers (vercel.json)", () => {
     expect(csp["img-src"]).toEqual(["'self'", "data:"]);
     // Vite inlines small @fontsource woff2 files as data: URIs, so fonts must allow data:
     expect(csp["font-src"]).toEqual(["'self'", "data:"]);
-    expect(csp["connect-src"]).toEqual(expect.arrayContaining(["'self'", "https:"]));
+    // No back end: the page talks to itself, plus the Vercel preview toolbar on preview deployments.
+    expect(csp["connect-src"]).toEqual([
+      "'self'",
+      "https://vercel.live",
+      "wss://ws-us3.pusher.com",
+    ]);
     expect(csp["frame-ancestors"]).toEqual(["'none'"]);
   });
 
-  // SEC-9: default-src does not cover these. connect-src stays 'self' https: in the header because
-  // vercel.json is shared by production and previews (different backends); a production build
-  // narrows it with a meta policy (scripts/cspMeta.ts).
+  // SEC-9: default-src does not cover these. The header is shared by production and previews, so it
+  // allows the preview toolbar; a production build narrows connect-src and script-src to 'self'
+  // with a meta policy (scripts/cspMeta.ts).
   it("closes base-uri, form-action and plugins", () => {
     expect(csp["object-src"]).toEqual(["'none'"]);
     expect(csp["base-uri"]).toEqual(["'self'"]);

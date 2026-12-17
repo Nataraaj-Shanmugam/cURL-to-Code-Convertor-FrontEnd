@@ -32,15 +32,6 @@ const item = (id: string, endpoint: string): BatchItem => ({
   id,
   originalCurl: `curl https://h.test${endpoint}`,
   parsed: { method: "GET", base_url: "https://h.test", endpoint },
-  config: {
-    option: "full",
-    className: "X",
-    methodName: "m",
-    assertionRequired: true,
-    statusCode: "200",
-    loggingRequired: true,
-    needPojo: false,
-  },
   name: `GET ${endpoint}`,
 });
 

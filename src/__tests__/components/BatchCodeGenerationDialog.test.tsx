@@ -10,15 +10,6 @@ const makeItem = (id: string, endpoint: string, extra: Partial<ParsedCurl> = {})
   id,
   originalCurl: `curl https://api.example.com${endpoint}`,
   parsed: { method: "GET", base_url: "https://api.example.com", endpoint, ...extra },
-  config: {
-    option: "full",
-    className: "BatchApiTest",
-    methodName: `testGet_${id}`,
-    assertionRequired: true,
-    statusCode: "200",
-    loggingRequired: true,
-    needPojo: false,
-  },
   name: `GET ${endpoint}`,
 });
 

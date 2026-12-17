@@ -20,13 +20,12 @@ function AllProviders({ children, routerProps }: { children: ReactNode; routerPr
     createMemoryRouter([{ path: '*', element: <RouteContent /> }], {
       initialEntries: routerProps?.initialEntries,
       initialIndex: routerProps?.initialIndex,
-      future: { v7_relativeSplatPath: true },
     }),
   );
   return (
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
       <ChildrenContext.Provider value={children}>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </ChildrenContext.Provider>
     </ThemeProvider>
   );

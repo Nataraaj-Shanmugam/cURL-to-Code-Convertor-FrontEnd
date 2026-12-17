@@ -3,9 +3,10 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { cspMeta } from './scripts/cspMeta';
+import { routerProduction } from './scripts/routerProduction';
 
 export default defineConfig({
-  plugins: [react(), cspMeta()],
+  plugins: [react(), cspMeta(), routerProduction()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
