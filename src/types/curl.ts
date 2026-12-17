@@ -94,6 +94,10 @@ export interface CodeGenerationResponse {
   /** Generated pom.xml (full POM or dependencies only, as requested in config.pomConfig). */
   pomXml?: string;
   warnings?: string[];
+  /** Dependencies a method-only snippet needs, when no pom.xml was asked for. */
+  pom_dependencies?: string;
+  /** Names of the environment variables the test reads (secrets as environment variables). */
+  env_example?: string;
   structured_json?: unknown;
   language?: string;
   error?: ApiError | string;
@@ -136,8 +140,16 @@ export interface CodeGenerationConfig {
   needPojo: boolean;
   /** Base name of the generated POJO class; only sent when needPojo is true. */
   pojoClassName?: string;
+  /** given().when().then() in place of a RequestSpecification variable. */
   useFluentApi: boolean;
   includeRetry: boolean;
+  /** Attempts and delay (ms) when includeRetry is on; 3 and 1000 when absent. */
+  maxRetries?: number;
+  retryDelay?: number;
+  /** Test framework; TestNG when absent. */
+  testFramework?: "testng" | "junit5";
+  /** Read secret headers, cookies, query parameters, passwords and tokens from environment variables. */
+  secretsAsEnv?: boolean;
   testGroups?: string[];
   testPriority?: number;
   testDescription?: string;

@@ -1,0 +1,216 @@
+/** Edges of the request model, the XML and JSON readers and the pom that the golden corpus does not reach. */
+import { describe, expect, it } from "vitest";
+import { generateResponse } from "@/lib/codegen";
+import { buildRequestModel, pyText, valText } from "@/lib/codegen/model";
+import { collectDependencies } from "@/lib/codegen/pom";
+import { fromJs, parseJsonExact, pyDecimalStr, pyJsonDumps, pyStr } from "@/lib/codegen/values";
+import { parseXml, xmlToValue, XmlSyntaxError } from "@/lib/codegen/xml";
+import { parseCurl } from "@/lib/curl/parser";
+import type { CodeGenerationConfig } from "@/types/curl";
+
+const TOKEN = ["tok", "abc", "123"].join("_");
+const env = (curl: string) => buildRequestModel(parseCurl(curl), { secrets: "env" });
+
+describe("request model", () => {
+  it("writes values the way Python's str() did", () => {
+    expect(pyText(true)).toBe("True");
+    expect(pyText(false)).toBe("False");
+    expect(pyText(3)).toBe("3");
+    expect(pyText(0.5)).toBe("0.5");
+    expect(pyText({ a: "b" })).toBe("{'a': 'b'}");
+  });
+
+  it("warns for --noproxy and a proxy it cannot read", () => {
+    const parsed = parseCurl("curl https://api.example.com/u");
+    const model = buildRequestModel(
+      { ...parsed, proxy_config: { basic: { proxy: "::", noproxy: "localhost" } } },
+      { secrets: "inline" }
+    );
+    expect(model.proxy).toBeNull();
+    expect(model.warnings[0]).toMatch(/^--noproxy localhost is not applied/);
+  });
+
+  it("reads proxy credentials, decoding percent escapes", () => {
+    const model = buildRequestModel(
+      parseCurl("curl -x http://a%40b:p%ZZ@proxy:81 https://api.example.com/u"),
+      {
+        secrets: "env",
+      }
+    );
+    expect(model.proxy).toMatchObject({ host: "proxy", port: 81, user: "a@b" });
+    expect(valText(model.proxy!.password!)).toBe("p%ZZ");
+    expect(model.secrets.map((s) => s.env)).toEqual(["PROXY_PASSWORD"]);
+  });
+
+  it("splits user:password given only in the user field", () => {
+    const parsed = parseCurl("curl https://api.example.com/u");
+    const model = buildRequestModel(
+      { ...parsed, auth_config: { user: "bob:pw", type: "basic" } },
+      { secrets: "inline" }
+    );
+    expect(model.auth).toMatchObject({ user: "bob", password: ["pw"] });
+  });
+
+  it("names secrets by header, reusing a variable for the same value", () => {
+    const model = env(
+      `curl -H 'Authorization: Basic ${TOKEN}' -H 'Proxy-Authorization: ${TOKEN}' -H 'X-Token: a' -b 'x_token=a; sid=${TOKEN}s' 'https://api.example.com/u?x-token=b'`
+    );
+    expect(model.secrets.map((s) => s.env)).toEqual([
+      "API_BASIC_CREDENTIALS",
+      "PROXY_TOKEN",
+      "X_TOKEN",
+      "X_TOKEN_2",
+      "SID",
+    ]);
+    expect(model.headers[0]![1][0]).toBe("Basic ");
+  });
+
+  it("moves only the secret cookies of a Cookie header an importer passes through", () => {
+    const parsed = parseCurl("curl https://api.example.com/u");
+    const model = buildRequestModel(
+      { ...parsed, headers: { Cookie: `theme=dark; session_id=${TOKEN}; =x` } },
+      { secrets: "env" }
+    );
+    const cookie = model.headers.find(([n]) => n === "Cookie")![1];
+    expect(cookie[0]).toBe("theme=dark; session_id=");
+    expect(cookie[1]).toEqual({ env: "SESSION_ID", value: TOKEN });
+    expect(cookie[2]).toBe("; =x");
+  });
+
+  it("warns for secret keys left in a JSON or form body", () => {
+    const json = env(
+      `curl -X POST https://api.example.com/u -H 'Content-Type: application/json' -d '{"user":{"password":"p"},"list":[{"api_key":"k"}],"n":1}'`
+    );
+    expect(json.warnings).toContain(
+      "The request body holds 'password', 'api_key', written into the test as given. Move these values to test data or an environment variable before you commit the test."
+    );
+    const form = env(
+      "curl -X POST https://api.example.com/u -d 'client_secret=s&bad=%E0%A4&page=1'"
+    );
+    expect(
+      form.warnings.some((w) => w.includes("'client_secret'") && w.includes("this value"))
+    ).toBe(true);
+    expect(env("curl -X POST https://api.example.com/u -d @f.json").warnings).toEqual([]);
+  });
+});
+
+describe("authentication output", () => {
+  const BASE: CodeGenerationConfig = {
+    option: "method",
+    methodName: "m",
+    assertionRequired: false,
+    loggingRequired: false,
+    needPojo: false,
+    useFluentApi: false,
+    includeRetry: false,
+    assertResponseTime: false,
+    generatePom: false,
+  };
+  it.each([
+    ["--negotiate -u a:b", "// --negotiate (SPNEGO/Kerberos) has no REST Assured equivalent:"],
+    ["--digest -u a:b", 'request.auth().digest("a", "b");'],
+    ["--ntlm -u 'DOM\\a:b'", 'request.auth().ntlm("a", "b", "", "DOM");'],
+  ])("%s", (flags, line) => {
+    const out = generateResponse(
+      parseCurl(`curl ${flags} https://api.example.com/u`),
+      BASE
+    ).generated_code;
+    expect(out).toContain(line);
+  });
+
+  it("names the POJO class after a digit or an empty name", () => {
+    const curl = `curl -X POST https://api.example.com/u -H 'Content-Type: application/json' -d '{"a":1}'`;
+    const digit = generateResponse(parseCurl(curl), {
+      ...BASE,
+      needPojo: true,
+      pojoClassName: "9lives",
+    });
+    expect(Object.keys(digit.pojo_classes!)).toEqual(["Class9lives"]);
+    const empty = generateResponse(parseCurl(curl), {
+      ...BASE,
+      needPojo: true,
+      pojoClassName: "__",
+    });
+    expect(Object.keys(empty.pojo_classes!)).toEqual(["GeneratedClass"]);
+  });
+});
+
+describe("XML reader", () => {
+  it("reads comments, CDATA, processing instructions, a DOCTYPE and entities", () => {
+    const root = parseXml(
+      `<?xml version="1.0"?><!-- c --><!DOCTYPE a [<!ENTITY x "y">]><a k="&amp;"><!-- in --><?pi x?>t&#65;&#x42;<![CDATA[<raw>]]></a>`
+    );
+    expect(root.text).toBe("tAB<raw>");
+    expect(root.attrs).toEqual([["k", "&"]]);
+    const mixed = parseXml("<a>x<b/>tail &lt;<![CDATA[z]]></a>");
+    expect(mixed.children).toHaveLength(1);
+    expect(xmlToValue(parseXml("<a><b>1</b><b>2</b></a>"))).toBeTruthy();
+  });
+
+  it.each([
+    "<a>&bogus;</a>",
+    "<a>&amp</a>",
+    "<a>&#x110000;</a>",
+    "<?xml",
+    "<!-- x",
+    "<!DOCTYPE a",
+    "<a>",
+    "<a></b>",
+    "<a></a x",
+    "<a><!-- x</a>",
+    "<a><![CDATA[x</a>",
+    "<a><?x</a>",
+  ])("rejects %s", (xml) => {
+    expect(() => parseXml(xml)).toThrow(XmlSyntaxError);
+  });
+});
+
+describe("JSON values", () => {
+  it.each(["{", '{"a" 1}', '{"a":1,}', "[1,", "[1 2]", '"\\x"', "1 2", "NaN"])(
+    "rejects %s",
+    (text) => {
+      expect(() => parseJsonExact(text)).toThrow();
+    }
+  );
+
+  it("converts JavaScript values", () => {
+    expect(fromJs(Number.NaN)).toBeNull();
+    expect(fromJs(1e21)).toEqual({ kind: "float", text: "1e+21" });
+    expect(fromJs(undefined)).toBeNull();
+    expect(fromJs(Symbol.iterator)).toBe("Symbol(Symbol.iterator)");
+    expect(pyJsonDumps(fromJs({ a: [true, null, 1.5, "x"] }))).toBe(
+      '{"a": [true, null, 1.5, "x"]}'
+    );
+    expect(pyJsonDumps(parseJsonExact("0.10000000000000000001"))).toBe("0.10000000000000000001");
+  });
+
+  it("writes Python repr of nested strings and decimals", () => {
+    expect(
+      pyStr(
+        parseJsonExact(
+          `["it's", "a\\"b'", "\\n\\r\\t\\u0001\\\\", null, false, 0.10000000000000000001]`
+        )
+      )
+    ).toBe(
+      `["it's", 'a"b\\'', '\\n\\r\\t\\x01\\\\', None, False, Decimal('0.10000000000000000001')]`
+    );
+    expect(pyStr(parseJsonExact('{"k": {"n": 1}}'))).toBe("{'k': {'n': 1}}");
+    expect(pyDecimalStr("0.0000001")).toBe("1E-7");
+    expect(pyDecimalStr("0.000123")).toBe("0.000123");
+  });
+});
+
+describe("pom dependencies", () => {
+  it("adds XMLUnit and Extent when asked", () => {
+    const ids = collectDependencies({
+      pomType: "full",
+      needPojo: false,
+      dataFormat: "json",
+      includeXmlUnit: true,
+      includeExtent: true,
+    }).map((d) => d.artifactId);
+    expect(ids).toEqual(
+      expect.arrayContaining(["xmlunit-core", "xmlunit-matchers", "extentreports"])
+    );
+  });
+});

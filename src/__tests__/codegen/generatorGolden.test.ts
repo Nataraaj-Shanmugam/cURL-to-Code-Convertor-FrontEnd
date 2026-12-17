@@ -1,0 +1,112 @@
+/**
+ * The browser generator against the 3.0 back end's REST Assured generator, on the parser corpus and on
+ * bodies that exercise POJOs (fixture written by scripts/golden/gen_generator_golden.py).
+ *
+ * The outputs are compared after removing the changes 3.1 makes on purpose:
+ * - imports are computed from the code, so both sides drop them here (imports.test covers them);
+ * - the class has no "_Test" suffix;
+ * - timeouts use the parameter names in place of the deprecated CoreConnectionPNames constants;
+ * - the request disables redirects unless -L, sends -x proxies, configures the method snippet's timeouts
+ *   and hides secret headers from the log (these blocks are removed here and tested on their own);
+ * - the method snippet sets the base URI and -k on the RequestSpecification (3.0 did that in the UI);
+ * - multipart text parts keep their ;type=;
+ * - retries are left out for methods that are not idempotent;
+ * - the "(POJOGenerationError)" detail is gone from the POJO warning.
+ */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { generateResponse } from "@/lib/codegen";
+import type { CodeGenerationConfig, ParsedCurl } from "@/types/curl";
+
+interface GoldenCase {
+  id: string;
+  config: Record<string, unknown>;
+  generated_code: string;
+  pojo_code: string;
+  warnings: string[];
+  pomXml?: string;
+  pom_dependencies?: string;
+}
+// JSON.parse keeps a "__proto__" key as data (Vite's JSON import drops it).
+const data = JSON.parse(
+  readFileSync(resolve(__dirname, "../fixtures/generator-golden.json"), "utf-8")
+) as {
+  requests: Record<string, ParsedCurl>;
+  cases: GoldenCase[];
+  poms: Record<string, string>;
+};
+
+const RETRY_SKIPPED = /^Retry was not added: /;
+/** Warnings 3.1 adds. */
+const NEW_WARNINGS = [
+  RETRY_SKIPPED,
+  /--aws-sigv4/,
+  /^--noproxy /,
+  /^The SOCKS proxy /,
+  /^The proxy '.*' could not be read/,
+];
+
+function normaliseOld(code: string, retrySkipped: boolean): string {
+  let out = code
+    .split("\n")
+    .filter((l) => !/^import /.test(l))
+    .join("\n")
+    .replace(/^public class (\w+)_Test \{$/m, "public class $1 {")
+    .replace(/CoreConnectionPNames\.CONNECTION_TIMEOUT/g, '"http.connection.timeout"')
+    .replace(/CoreConnectionPNames\.SO_TIMEOUT/g, '"http.socket.timeout"');
+  if (retrySkipped) {
+    out = out.replace(
+      / {8}\/\/ Retry configuration:[\s\S]*? {16}response = (.*);\n[\s\S]*? {8}Assert\.assertNotNull\(response, "No response received"\);\n/,
+      (_m, call: string) => `        // Execute request\n        Response response = ${call};\n`
+    );
+  }
+  return out;
+}
+
+function normaliseNew(code: string): string {
+  const lines = code.split("\n").filter((l) => !/^import /.test(l));
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (
+      /^ {8}\/\/ (curl follows redirects only with -L|Follow at most \d+ redirects|Send the request through the proxy|Request configuration: )/.test(
+        l
+      )
+    ) {
+      while (i < lines.length && lines[i] !== "") i++; // skip the block and its blank line
+      continue;
+    }
+    out.push(l);
+  }
+  return out
+    .join("\n")
+    .replace(
+      /RequestSpecification request = RestAssured\.given\(\)[^;]*;/,
+      "RequestSpecification request = RestAssured.given();"
+    )
+    .replace(
+      /request\.multiPart\(("(?:\\.|[^"\\])*"), ("(?:\\.|[^"\\])*"), "(?:\\.|[^"\\])*"\);/g,
+      "request.multiPart($1, $2);"
+    );
+}
+
+describe("REST Assured generator matches the 3.0 back end", () => {
+  it.each(data.cases.map((c) => [c.id, c] as const))("%s", (_id, c) => {
+    const parsed = data.requests[c.id.split("/")[0]!]!;
+    const result = generateResponse(parsed, c.config as unknown as CodeGenerationConfig);
+    const warnings = result.warnings ?? [];
+    const retrySkipped = warnings.some((w) => RETRY_SKIPPED.test(w));
+    expect(normaliseNew(result.generated_code ?? "")).toBe(
+      normaliseOld(c.generated_code, retrySkipped)
+    );
+    expect(result.pojo_code ?? "").toBe(c.pojo_code);
+    expect(warnings.filter((w) => !NEW_WARNINGS.some((re) => re.test(w)))).toEqual(
+      c.warnings.map((w) => w.replace(" (POJOGenerationError)", ""))
+    );
+    expect(result.pomXml).toBe(c.pomXml ? data.poms[c.pomXml] : undefined);
+    expect(result.pom_dependencies).toBe(
+      c.pom_dependencies ? data.poms[c.pom_dependencies] : undefined
+    );
+  });
+});
