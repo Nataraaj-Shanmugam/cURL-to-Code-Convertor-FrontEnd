@@ -19,7 +19,9 @@ no environment variables.
    commit titled `take release/3.1.0`. Vercel builds it as the production deployment.
 2. **Verify.** On the new deployment: a cURL parses in the Playground, the editor opens, single and batch
    code generation work (batch can be stopped), Feedback opens a prefilled GitHub issue after its preview,
-   and the browser's network panel shows no calls to another host.
+   the browser's network panel shows no calls to another host, `/docs` opens from the Home page's
+   Documentation button, and `/robots.txt` and `/sitemap.xml` load. On a preview deployment, the Vercel
+   toolbar still loads (the Content Security Policy now allows only its own hosts).
 3. **Merge into master.** Once verified, merge the same release into `master` with a merge commit titled
    `take release/3.1.0`.
 

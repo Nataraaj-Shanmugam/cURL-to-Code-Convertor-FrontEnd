@@ -11,14 +11,12 @@ import {
   Settings,
   Copy,
   GitBranch,
-  Github,
-  ExternalLink,
+  BookOpen,
   Package,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
-import { GITHUB_URL } from "@/constants/links";
 import ProductPreview from "@/components/features/home/ProductPreview";
 
 export default function Home() {
@@ -132,12 +130,10 @@ export default function Home() {
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </Button>
                 <Button asChild variant="outline" size="lg" className="gap-2 text-base">
-                  <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
-                    <Github className="w-4 h-4" aria-hidden="true" />
+                  <Link to="/docs">
+                    <BookOpen className="w-4 h-4" aria-hidden="true" />
                     Documentation
-                    <ExternalLink className="w-3.5 h-3.5 opacity-70" aria-hidden="true" />
-                    <span className="sr-only"> (opens GitHub in a new tab)</span>
-                  </a>
+                  </Link>
                 </Button>
               </div>
             </div>

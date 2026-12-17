@@ -231,12 +231,13 @@ test.describe("Scroll on navigation (T40)", () => {
 });
 
 test.describe("Footer links (T35)", () => {
-  test("Feedback, GitHub and nataraaj.dev are in the footer on every page", async ({
+  test("Docs, Feedback, GitHub and the portfolio are in the footer on every page", async ({
     mockPage: page,
   }) => {
-    for (const path of ["/", "/playground", "/feedback", "/no-such-page"]) {
+    for (const path of ["/", "/playground", "/docs", "/feedback", "/no-such-page"]) {
       await page.goto(path);
       const footer = page.getByRole("contentinfo");
+      await expect(footer.getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
       await expect(footer.getByRole("link", { name: "Feedback" })).toHaveAttribute(
         "href",
         "/feedback"
@@ -245,9 +246,9 @@ test.describe("Footer links (T35)", () => {
         "href",
         /github\.com\/Nataraaj-Shanmugam/
       );
-      await expect(footer.getByRole("link", { name: /nataraaj\.dev/ })).toHaveAttribute(
+      await expect(footer.getByRole("link", { name: /Portfolio/ })).toHaveAttribute(
         "href",
-        "https://nataraaj.dev"
+        "https://nataraaj-shanmugam.github.io/"
       );
     }
   });
@@ -261,6 +262,8 @@ test.describe("Titles, toolbar and small details (T68)", () => {
     await expect(page).toHaveTitle(/^Curl Craft Assured/);
     await page.getByRole("banner").getByRole("link", { name: "Playground" }).click();
     await expect(page).toHaveTitle(/^Playground/);
+    await page.getByRole("banner").getByRole("link", { name: "Docs" }).click();
+    await expect(page).toHaveTitle(/^Documentation/);
     await page.getByRole("banner").getByRole("link", { name: "Feedback" }).click();
     await expect(page).toHaveTitle(/^Feedback/);
 

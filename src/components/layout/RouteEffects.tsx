@@ -1,21 +1,10 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
-
-const SUFFIX = "Curl Craft Assured";
+import { applyRouteMeta, metaForPath } from "@/lib/seo/routeMeta";
 
 /** Document title for each route; unknown paths get the 404 title. */
-export const ROUTE_TITLES: Record<string, string> = {
-  "/": `${SUFFIX} — cURL to REST Assured Test Generator`,
-  "/playground": `Playground — ${SUFFIX}`,
-  "/editor": `Editor — ${SUFFIX}`,
-  "/batch-editor": `Batch Editor — ${SUFFIX}`,
-  "/feedback": `Feedback — ${SUFFIX}`,
-};
-export const NOT_FOUND_TITLE = `Page not found — ${SUFFIX}`;
-
 export function titleForPath(pathname: string): string {
-  const normalised = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-  return ROUTE_TITLES[normalised] ?? NOT_FOUND_TITLE;
+  return metaForPath(pathname).title;
 }
 
 // Lazy routes render their <h1> only once their chunk has loaded, which can take a while on a slow link.
@@ -23,7 +12,8 @@ const FOCUS_GIVE_UP_MS = 10_000;
 
 /**
  * Per-navigation housekeeping for a single-page app, none of which the browser does for us:
- *  - document.title follows the route (screen readers announce it, history shows it),
+ *  - document.title follows the route (screen readers announce it, history shows it), and so do the
+ *    description, canonical link, social tags and robots tag (src/lib/seo/routeMeta.ts),
  *  - a new page starts at the top (Back keeps the browser's own scroll restoration),
  *  - focus moves to the page's <h1> (WCAG 2.4.3), instead of staying on a control that is gone.
  * The first render is left alone: on a fresh load the browser's focus and scroll are correct.
@@ -35,7 +25,7 @@ export default function RouteEffects() {
   const lastPath = useRef(pathname);
 
   useEffect(() => {
-    document.title = titleForPath(pathname);
+    applyRouteMeta(pathname);
   }, [pathname]);
 
   useEffect(() => {

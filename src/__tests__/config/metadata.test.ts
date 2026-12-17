@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ROUTE_META } from "@/lib/seo/routeMeta";
 
 const root = (rel: string) => resolve(__dirname, "../../..", rel);
 const indexHtml = readFileSync(root("index.html"), "utf8");
@@ -13,7 +14,21 @@ const manifest = JSON.parse(readFileSync(root("public/manifest.json"), "utf8")) 
 
 describe("app metadata", () => {
   it("uses the Curl Craft Assured brand in the document title", () => {
-    expect(indexHtml).toMatch(/<title>Curl Craft Assured<\/title>/);
+    expect(indexHtml).toMatch(/<title>Curl Craft Assured: cURL to API test code<\/title>/);
+  });
+
+  it("serves the home page's route metadata to crawlers that do not run JavaScript", () => {
+    const home = ROUTE_META["/"]!;
+    expect(indexHtml).toContain(`<title>${home.title}</title>`);
+    for (const name of ["description", "og:description", "twitter:description"]) {
+      expect(indexHtml).toMatch(
+        new RegExp(
+          `(name|property)="${name}" content="${home.description.replace(/[().]/g, "\\$&")}"`
+        )
+      );
+    }
+    // The 3.0 copy named REST Assured only.
+    expect(indexHtml).not.toMatch(/Transform cURL commands/);
   });
 
   it("links the manifest, apple-touch-icon and theme-color", () => {

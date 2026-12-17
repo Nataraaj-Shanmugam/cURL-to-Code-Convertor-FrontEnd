@@ -1,8 +1,16 @@
-# CurlCraft: cURL-to-Code Convertor (frontend)
+# Curl Craft Assured
 
-CurlCraft turns a cURL command into an editable request and then into REST Assured / TestNG test code.
-Paste or import a request, correct it in a visual editor, preview it, and generate a Java test class,
-a single test method, POJOs and the `pom.xml` dependencies.
+Curl Craft Assured turns a cURL command into an editable request and then into ready-to-run API test
+code. Paste or import a request, correct it in a visual editor, and generate a small test project for one
+of five targets:
+
+| Target | What you get | Run it with |
+|--------|--------------|-------------|
+| Java · REST Assured | Test class (TestNG or JUnit 5), optional POJOs, `pom.xml`, `testng.xml` | `mvn test` |
+| Java · HttpClient | Test class on the JDK's `java.net.http` client (Java 11+), `pom.xml` | `mvn test` |
+| Playwright · TypeScript | API spec (no browser download), `package.json` | `npx playwright test` |
+| Playwright · Java | Test class on Playwright's API request context, `pom.xml` | `mvn test` |
+| Python · pytest | Test module using `requests`, `requirements.txt` | `pytest` |
 
 **Live site:** https://curlcraftassured.vercel.app
 
@@ -12,6 +20,7 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 ## Contents
 
 - [Features](#features)
+- [Stack](#stack)
 - [Routes](#routes)
 - [Limits](#limits)
 - [Secrets handling](#secrets-handling)
@@ -27,9 +36,10 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 
 **Playground (`/playground`)**
 - Paste one cURL command and press Parse (or Ctrl/Cmd + Enter). One filled command opens the editor.
+  Commands copied as bash, Windows cmd or PowerShell are all understood.
 - Add more command boxes and parse them together. Several commands open the Batch Editor; a command
   that fails does not discard the others, and each failure is shown against its command number.
-- Example commands to start from.
+- An Examples menu with commands to start from.
 - On a parse error, "Report this cURL" opens the feedback form with the redacted command attached.
   The form shows what will be attached before it is sent.
 
@@ -51,26 +61,36 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 - **Reset** restores the original parse (asks first).
 - **Export JSON** downloads the edited request. You can choose to redact secrets in the file; otherwise
   the file contains the real secret values.
+- On a wide screen, a live preview of the generated test sits beside the editor.
 - Ctrl/Cmd + G opens code generation.
 
 **Code generation**
-- Output: a full TestNG / REST Assured test class, or the test method only.
-- Options: class and method names, assertions, expected status code, request/response logging, and
-  optional POJO generation (Lombok `@Data` and `@Builder`) for request bodies.
-- Tabs: test code, POJO classes (when enabled), and the `pom.xml` (or dependencies only).
-- Copy any tab or download it; batch generation can download every file.
+- Pick one of the five targets above. The Java targets choose TestNG or JUnit 5 and a Java version.
+- Options: class name, status and response-time assertions, request/response logging, project
+  coordinates for the build file, and (REST Assured) POJO generation for JSON bodies.
+- "Read secrets from environment variables" keeps credentials out of the code; a `.env.example` then
+  lists the names to set. "Copy redacted" masks secrets, and "Copy with secrets" does not; downloads keep the
+  real values unless you tick "Redact secrets in downloaded files".
+- Copy any file, download it, or download all of them.
 - Generation is blocked while the request still contains redacted values (see below).
 
 **Batch Editor (`/batch-editor`)**
 - Edits several parsed requests at once: the list of requests, a per-request editor, an "edited" marker,
   and removal of requests.
 - "Generate All" generates code for the batch: one test class, one method per request. Each method sets its
-  own base URI on its request (`given().baseUri(...)`), so requests to different hosts can share the class.
+  own base URL, so requests to different hosts can share the class. Works for every target.
 
 **Other**
 - Light, dark and system theme.
-- Feedback form (`/feedback`) for bug reports, feature requests and questions.
+- Documentation page (`/docs`).
+- Feedback form (`/feedback`): shows what will be sent, with secrets removed, then opens it as a
+  prefilled GitHub issue.
 - Unknown routes show a 404 page.
+
+## Stack
+
+React 18, TypeScript (strict), Vite 8, React Router 7, Tailwind CSS 3 with Radix UI, Vitest 5 and
+Playwright. ESLint 10 with typescript-eslint.
 
 ## Routes
 
@@ -80,6 +100,7 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 | `/playground` | cURL input, import and parse |
 | `/editor` | Parsed request editor and code generation |
 | `/batch-editor` | Batch Editor |
+| `/docs` | How to use the app |
 | `/feedback` | Feedback form |
 | anything else | 404 |
 
@@ -190,7 +211,7 @@ needed.
 ```
 src/
   App.tsx, main.tsx          Router setup and entry point
-  pages/                     Home, Playground, EditorPage, BatchEditorPage, Feedback, NotFound
+  pages/                     Home, Playground, EditorPage, BatchEditorPage, Docs, Feedback, NotFound
   components/
     features/curl/           Playground, parsed editor (editor/), code generation (codegen/), dialogs
     features/import/         Import dialog (cURL, Postman, OpenAPI)
@@ -199,7 +220,8 @@ src/
     ui/                      shadcn/ui primitives and the error boundary
   lib/
     curl/                    cURL tokenizer and parser (browser port of the 3.0 back end's)
-    codegen/                 Request model, REST Assured emitter, POJO and POM generators, batch runner
+    codegen/                 Request model, the five targets (targets/), POJO and POM generators, batch runner
+    seo/                     Per-route title, description, canonical URL and robots
     feedback/                Builds the prefilled GitHub issue for feedback
     hooks/                   Editor, batch editor and section hooks
     parsers/                 cURL text, Postman, OpenAPI, import detection

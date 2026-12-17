@@ -13,6 +13,7 @@ import { PageHeadingLevelProvider } from "@/components/layout/PageHeading";
 const Playground = lazy(() => import("@/pages/Playground"));
 const EditorPage = lazy(() => import("@/pages/EditorPage"));
 const BatchEditorPage = lazy(() => import("@/pages/BatchEditorPage"));
+const Docs = lazy(() => import("@/pages/Docs"));
 
 /**
  * Shown while a route's chunk loads. It carries an (sr-only) <h1> so the page is never without one;
@@ -57,6 +58,7 @@ export default function App() {
               <Route path="/playground" element={<Playground />} />
               <Route path="/editor" element={<EditorPage />} />
               <Route path="/batch-editor" element={<BatchEditorRoute />} />
+              <Route path="/docs" element={<Docs />} />
               <Route path="/feedback" element={<Feedback />} />
               <Route path="*" element={<NotFound />} />
             </Routes>

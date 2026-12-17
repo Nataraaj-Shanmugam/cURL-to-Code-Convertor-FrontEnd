@@ -86,15 +86,11 @@ describe("Home Page", () => {
   });
 
   describe("documentation link (QR-9)", () => {
-    it("links to the GitHub repository in a new tab", () => {
+    it("opens the in-app docs page, in the same tab", () => {
       renderWithProviders(<Home />);
       const link = screen.getByRole("link", { name: /Documentation/ });
-      expect(link).toHaveAttribute(
-        "href",
-        expect.stringMatching(/^https:\/\/github\.com\/Nataraaj-Shanmugam\//)
-      );
-      expect(link).toHaveAttribute("target", "_blank");
-      expect(link.getAttribute("rel")).toContain("noopener");
+      expect(link).toHaveAttribute("href", "/docs");
+      expect(link).not.toHaveAttribute("target");
     });
   });
 

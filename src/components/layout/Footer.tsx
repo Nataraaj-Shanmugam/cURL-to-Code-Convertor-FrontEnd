@@ -28,11 +28,14 @@ export default function Footer() {
           <Link to="/playground" className={linkClass}>
             Playground
           </Link>
+          <Link to="/docs" className={linkClass}>
+            Docs
+          </Link>
           <Link to="/feedback" className={linkClass}>
             Feedback
           </Link>
           <ExternalLink href={GITHUB_URL}>GitHub</ExternalLink>
-          <ExternalLink href={PORTFOLIO_URL}>nataraaj.dev</ExternalLink>
+          <ExternalLink href={PORTFOLIO_URL}>Portfolio</ExternalLink>
         </nav>
       </div>
     </footer>
