@@ -185,7 +185,10 @@ test.describe("Code Generation Dialog", () => {
     const names: string[] = [];
     page.on("download", (d) => names.push(d.suggestedFilename()));
     await page.getByRole("dialog").getByRole("button", { name: "Download All" }).click();
-    await expect.poll(() => names.sort()).toEqual(["ApiTest.java", "pom.xml", "testng.xml"]);
+    // The sample request carries a token, read from an environment variable by default.
+    await expect
+      .poll(() => names.sort())
+      .toEqual([".env.example", "ApiTest.java", "pom.xml", "testng.xml"]);
   });
 
   test("Copy copies redacted code by default; Copy with secrets copies the real values", async ({
@@ -193,6 +196,8 @@ test.describe("Code Generation Dialog", () => {
   }) => {
     await openCodeGenDialog(page);
     await selectFullClass(page);
+    // Keep the token in the code, so there is a secret to redact.
+    await page.getByRole("checkbox", { name: "Read secrets from environment variables" }).uncheck();
     await generateAndWait(page);
 
     // Grant clipboard permissions

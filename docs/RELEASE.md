@@ -12,17 +12,19 @@ compatible.
 
 ## 1. Release
 
-Vercel builds the **`preprod`** branch as the production deployment, in production mode. The build needs
-no environment variables.
+A push to the **`preprod`** branch builds a preview deployment, served at
+`curlcraftassured-preprod.vercel.app`. The live site changes only when that deployment is promoted to
+Production in Vercel. The build needs no environment variables.
 
 1. **Merge into preprod.** Merge the release branch (for 3.1, `release/3.1.0`) into `preprod` with a merge
-   commit titled `take release/3.1.0`. Vercel builds it as the production deployment.
+   commit titled `take release/3.1.0`. Vercel builds it as the preprod preview.
 2. **Verify.** On the new deployment: a cURL parses in the Playground, the editor opens, single and batch
    code generation work (batch can be stopped), Feedback opens a prefilled GitHub issue after its preview,
    the browser's network panel shows no calls to another host, `/docs` opens from the Home page's
    Documentation button, and `/robots.txt` and `/sitemap.xml` load. On a preview deployment, the Vercel
    toolbar still loads (the Content Security Policy now allows only its own hosts).
-3. **Merge into master.** Once verified, merge the same release into `master` with a merge commit titled
+3. **Promote.** In Vercel, promote the verified preprod deployment to Production.
+4. **Merge into master.** Once verified, merge the same release into `master` with a merge commit titled
    `take release/3.1.0`.
 
 ## 2. One-time clean-up after 3.1 is live

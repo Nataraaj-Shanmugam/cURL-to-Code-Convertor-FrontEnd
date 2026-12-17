@@ -242,9 +242,9 @@ describe("BatchCodeGenerationDialog settings (B15)", () => {
     await user.selectOptions(screen.getByLabelText("Test framework"), "junit5");
     await user.click(screen.getByRole("checkbox", { name: "given / when / then style" }));
     await user.click(screen.getByRole("checkbox", { name: "Log requests and responses" }));
-    await user.click(
+    expect(
       screen.getByRole("checkbox", { name: "Read secrets from environment variables" })
-    );
+    ).toBeChecked();
     await user.click(generateBtn());
 
     const code = await panelText();
@@ -262,9 +262,9 @@ describe("BatchCodeGenerationDialog settings (B15)", () => {
 
     await user.selectOptions(screen.getByLabelText("Test framework"), "junit5");
     await user.selectOptions(screen.getByLabelText("pom.xml"), "full");
-    await user.click(
+    expect(
       screen.getByRole("checkbox", { name: "Read secrets from environment variables" })
-    );
+    ).toBeChecked();
     await user.click(generateBtn());
     await panelText();
 
@@ -324,6 +324,10 @@ describe("BatchCodeGenerationDialog secrets in the result (QU-6, D-3)", () => {
     const user = userEvent.setup(); // installs its own clipboard stub, so override it afterwards
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     open([makeItem("1", "GET", "/a", { headers: { Authorization: "Bearer abc123tokenvalue" } })]);
+    // Keep the secret in the code, so the result has something to mask.
+    await user.click(
+      screen.getByRole("checkbox", { name: "Read secrets from environment variables" })
+    );
     await user.click(generateBtn());
     await screen.findByText("Generated Batch Code");
     return user;

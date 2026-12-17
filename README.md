@@ -68,8 +68,8 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 - Pick one of the five targets above. The Java targets choose TestNG or JUnit 5 and a Java version.
 - Options: class name, status and response-time assertions, request/response logging, project
   coordinates for the build file, and (REST Assured) POJO generation for JSON bodies.
-- "Read secrets from environment variables" keeps credentials out of the code; a `.env.example` then
-  lists the names to set. "Copy redacted" masks secrets, and "Copy with secrets" does not; downloads keep the
+- "Read secrets from environment variables" is on by default (live code and both Generate dialogs), so
+  credentials stay out of the code; a `.env.example` lists the names to set. Turn it off to inline them. "Copy redacted" masks secrets, and "Copy with secrets" does not; downloads keep the
   real values unless you tick "Redact secrets in downloaded files".
 - Copy any file, download it, or download all of them.
 - Generation is blocked while the request still contains redacted values (see below).

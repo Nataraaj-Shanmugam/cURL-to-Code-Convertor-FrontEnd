@@ -311,7 +311,7 @@ describe("test style options", () => {
     headers: { Authorization: `Bearer ${bearer}` },
   };
 
-  it("sends TestNG, the spec style and inline secrets by default", () => {
+  it("sends TestNG, the spec style and environment secrets by default", () => {
     const config = buildGenerateConfig(full({ generatePom: true }), {
       dataFormat: "json",
       pojoDisabled: true,
@@ -319,7 +319,7 @@ describe("test style options", () => {
     expect(config).toMatchObject({
       testFramework: "testng",
       useFluentApi: false,
-      secretsAsEnv: false,
+      secretsAsEnv: true,
     });
     expect(config.pomConfig?.includeJunit).toBe(false);
   });
@@ -368,7 +368,7 @@ describe("test style options", () => {
   });
 
   it("has no .env.example when the secrets stay in the code", () => {
-    const config = buildGenerateConfig(full(), { dataFormat: "json", pojoDisabled: true });
+    const config = buildGenerateConfig(full({ secretsAsEnv: false }), { dataFormat: "json", pojoDisabled: true });
     const r = readGenerateResponse(generateResponse(parsed, config), config);
     expect(r.envExample).toBe("");
     expect(resultFiles(r).some((f) => f.tab === "env")).toBe(false);

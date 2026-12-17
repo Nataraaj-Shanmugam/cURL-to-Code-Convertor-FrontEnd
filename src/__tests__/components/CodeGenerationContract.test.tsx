@@ -380,15 +380,30 @@ describe("test style options", () => {
     headers: { ...post.headers, Authorization: `Bearer ${token}` },
   };
 
-  it("hands TestNG, the spec style and inline secrets to the generator by default", async () => {
+  it("hands TestNG, the spec style and environment secrets to the generator by default", async () => {
     renderWithProviders(<Harness parsed={post} />);
     await pickFull();
+    expect(
+      screen.getByRole("checkbox", { name: "Read secrets from environment variables" })
+    ).toBeChecked();
     await generate();
     expect(lastConfig()).toMatchObject({
       testFramework: "testng",
       useFluentApi: false,
-      secretsAsEnv: false,
+      secretsAsEnv: true,
     });
+  });
+
+  it("writes the secret into the code only when environment variables are turned off", async () => {
+    renderWithProviders(<Harness parsed={withToken} />);
+    await pickFull();
+    await user.click(
+      screen.getByRole("checkbox", { name: "Read secrets from environment variables" })
+    );
+    await generate();
+    expect(lastConfig()).toMatchObject({ secretsAsEnv: false });
+    await screen.findByText("Generated Code", { exact: true });
+    expect(screen.queryByRole("tab", { name: ".env.example" })).not.toBeInTheDocument();
   });
 
   it("hands JUnit 5, given/when/then and environment secrets to the generator, and shows .env.example", async () => {
@@ -396,9 +411,6 @@ describe("test style options", () => {
     await pickFull();
     await user.selectOptions(screen.getByLabelText("Test framework"), "junit5");
     await user.click(screen.getByRole("checkbox", { name: "given / when / then style" }));
-    await user.click(
-      screen.getByRole("checkbox", { name: "Read secrets from environment variables" })
-    );
     await generate();
 
     expect(lastConfig()).toMatchObject({

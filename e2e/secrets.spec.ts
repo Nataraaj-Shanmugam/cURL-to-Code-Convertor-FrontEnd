@@ -110,6 +110,10 @@ test.describe("Secrets are not persisted", () => {
     await page.getByRole("button", { name: "Generate Code" }).click();
     await page.locator("#option-full").check();
     const dialog = page.getByRole("dialog");
+    // Write the token into the code, to show the live value was used.
+    await dialog
+      .getByRole("checkbox", { name: "Read secrets from environment variables" })
+      .uncheck();
     await dialog.getByRole("button", { name: "Generate Code" }).click();
     // The code is generated from the live values: revealed, it holds the token, not a placeholder.
     await dialog.getByRole("button", { name: "Reveal value of generated code" }).click();

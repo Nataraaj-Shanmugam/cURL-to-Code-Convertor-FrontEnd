@@ -101,9 +101,18 @@ describe("generateBatch", () => {
     expect(result.envExample).not.toContain(tokenA);
   });
 
+  it("reads secrets from environment variables by default", () => {
+    expect(DEFAULT_BATCH_SETTINGS.secretsAsEnv).toBe(true);
+    const result = generateBatch(job([`curl https://a.test -H 'Authorization: Bearer ${tokenA}'`]));
+    expect(result.code).toContain('System.getenv("API_TOKEN")');
+    expect(result.code).not.toContain(tokenA);
+  });
+
   it("has no environment list when secrets stay in the code", () => {
     expect(
-      generateBatch(job([`curl https://a.test -H 'Authorization: Bearer ${tokenA}'`])).envExample
+      generateBatch(
+        job([`curl https://a.test -H 'Authorization: Bearer ${tokenA}'`], { secretsAsEnv: false })
+      ).envExample
     ).toBe("");
   });
 

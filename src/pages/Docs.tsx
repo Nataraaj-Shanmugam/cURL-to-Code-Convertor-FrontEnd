@@ -189,8 +189,10 @@ export default function Docs() {
             Each one says why it is hidden, and you can reveal it with one click.
           </li>
           <li>
-            Turn on <strong>Read secrets from environment variables</strong> to keep them out of the
-            code; a <code>.env.example</code> file then lists the names to set.
+            <strong>Read secrets from environment variables</strong> is on by default, in the live
+            code and in both Generate dialogs, so tokens stay out of the code; a{" "}
+            <code>.env.example</code> file lists the names to set. Turn it off to write the values
+            into the code.
           </li>
           <li>
             <strong>Copy redacted</strong> copies the code with secrets masked; use{" "}

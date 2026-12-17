@@ -47,7 +47,7 @@ export const DEFAULT_BATCH_SETTINGS: BatchSettings = {
   loggingRequired: true,
   testFramework: "testng",
   useFluentApi: false,
-  secretsAsEnv: false,
+  secretsAsEnv: true,
   pom: "dependencies",
   javaVersion: "11",
 };

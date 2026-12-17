@@ -88,7 +88,7 @@ export const DEFAULT_FORM: CodeGenForm = {
   dataFormatOverride: null,
   testFramework: "testng",
   fluentStyle: false,
-  secretsAsEnv: false,
+  secretsAsEnv: true,
 };
 
 // Production's fixed values for the fields it has no control for.

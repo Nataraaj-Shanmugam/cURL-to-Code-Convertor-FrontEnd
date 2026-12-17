@@ -332,6 +332,10 @@ describe("CodeGenerationDialog: redacted request and output redaction", () => {
         />
       );
       await user.click(screen.getByLabelText(/Full Test Class/i));
+      // Keep the secret in the code, so the result has something to mask.
+      await user.click(
+        screen.getByRole("checkbox", { name: "Read secrets from environment variables" })
+      );
       await user.click(screen.getByRole("button", { name: /^Generate Code$/i }));
       await screen.findByText("Generated Code", { exact: true }, { timeout: 5000 });
     };

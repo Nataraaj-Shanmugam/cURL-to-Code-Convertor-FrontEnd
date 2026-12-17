@@ -449,6 +449,10 @@ test.describe("Batch Editor Page", () => {
     ]);
     await page.getByRole("button", { name: /Generate All/i }).click();
     const dialog = page.getByRole("dialog");
+    // Keep the token in the code, so there is a secret to mask.
+    await dialog
+      .getByRole("checkbox", { name: "Read secrets from environment variables" })
+      .uncheck();
     await dialog.getByRole("button", { name: "Generate All" }).click();
     const code = dialog.getByRole("tabpanel");
     await expect(code).toContainText("Bearer ••••••••");
