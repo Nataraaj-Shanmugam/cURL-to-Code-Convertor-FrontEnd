@@ -97,6 +97,8 @@ const TOKEN_PATTERN = new RegExp(
     String.raw`\bglpat-[A-Za-z0-9_-]{20,}`,
     String.raw`\bAIza[0-9A-Za-z_-]{35}`,
     String.raw`\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}`,
+    // Telegram bot token in the path: api.telegram.org/bot123456789:AA…/sendMessage
+    String.raw`(?<=\/bot)\d{5,}:[A-Za-z0-9_-]{30,}`,
   ].join("|"),
   "g"
 );
@@ -1022,8 +1024,9 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
     /(^|[^\w"'\\$-])([A-Za-z_][\w-]*)(\s*[:=]\s*")((?:[^"\\\r\n]|\\.)*)"/g,
     (m: string, pre: string, name: string, sep: string, value: string, at: number, all: string) => {
       if (!value || !isSecretHeaderName(name)) return m;
-      // Inside a string literal the quote after `=` closes it: "a=1; JSESSIONID=" + env("JSESSIONID")
-      if (insideDoubleQuotes(all, at + pre.length)) return m;
+      // Inside a string literal the quote after `=` closes it, and what follows is code, not a value:
+      // "a=1; JSESSIONID=" + env("JSESSIONID")
+      if (/^\s*\+/.test(value) && insideDoubleQuotes(all, at + pre.length)) return m;
       const next = String(redactHeaderValue(name, value, opts));
       return next === value ? m : `${pre}${name}${sep}${next}"`;
     }
@@ -1245,6 +1248,17 @@ export function redactParsedCurl<T extends ParsedCurl>(parsed: T, opts: RedactOp
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(parsed as unknown as Record<string, unknown>)) {
     out[key] = redactSection(key, value, opts);
+  }
+  // A webhook's secret is its path, which the host-less endpoint fields don't show as a webhook on their own.
+  const host = webhookHost(parsed);
+  if (host) {
+    const sub = makeSub(opts);
+    for (const key of ["endpoint", "path_template"]) {
+      const value = out[key];
+      if (typeof value !== "string" || !value.startsWith("/")) continue;
+      const scrubbed = scrubTokens(host + value, sub);
+      if (scrubbed.startsWith(host)) out[key] = scrubbed.slice(host.length);
+    }
   }
   return out as unknown as T;
 }
@@ -1490,4 +1504,20 @@ function insideDoubleQuotes(text: string, index: number): boolean {
     else if (c === '"') open = !open;
   }
   return open;
+}
+
+/** The Slack or Discord webhook host of a parsed request, when its URL is one. */
+function webhookHost(parsed: ParsedCurl): string | undefined {
+  const fields = parsed as unknown as Record<string, unknown>;
+  for (const key of ["url", "base_url"]) {
+    const value = fields[key];
+    if (typeof value !== "string") continue;
+    const host = /^(?:[A-Za-z][\w+.-]*:\/\/)?(?:[^/@\s]*@)?([^/:?#\s]+)/
+      .exec(value)?.[1]
+      ?.toLowerCase();
+    if (host === "hooks.slack.com") return "hooks.slack.com";
+    if (host === "discord.com" || host === "discordapp.com" || host === "www.discord.com")
+      return "discord.com";
+  }
+  return undefined;
 }

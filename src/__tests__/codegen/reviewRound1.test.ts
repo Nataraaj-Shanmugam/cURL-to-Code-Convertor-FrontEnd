@@ -174,4 +174,9 @@ describe("seventh review of 3.1 (PR 11)", () => {
     expect(result.generated_code).toContain('get("/files/v%2F1/my doc")');
     expect(result.warnings?.join("\n")).toContain("urlEncodingEnabled(false)");
   });
+
+  it("REST Assured keeps an encoded dot segment, as curl sends it", () => {
+    const code = restAssured("curl 'https://example.com/files/a/%2e%2e/x'").generated_code!;
+    expect(code).toContain('get("/files/a/%2e%2e/x")');
+  });
 });

@@ -1,10 +1,13 @@
 /** Secret masking gaps found in the second review of 3.1 (PR 11). */
 import { describe, expect, it } from "vitest";
 import { parseCurl } from "@/lib/curl/parser";
+import { reconstructCurl } from "@/lib/utils/curlReconstructor";
 import {
   REDACTED_PLACEHOLDER as R,
   collectSecretValues,
   redactCurlString,
+  redactParsedCurl,
+  redactParsedCurlWithSecrets,
   redactText,
 } from "@/lib/utils/redaction";
 
@@ -171,5 +174,54 @@ describe("seventh review of 3.1 (PR 11)", () => {
 
   it("still masks an assignment outside a string", () => {
     expect(redactText(`String token = "${KEY}";`)).toBe(`String token = "${R}";`);
+  });
+});
+
+describe("eighth review of 3.1 (PR 11)", () => {
+  const SLACK = ["XXXXXXXX", "XXXXXXXX", "XXXXXXXX"].join("");
+  const DISCORD = ["AbCdEfGh", "IjKlMnOp", "QrStUvWx_yz-12"].join("");
+  const TELEGRAM = ["AAH", "dq3kLmN", "oPqRsTuVwXyZ", "abcdefghijk"].join("");
+
+  it.each([
+    [
+      `curl -X POST -H 'Content-type: application/json' --data '{"text":"Hello"}' https://hooks.slack.com/services/T00000000/B00000000/${SLACK}`,
+      SLACK,
+    ],
+    [
+      `curl -H 'Content-Type: application/json' -d '{"content":"hi"}' https://discord.com/api/webhooks/123456789012345678/${DISCORD}`,
+      DISCORD,
+    ],
+    [
+      `curl 'https://api.telegram.org/bot123456789:${TELEGRAM}/sendMessage?chat_id=1&text=hi'`,
+      TELEGRAM,
+    ],
+  ])("keeps a webhook or bot token out of every redacted field: %s", (curl, token) => {
+    const parsed = parseCurl(curl);
+    const redacted = redactParsedCurl(parsed);
+    expect(JSON.stringify(redacted)).not.toContain(token);
+    expect(reconstructCurl(redacted)).not.toContain(token);
+    const { redacted: again, secrets } = redactParsedCurlWithSecrets(parsed);
+    expect(JSON.stringify(again)).not.toContain(token);
+    expect(secrets.some((s) => s.includes(token))).toBe(true);
+    expect(redactText(curl)).not.toContain(token);
+  });
+
+  it("leaves an ordinary endpoint alone", () => {
+    const parsed = parseCurl("curl https://api.example.com/services/T1/B2/abc");
+    expect(redactParsedCurl(parsed).endpoint).toBe("/services/T1/B2/abc");
+  });
+
+  it.each([
+    `const q = 'he said "hi'; const token = "${KEY}";`,
+    `I ran it with "verbose and password = "${KEY}"`,
+  ])("still masks an assignment after a stray quote: %s", (text) => {
+    expect(redactText(text)).not.toContain(KEY);
+  });
+
+  it("stays fast on one long line of pairs", () => {
+    const line = Array.from({ length: 8000 }, (_, i) => `token${i}: "v${i}abcdefgh"`).join(", ");
+    const start = performance.now();
+    redactText(line);
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });

@@ -971,7 +971,8 @@ function pojoInput(
 /**
  * REST Assured URL-encodes the path itself, so a path copied from cURL with `%20` would go out as `%2520`.
  * Decode each segment so REST Assured sends the original bytes. A segment whose escapes stand for `/`, `?`,
- * `#`, `{` or `}` stays as it is, because decoded it would change the URL or read as a path parameter.
+ * `#`, `{`, `}` or `.` stays as it is, because decoded it would change the URL (`%2e%2e` → `..`) or read as a
+ * path parameter.
  */
 export function restAssuredPath(path: string, warnings: string[]): string {
   if (!/%[0-9A-Fa-f]{2}/.test(path)) return path;
@@ -980,7 +981,7 @@ export function restAssuredPath(path: string, warnings: string[]): string {
     .split("/")
     .map((segment) => {
       if (!/%[0-9A-Fa-f]{2}/.test(segment)) return segment;
-      if (/%(?:2F|3F|23|7B|7D)/i.test(segment)) {
+      if (/%(?:2F|3F|23|7B|7D|2E)/i.test(segment)) {
         kept = true;
         return segment;
       }
