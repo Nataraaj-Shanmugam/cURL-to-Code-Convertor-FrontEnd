@@ -51,4 +51,6 @@ for (const method of ['setPointerCapture', 'releasePointerCapture', 'hasPointerC
 
 afterEach(() => {
   cleanup();
+  // Remembered choices (the dialog's generation type, the live code's language) must not carry into the next test.
+  window.localStorage.clear();
 });

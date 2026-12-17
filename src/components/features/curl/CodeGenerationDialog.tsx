@@ -10,6 +10,7 @@ import { TARGETS, targetInfo, usesJavaFramework, type TargetId } from "@/lib/cod
 import type { ParsedCurl } from "@/types/curl";
 import FeedbackDialog from "@/components/features/feedback/FeedbackDialog";
 import { collectSecretValues, countVisibleRedactions } from "@/lib/utils/redaction";
+import { loadCodegenChoices, saveCodegenChoices } from "@/lib/utils/codegenChoices";
 import { detectDataFormat } from "@/lib/utils/dataFormatDetector";
 import {
   ADVANCED_FIELDS,
@@ -68,7 +69,8 @@ function CodeGenerationDialogInner({
   parsedData,
   isPojoDisabled,
 }: CodeGenerationDialogProps) {
-  const [form, setForm] = useState<CodeGenForm>(DEFAULT_FORM);
+  // Opens on the last generation type and language picked (a full REST Assured class the first time).
+  const [form, setForm] = useState<CodeGenForm>(() => ({ ...DEFAULT_FORM, ...loadCodegenChoices() }));
   const [touched, setTouched] = useState<ReadonlySet<FormField>>(new Set());
   const [attempted, setAttempted] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -187,7 +189,10 @@ function CodeGenerationDialogInner({
    */
   const handleClose = () => onOpenChange(false);
 
-  const selectOption = (option: "full" | "method") => patchForm({ option });
+  const selectOption = (option: "full" | "method") => {
+    patchForm({ option });
+    saveCodegenChoices({ option });
+  };
   const restAssured = isRestAssured(form);
   const option = effectiveOption(form);
   const language = targetInfo(form.target).language;
@@ -246,7 +251,11 @@ function CodeGenerationDialogInner({
                   id="target"
                   className={`${SELECT_CLASS} max-w-sm`}
                   value={form.target}
-                  onChange={(e) => patchForm({ target: e.target.value as TargetId })}
+                  onChange={(e) => {
+                    const target = e.target.value as TargetId;
+                    patchForm({ target });
+                    saveCodegenChoices({ target });
+                  }}
                   aria-describedby="target-description"
                 >
                   {TARGETS.map((t) => (

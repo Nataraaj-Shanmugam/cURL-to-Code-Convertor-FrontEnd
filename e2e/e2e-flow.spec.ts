@@ -45,7 +45,7 @@ test.describe("E2E: Complete User Journeys", () => {
 
     // Step 9: Copy
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.getByRole("button", { name: "Copy redacted" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Copy redacted" }).click();
     await expect(page.getByText("Copied")).toBeVisible();
 
     // Step 10: Close dialog — click the visible "Close" button (not the X icon)
@@ -103,15 +103,18 @@ test.describe("E2E: Complete User Journeys", () => {
     });
 
     // Step 8: Check POJO tab
-    const pojoTab = page.getByRole("tab", { name: /POJO/i });
+    const pojoTab = page.getByRole("dialog").getByRole("tab", { name: /POJO/i });
     await expect(pojoTab).toBeVisible();
     await pojoTab.click();
     await expect(page.getByText(/@Data/i).first()).toBeVisible();
 
     // Step 9: Download test code
-    await page.getByRole("tab", { name: /Test Code/i }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("tab", { name: /Test Code/i })
+      .click();
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Download", exact: true }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe("ApiTest.java");
   });

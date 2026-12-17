@@ -53,11 +53,11 @@ beforeEach(() => {
 });
 
 describe("single request: language and framework", () => {
-  it("REST Assured is picked first and asks for a generation type", () => {
+  it("REST Assured and a full test class are picked first", () => {
     renderSingle();
     expect(screen.getByLabelText("Language & framework")).toHaveValue("java-restassured");
-    expect(screen.getByText("Full Test Class")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Generate Code" })).toBeDisabled();
+    expect(screen.getByLabelText(/Full Test Class/)).toBeChecked();
+    expect(screen.getByRole("button", { name: "Generate Code" })).toBeEnabled();
   });
 
   it("pytest names a module and a test, hides the Java-only settings and shows the files", async () => {

@@ -353,6 +353,16 @@ describe("live code in the editor", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
+  it("is inert behind an open dialog, so its buttons cannot be reached", async () => {
+    renderEditor();
+    const section = (await screen.findByRole("heading", { name: "Live code" })).closest("section")!;
+    expect(section.parentElement).not.toHaveAttribute("inert");
+    await user.click(screen.getByRole("button", { name: /More options/ }));
+    await screen.findByRole("dialog");
+    expect(section.parentElement).toHaveAttribute("inert");
+    expect(section.parentElement).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("asks for redacted values before showing code", async () => {
     renderEditor({ ...parsed, headers: { Authorization: REDACTED_PLACEHOLDER } });
     expect(

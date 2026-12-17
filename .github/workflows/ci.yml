@@ -118,7 +118,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+          # No cache: the repository has no pom.xml for the cache key; the projects are generated.
 
       - uses: actions/setup-python@v7
         with:

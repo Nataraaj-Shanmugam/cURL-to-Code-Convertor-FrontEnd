@@ -17,6 +17,7 @@ vi.mock('@/lib/codegen', async (importOriginal) => {
 });
 
 import CodeGenerationDialog from '@/components/features/curl/CodeGenerationDialog';
+import { loadCodegenChoices } from '@/lib/utils/codegenChoices';
 import type { ParsedCurl } from '@/types/curl';
 
 const mockParsedData: ParsedCurl = {
@@ -96,11 +97,12 @@ describe('CodeGenerationDialog', () => {
       expect(screen.getByText('Expected Status Code')).toBeInTheDocument();
     });
 
-    it('should disable Generate button when no option selected', () => {
+    it('opens on Full Test Class, ready to generate', () => {
       renderDialog();
 
+      expect(screen.getByLabelText(/Full Test Class/)).toBeChecked();
       const generateButton = screen.getByText('Generate Code').closest('button');
-      expect(generateButton).toBeDisabled();
+      expect(generateButton).toBeEnabled();
     });
 
     it('should enable Generate button when option is selected', async () => {
@@ -109,17 +111,20 @@ describe('CodeGenerationDialog', () => {
       const fullRadio = screen.getByLabelText(/Full Test Class/);
       await user.click(fullRadio);
 
-      const generateButton = screen.getByText('Generate Code').closest('button');
-      expect(generateButton).not.toBeDisabled();
+      expect(screen.getByText('Generate Code').closest('button')).toBeEnabled();
     });
 
-    it('should show error when generating without option selected', async () => {
-      renderDialog();
+    it('remembers the last generation type and language', async () => {
+      const first = renderDialog();
+      await user.click(screen.getByLabelText(/Test Method Only/));
+      first.unmount();
 
-      // Try to generate without selecting option — but button is disabled
-      // So test the validation via the error state
-      const generateButton = screen.getByText('Generate Code').closest('button');
-      expect(generateButton).toBeDisabled();
+      renderDialog();
+      expect(screen.getByLabelText(/Test Method Only/)).toBeChecked();
+      expect(loadCodegenChoices()).toEqual({ option: 'method', target: 'java-restassured' });
+
+      await user.selectOptions(screen.getByLabelText('Language & framework'), 'python-pytest');
+      expect(loadCodegenChoices().target).toBe('python-pytest');
     });
 
     it('should have default values for class and method names', async () => {

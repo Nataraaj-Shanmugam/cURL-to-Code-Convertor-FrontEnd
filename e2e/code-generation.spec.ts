@@ -65,11 +65,18 @@ test.describe("Code Generation Dialog", () => {
     await expect(page.getByText("Test Method Only")).toBeVisible();
   });
 
-  test("Generate button is disabled until option selected", async ({ mockPage: page }) => {
+  test("opens on Full Test Class, ready to generate, and remembers the last type", async ({
+    mockPage: page,
+  }) => {
     await openCodeGenDialog(page);
 
-    const genBtn = page.getByRole("button", { name: /^Generate Code$/i });
-    await expect(genBtn).toBeDisabled();
+    await expect(page.locator("#option-full")).toBeChecked();
+    await expect(page.getByRole("button", { name: /^Generate Code$/i })).toBeEnabled();
+
+    await selectMethodOnly(page);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /Generate Code/i }).click();
+    await expect(page.locator("#option-method")).toBeChecked();
   });
 
   test('selecting "Full Test Class" shows class name input', async ({ mockPage: page }) => {
@@ -126,7 +133,7 @@ test.describe("Code Generation Dialog", () => {
     await generateAndWait(page);
 
     // Test Code tab should be active and show code
-    await expect(page.getByRole("tab", { name: /Test Code/i })).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("tab", { name: /Test Code/i })).toBeVisible();
     await expect(page.getByText(/RestAssured/i).first()).toBeVisible();
   });
 
@@ -148,7 +155,7 @@ test.describe("Code Generation Dialog", () => {
     await generateAndWait(page);
 
     // POJO tab should be visible
-    const pojoTab = page.getByRole("tab", { name: /POJO Classes/i });
+    const pojoTab = page.getByRole("dialog").getByRole("tab", { name: /POJO Classes/i });
     await expect(pojoTab).toBeVisible();
 
     await pojoTab.click();
@@ -168,16 +175,16 @@ test.describe("Code Generation Dialog", () => {
     await page.getByRole("checkbox", { name: "Generate pom.xml" }).click();
     await generateAndWait(page);
 
-    await page.getByRole("tab", { name: "pom.xml" }).click();
+    await page.getByRole("dialog").getByRole("tab", { name: "pom.xml" }).click();
     await expect(page.getByText(/rest-assured/i).first()).toBeVisible();
     await expect(page.getByText(/testng/i).first()).toBeVisible();
 
     // A full POM comes with the testng.xml it points at, and Download All saves every file.
-    await page.getByRole("tab", { name: "testng.xml" }).click();
+    await page.getByRole("dialog").getByRole("tab", { name: "testng.xml" }).click();
     await expect(page.getByText(/<class name="ApiTest"\/>/)).toBeVisible();
     const names: string[] = [];
     page.on("download", (d) => names.push(d.suggestedFilename()));
-    await page.getByRole("button", { name: "Download All" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Download All" }).click();
     await expect.poll(() => names.sort()).toEqual(["ApiTest.java", "pom.xml", "testng.xml"]);
   });
 
@@ -193,13 +200,13 @@ test.describe("Code Generation Dialog", () => {
 
     // The generated code contains the bearer token: masked on screen, redacted when copied.
     await expect(page.getByText("eyJhbGciOiJIUzI1NiJ9.token")).toHaveCount(0);
-    await page.getByRole("button", { name: "Copy redacted" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Copy redacted" }).click();
     await expect(page.getByText("Copied")).toBeVisible();
     const redacted = await page.evaluate(() => navigator.clipboard.readText());
     expect(redacted).not.toContain("eyJhbGciOiJIUzI1NiJ9.token");
     expect(redacted).toContain("[REDACTED]");
 
-    await page.getByRole("button", { name: "Copy with secrets" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Copy with secrets" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
       "eyJhbGciOiJIUzI1NiJ9.token"
     );
@@ -211,7 +218,7 @@ test.describe("Code Generation Dialog", () => {
     await generateAndWait(page);
 
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Download", exact: true }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe("ApiTest.java");
   });
