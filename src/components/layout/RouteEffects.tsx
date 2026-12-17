@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 
-const SUFFIX = "cURLCraft Assured";
+const SUFFIX = "Curl Craft Assured";
 
 /** Document title for each route; unknown paths get the 404 title. */
 export const ROUTE_TITLES: Record<string, string> = {
@@ -45,12 +45,19 @@ export default function RouteEffects() {
 
     let done = false;
     const focusHeading = () => {
-      const heading = document.querySelector<HTMLElement>("#main-content h1:not([data-route-loading])");
+      const heading = document.querySelector<HTMLElement>(
+        "#main-content h1:not([data-route-loading])"
+      );
       if (!heading) return;
       finish();
       // A page that put focus in one of its own fields (the Playground's cURL box) has already chosen.
       const active = document.activeElement;
-      if (active instanceof HTMLElement && active.closest("#main-content") && active.matches("textarea, input, select")) return;
+      if (
+        active instanceof HTMLElement &&
+        active.closest("#main-content") &&
+        active.matches("textarea, input, select")
+      )
+        return;
       heading.setAttribute("tabindex", "-1");
       heading.focus({ preventScroll: true });
     };

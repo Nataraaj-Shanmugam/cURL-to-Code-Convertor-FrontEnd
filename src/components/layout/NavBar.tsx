@@ -35,7 +35,7 @@ export default function NavBar() {
             <Code2 className="w-5 h-5 text-primary-foreground" strokeWidth={2.5} />
           </div>
           <span className="text-lg font-bold font-mono text-foreground">
-            cURLCraft<span className="text-primary"> Assured</span>
+            Curl Craft<span className="text-primary"> Assured</span>
           </span>
         </Link>
 
@@ -75,12 +75,7 @@ export default function NavBar() {
         {/* Mobile Controls */}
         <div className="flex items-center gap-2 md:hidden">
           {mounted && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={toggleTheme}
-              aria-label="Toggle theme"
-            >
+            <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Toggle theme">
               <Sun className="h-4 w-4 rotate-0 scale-100 transition-transform duration-300 dark:-rotate-90 dark:scale-0" />
               <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-transform duration-300 dark:rotate-0 dark:scale-100" />
             </Button>

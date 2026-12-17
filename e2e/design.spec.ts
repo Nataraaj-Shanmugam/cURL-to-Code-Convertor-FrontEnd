@@ -123,9 +123,9 @@ const STATES: Record<string, (page: Page) => Promise<void>> = {
   },
   "review-changes": async (page) => {
     await openEditor(page);
-    await page.getByRole("button", { name: "Edit endpoint" }).click({ force: true });
-    await page.getByLabel("Value of endpoint").fill("/users/42");
-    await page.getByRole("button", { name: "Save endpoint" }).click({ force: true });
+    await page.getByRole("button", { name: "Edit Endpoint" }).click({ force: true });
+    await page.getByLabel("Value of Endpoint").fill("/users/42");
+    await page.getByRole("button", { name: "Save Endpoint" }).click({ force: true });
     await openToolbar(page, /Changes/);
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.getByRole("tab", { name: "Raw JSON" }).click();

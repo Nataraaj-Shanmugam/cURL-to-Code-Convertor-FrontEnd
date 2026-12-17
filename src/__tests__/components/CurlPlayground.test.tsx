@@ -1,408 +1,426 @@
-import { describe, it, expect, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { renderWithProviders } from '../test-utils';
-import CurlPlayground from '@/components/features/curl/CurlPlayground';
+import { describe, it, expect, vi } from "vitest";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderWithProviders } from "../test-utils";
+import CurlPlayground from "@/components/features/curl/CurlPlayground";
 
 // Mock useNavigate
 const mockNavigate = vi.fn();
-vi.mock('react-router-dom', async () => {
-  const actual = await vi.importActual('react-router-dom');
+vi.mock("react-router-dom", async () => {
+  const actual = await vi.importActual("react-router-dom");
   return {
     ...actual,
     useNavigate: () => mockNavigate,
   };
 });
 
-describe('CurlPlayground', () => {
+describe("CurlPlayground", () => {
   const user = userEvent.setup();
 
   beforeEach(() => {
     mockNavigate.mockClear();
   });
 
-  describe('data notice', () => {
-    it('says the cURL stays in the browser and is kept only for the session', () => {
+  describe("data notice", () => {
+    it("says the cURL stays in the browser and is kept only for the session", () => {
       renderWithProviders(<CurlPlayground />);
-      const notice = screen.getByTestId('curl-data-notice');
+      const notice = screen.getByTestId("curl-data-notice");
       expect(notice).toHaveTextContent(/never leaves your browser/i);
       expect(notice).toHaveTextContent(/kept only for your browser session/i);
       expect(notice).not.toHaveTextContent(/backend|server/i);
     });
 
-    it('parses with no network call', async () => {
-      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    it("parses with no network call", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
       renderWithProviders(<CurlPlayground />);
-      await user.type(screen.getByRole('textbox'), 'curl https://api.example.com/users');
-      await user.click(screen.getByRole('button', { name: /Parse cURL/ }));
-      expect(mockNavigate).toHaveBeenCalledWith('/editor', expect.anything());
+      await user.type(screen.getByRole("textbox"), "curl https://api.example.com/users");
+      await user.click(screen.getByRole("button", { name: /Parse cURL/ }));
+      expect(mockNavigate).toHaveBeenCalledWith("/editor", expect.anything());
       expect(fetchSpy).not.toHaveBeenCalled();
       fetchSpy.mockRestore();
     });
 
-    it('does not write the pasted cURL to either storage', async () => {
+    it("does not write the pasted cURL to either storage", async () => {
       localStorage.clear();
       sessionStorage.clear();
       renderWithProviders(<CurlPlayground />);
-      await user.click(screen.getByRole('textbox'));
-      await user.paste("curl https://api.example.com -H 'Authorization: Bearer playground-secret-1'");
-      expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('playground-secret-1');
+      await user.click(screen.getByRole("textbox"));
+      await user.paste(
+        "curl https://api.example.com -H 'Authorization: Bearer playground-secret-1'"
+      );
+      expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(
+        "playground-secret-1"
+      );
     });
   });
 
-  describe('examples and Copy (QR-7)', () => {
+  describe("examples and Copy (QR-7)", () => {
     it.each([
-      ['PUT with XML Body', /-X PUT .*application\/xml.* -d '<user><name>Jane Doe<\/name>/],
-      ['Nested JSON Body', /-d '\{"person": \{"name": "Jane", "age": 28, "city": \{"city": "Chennai"/],
-      ['Form Data Upload', /-F "file=@document\.pdf" -F "category=documents"/],
-      ['Query Parameters', /search\?q=test&page=1&limit=10/],
-    ])('offers the %s example and fills the input with it', async (label, expected) => {
+      ["PUT with XML Body", /-X PUT .*application\/xml.* -d '<user><name>Jane Doe<\/name>/],
+      [
+        "Nested JSON Body",
+        /-d '\{"person": \{"name": "Jane", "age": 28, "city": \{"city": "Chennai"/,
+      ],
+      ["Form Data Upload", /-F "file=@document\.pdf" -F "category=documents"/],
+      ["Query Parameters", /search\?q=test&page=1&limit=10/],
+    ])("offers the %s example and fills the input with it", async (label, expected) => {
       renderWithProviders(<CurlPlayground />);
       await user.click(screen.getByText(label));
-      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toMatch(expected);
+      expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toMatch(expected);
     });
 
-    it('shows a line count and a Copy button once there is a command, and copies it', async () => {
+    it("shows a line count and a Copy button once there is a command, and copies it", async () => {
       renderWithProviders(<CurlPlayground />);
-      expect(screen.queryByRole('button', { name: /^Copy cURL command/ })).not.toBeInTheDocument();
-      expect(screen.queryByTestId('line-count')).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Copy cURL command/ })).not.toBeInTheDocument();
+      expect(screen.queryByTestId("line-count")).not.toBeInTheDocument();
 
-      await user.click(screen.getByRole('textbox'));
+      await user.click(screen.getByRole("textbox"));
       await user.paste('curl https://a.test\n  -H "Accept: application/json"\n  -d x');
-      expect(screen.getByTestId('line-count')).toHaveTextContent('3 lines');
+      expect(screen.getByTestId("line-count")).toHaveTextContent("3 lines");
 
-      await user.click(screen.getByRole('button', { name: 'Copy cURL command' }));
-      expect(await navigator.clipboard.readText()).toBe('curl https://a.test\n  -H "Accept: application/json"\n  -d x');
+      await user.click(screen.getByRole("button", { name: "Copy cURL command" }));
+      expect(await navigator.clipboard.readText()).toBe(
+        'curl https://a.test\n  -H "Accept: application/json"\n  -d x'
+      );
     });
   });
 
-  describe('Report this cURL (QR-6)', () => {
-    it('offers a link to /feedback next to a parse error', async () => {
+  describe("Report this cURL (QR-6)", () => {
+    it("offers a link to /feedback next to a parse error", async () => {
       renderWithProviders(<CurlPlayground />);
-      await user.click(screen.getByRole('textbox'));
+      await user.click(screen.getByRole("textbox"));
       await user.paste("curl -H 'Authorization: Bearer tok-12345678'");
-      await user.click(screen.getByText('Parse cURL').closest('button')!);
+      await user.click(screen.getByText("Parse cURL").closest("button")!);
 
-      expect(await screen.findByText('No URL found in cURL command')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Report this cURL' })).toHaveAttribute('href', '/feedback');
+      expect(await screen.findByText("No URL found in cURL command")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Report this cURL" })).toHaveAttribute(
+        "href",
+        "/feedback"
+      );
     });
 
-    it('does not offer it when there is no error', () => {
+    it("does not offer it when there is no error", () => {
       renderWithProviders(<CurlPlayground />);
-      expect(screen.queryByRole('link', { name: 'Report this cURL' })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Report this cURL" })).not.toBeInTheDocument();
     });
   });
 
-  describe('labels (QU-10)', () => {
-    it('names the textarea with a visible <label>, and numbers the inputs in batch mode', async () => {
+  describe("labels (QU-10)", () => {
+    it("names the textarea with a visible <label>, and numbers the inputs in batch mode", async () => {
       renderWithProviders(<CurlPlayground />);
-      const textarea = screen.getByRole('textbox', { name: 'cURL command' });
+      const textarea = screen.getByRole("textbox", { name: "cURL command" });
       const label = document.querySelector(`label[for="${textarea.id}"]`);
-      expect(label).toHaveTextContent('cURL command');
+      expect(label).toHaveTextContent("cURL command");
       // The placeholder is an example, not the name, and no longer the faint /50 tint.
       expect(textarea.className).not.toMatch(/placeholder:text-muted-foreground\/\d+/);
 
-      await user.click(screen.getByText('Add another cURL'));
-      expect(screen.getByRole('textbox', { name: 'cURL command 1' })).toBeInTheDocument();
-      expect(screen.getByRole('textbox', { name: 'cURL command 2' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Remove cURL command 2' })).toBeInTheDocument();
+      await user.click(screen.getByText("Add another cURL"));
+      expect(screen.getByRole("textbox", { name: "cURL command 1" })).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "cURL command 2" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove cURL command 2" })).toBeInTheDocument();
     });
   });
 
-  describe('rendering', () => {
-    it('should render the playground header', () => {
+  describe("rendering", () => {
+    it("should render the playground header", () => {
       renderWithProviders(<CurlPlayground />);
 
-      expect(screen.getByText('cURL Playground')).toBeInTheDocument();
+      expect(screen.getByText("cURL Playground")).toBeInTheDocument();
       expect(screen.getByText(/Paste a cURL command/)).toBeInTheDocument();
     });
 
-    it('should render the textarea with placeholder', () => {
+    it("should render the textarea with placeholder", () => {
       renderWithProviders(<CurlPlayground />);
 
-      const textarea = screen.getByRole('textbox');
+      const textarea = screen.getByRole("textbox");
       expect(textarea).toBeInTheDocument();
-      expect(textarea).toHaveAttribute('spellcheck', 'false');
+      expect(textarea).toHaveAttribute("spellcheck", "false");
     });
 
-    it('should render Parse and Reset buttons', () => {
+    it("should render Parse and Reset buttons", () => {
       renderWithProviders(<CurlPlayground />);
 
-      expect(screen.getByText('Parse cURL')).toBeInTheDocument();
-      expect(screen.getByText('Reset')).toBeInTheDocument();
+      expect(screen.getByText("Parse cURL")).toBeInTheDocument();
+      expect(screen.getByText("Reset")).toBeInTheDocument();
     });
 
-    it('should render example cURL commands when textarea is empty', () => {
+    it("should render example cURL commands when textarea is empty", () => {
       renderWithProviders(<CurlPlayground />);
 
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
-      expect(screen.getByText('GET Request')).toBeInTheDocument();
-      expect(screen.getByText('POST with JSON Body')).toBeInTheDocument();
-      expect(screen.getByText('With Auth Header')).toBeInTheDocument();
-      expect(screen.getByText('PUT Update Resource')).toBeInTheDocument();
-      expect(screen.getByText('DELETE Request')).toBeInTheDocument();
-      expect(screen.getByText('PATCH Partial Update')).toBeInTheDocument();
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("GET Request")).toBeInTheDocument();
+      expect(screen.getByText("POST with JSON Body")).toBeInTheDocument();
+      expect(screen.getByText("With Auth Header")).toBeInTheDocument();
+      expect(screen.getByText("PUT Update Resource")).toBeInTheDocument();
+      expect(screen.getByText("DELETE Request")).toBeInTheDocument();
+      expect(screen.getByText("PATCH Partial Update")).toBeInTheDocument();
     });
 
-    it('should render terminal-style header with colored dots', () => {
+    it("should render terminal-style header with colored dots", () => {
       renderWithProviders(<CurlPlayground />);
 
-      expect(screen.getByText('cURL command')).toBeInTheDocument();
+      expect(screen.getByText("cURL command")).toBeInTheDocument();
     });
   });
 
-  describe('user interactions', () => {
-    it('should update textarea value when user types', async () => {
+  describe("user interactions", () => {
+    it("should update textarea value when user types", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      const textarea = screen.getByRole('textbox');
-      await user.type(textarea, 'curl https://api.com');
+      const textarea = screen.getByRole("textbox");
+      await user.type(textarea, "curl https://api.com");
 
-      expect(textarea).toHaveValue('curl https://api.com');
+      expect(textarea).toHaveValue("curl https://api.com");
     });
 
-    it('should hide examples when textarea has content', async () => {
+    it("should hide examples when textarea has content", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      const textarea = screen.getByRole('textbox');
-      await user.type(textarea, 'curl https://api.com');
+      const textarea = screen.getByRole("textbox");
+      await user.type(textarea, "curl https://api.com");
 
-      expect(screen.queryByText('Try an example:')).not.toBeInTheDocument();
+      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
     });
 
-    it('should populate textarea when clicking an example', async () => {
+    it("should populate textarea when clicking an example", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      const getExample = screen.getByText('GET Request');
+      const getExample = screen.getByText("GET Request");
       await user.click(getExample);
 
-      const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
-      expect(textarea.value).toContain('GET');
+      const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
+      expect(textarea.value).toContain("GET");
     });
 
-    it('should disable Parse button when textarea is empty', () => {
+    it("should disable Parse button when textarea is empty", () => {
       renderWithProviders(<CurlPlayground />);
 
-      const parseButton = screen.getByText('Parse cURL').closest('button');
+      const parseButton = screen.getByText("Parse cURL").closest("button");
       expect(parseButton).toBeDisabled();
     });
 
-    it('should enable Parse button when textarea has content', async () => {
+    it("should enable Parse button when textarea has content", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      const textarea = screen.getByRole('textbox');
-      await user.type(textarea, 'curl https://api.com');
+      const textarea = screen.getByRole("textbox");
+      await user.type(textarea, "curl https://api.com");
 
-      const parseButton = screen.getByText('Parse cURL').closest('button');
+      const parseButton = screen.getByText("Parse cURL").closest("button");
       expect(parseButton).not.toBeDisabled();
     });
 
-    it('should disable Reset button when textarea is empty', () => {
+    it("should disable Reset button when textarea is empty", () => {
       renderWithProviders(<CurlPlayground />);
 
-      const resetButton = screen.getByText('Reset').closest('button');
+      const resetButton = screen.getByText("Reset").closest("button");
       expect(resetButton).toBeDisabled();
     });
 
-    it('should clear textarea on reset', async () => {
+    it("should clear textarea on reset", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      const textarea = screen.getByRole('textbox');
-      await user.type(textarea, 'curl https://api.com');
-      expect(textarea).toHaveValue('curl https://api.com');
+      const textarea = screen.getByRole("textbox");
+      await user.type(textarea, "curl https://api.com");
+      expect(textarea).toHaveValue("curl https://api.com");
 
-      const resetButton = screen.getByText('Reset').closest('button')!;
+      const resetButton = screen.getByText("Reset").closest("button")!;
       await user.click(resetButton);
 
-      expect(textarea).toHaveValue('');
+      expect(textarea).toHaveValue("");
     });
   });
 
-  describe('multi-entry and example templates', () => {
-    const addEntryButtonText = 'Add another cURL';
+  describe("multi-entry and example templates", () => {
+    const addEntryButtonText = "Add another cURL";
 
     const clickAddEntry = async () => {
       await user.click(screen.getByText(addEntryButtonText));
     };
 
-    it('should keep templates visible after selecting one example in multi-mode (bug fix)', async () => {
+    it("should keep templates visible after selecting one example in multi-mode (bug fix)", async () => {
       renderWithProviders(<CurlPlayground />);
 
       // Add a second entry
       await clickAddEntry();
-      expect(screen.getAllByRole('textbox')).toHaveLength(2);
+      expect(screen.getAllByRole("textbox")).toHaveLength(2);
 
       // Templates should be visible (all empty)
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
 
       // Click an example
-      await user.click(screen.getByText('GET Request'));
+      await user.click(screen.getByText("GET Request"));
 
       // First textarea should be filled
-      const textareas = screen.getAllByRole('textbox') as HTMLTextAreaElement[];
-      expect(textareas[0].value).toContain('GET');
+      const textareas = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(textareas[0].value).toContain("GET");
 
       // Templates should STILL be visible (second entry is empty)
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
 
       // Second textarea should still be empty
-      expect(textareas[1].value).toBe('');
+      expect(textareas[1].value).toBe("");
     });
 
-    it('should fill the first empty entry, not always the first entry (smart fill)', async () => {
+    it("should fill the first empty entry, not always the first entry (smart fill)", async () => {
       renderWithProviders(<CurlPlayground />);
 
       // Add a second entry
       await clickAddEntry();
 
       // Manually type into the first textarea
-      const textareas = screen.getAllByRole('textbox');
-      await user.type(textareas[0], 'curl https://manual.com');
+      const textareas = screen.getAllByRole("textbox");
+      await user.type(textareas[0], "curl https://manual.com");
 
       // Click an example — should fill the second (first empty) entry
-      await user.click(screen.getByText('POST with JSON Body'));
+      await user.click(screen.getByText("POST with JSON Body"));
 
-      const updatedTextareas = screen.getAllByRole('textbox') as HTMLTextAreaElement[];
-      expect(updatedTextareas[0].value).toBe('curl https://manual.com');
-      expect(updatedTextareas[1].value).toContain('POST');
+      const updatedTextareas = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(updatedTextareas[0].value).toBe("curl https://manual.com");
+      expect(updatedTextareas[1].value).toContain("POST");
     });
 
-    it('should hide templates when all entries are filled in multi-mode', async () => {
+    it("should hide templates when all entries are filled in multi-mode", async () => {
       renderWithProviders(<CurlPlayground />);
 
       // Add a second entry
       await clickAddEntry();
 
       // Fill first via example
-      await user.click(screen.getByText('GET Request'));
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
+      await user.click(screen.getByText("GET Request"));
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
 
       // Fill second via example
-      await user.click(screen.getByText('POST with JSON Body'));
+      await user.click(screen.getByText("POST with JSON Body"));
 
       // Now all entries are filled — templates should be hidden
-      expect(screen.queryByText('Try an example:')).not.toBeInTheDocument();
+      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
     });
 
-    it('should show templates again when a filled entry is cleared in multi-mode', async () => {
+    it("should show templates again when a filled entry is cleared in multi-mode", async () => {
       renderWithProviders(<CurlPlayground />);
 
       await clickAddEntry();
 
       // Fill both entries
-      await user.click(screen.getByText('GET Request'));
-      await user.click(screen.getByText('POST with JSON Body'));
-      expect(screen.queryByText('Try an example:')).not.toBeInTheDocument();
+      await user.click(screen.getByText("GET Request"));
+      await user.click(screen.getByText("POST with JSON Body"));
+      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
 
       // Clear first textarea
-      const textareas = screen.getAllByRole('textbox');
+      const textareas = screen.getAllByRole("textbox");
       await user.clear(textareas[0]);
 
       // Templates should reappear
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
     });
 
-    it('should show templates when a new empty entry is added after all are filled', async () => {
+    it("should show templates when a new empty entry is added after all are filled", async () => {
       renderWithProviders(<CurlPlayground />);
 
       await clickAddEntry();
 
       // Fill both entries
-      await user.click(screen.getByText('GET Request'));
-      await user.click(screen.getByText('DELETE Request'));
-      expect(screen.queryByText('Try an example:')).not.toBeInTheDocument();
+      await user.click(screen.getByText("GET Request"));
+      await user.click(screen.getByText("DELETE Request"));
+      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
 
       // Add a new empty entry
       await clickAddEntry();
 
       // Templates should reappear (new entry is empty)
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
     });
 
-    it('should hide templates in single-mode after selecting an example (regression)', async () => {
+    it("should hide templates in single-mode after selecting an example (regression)", async () => {
       renderWithProviders(<CurlPlayground />);
 
       // Single mode: one entry
-      expect(screen.getAllByRole('textbox')).toHaveLength(1);
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
+      expect(screen.getAllByRole("textbox")).toHaveLength(1);
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
 
       // Click example
-      await user.click(screen.getByText('GET Request'));
+      await user.click(screen.getByText("GET Request"));
 
       // In single mode, templates should disappear (only 1 entry, it's filled)
-      expect(screen.queryByText('Try an example:')).not.toBeInTheDocument();
+      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
     });
 
-    it('should skip filled entries in the middle when smart-filling', async () => {
+    it("should skip filled entries in the middle when smart-filling", async () => {
       renderWithProviders(<CurlPlayground />);
 
       // Create 3 entries
       await clickAddEntry();
       await clickAddEntry();
-      expect(screen.getAllByRole('textbox')).toHaveLength(3);
+      expect(screen.getAllByRole("textbox")).toHaveLength(3);
 
       // Fill the second (middle) entry manually
-      const textareas = screen.getAllByRole('textbox');
-      await user.type(textareas[1], 'curl https://middle.com');
+      const textareas = screen.getAllByRole("textbox");
+      await user.type(textareas[1], "curl https://middle.com");
 
       // Click example — should fill the first entry (first empty one)
-      await user.click(screen.getByText('GET Request'));
+      await user.click(screen.getByText("GET Request"));
 
-      let updated = screen.getAllByRole('textbox') as HTMLTextAreaElement[];
-      expect(updated[0].value).toContain('GET');
-      expect(updated[1].value).toBe('curl https://middle.com');
-      expect(updated[2].value).toBe('');
+      let updated = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(updated[0].value).toContain("GET");
+      expect(updated[1].value).toBe("curl https://middle.com");
+      expect(updated[2].value).toBe("");
 
       // Click another example — should fill the third entry (next empty one)
-      await user.click(screen.getByText('DELETE Request'));
+      await user.click(screen.getByText("DELETE Request"));
 
-      updated = screen.getAllByRole('textbox') as HTMLTextAreaElement[];
-      expect(updated[0].value).toContain('GET');
-      expect(updated[1].value).toBe('curl https://middle.com');
-      expect(updated[2].value).toContain('DELETE');
+      updated = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(updated[0].value).toContain("GET");
+      expect(updated[1].value).toBe("curl https://middle.com");
+      expect(updated[2].value).toContain("DELETE");
     });
 
-    it('should collapse to single empty entry with templates visible on reset', async () => {
+    it("should collapse to single empty entry with templates visible on reset", async () => {
       renderWithProviders(<CurlPlayground />);
 
       // Create 3 entries and fill some
       await clickAddEntry();
       await clickAddEntry();
-      await user.click(screen.getByText('GET Request'));
-      await user.click(screen.getByText('POST with JSON Body'));
+      await user.click(screen.getByText("GET Request"));
+      await user.click(screen.getByText("POST with JSON Body"));
 
       // Reset
-      const resetButton = screen.getByText('Reset').closest('button')!;
+      const resetButton = screen.getByText("Reset").closest("button")!;
       await user.click(resetButton);
 
       // Should have 1 empty textarea
-      const textareas = screen.getAllByRole('textbox');
+      const textareas = screen.getAllByRole("textbox");
       expect(textareas).toHaveLength(1);
-      expect(textareas[0]).toHaveValue('');
+      expect(textareas[0]).toHaveValue("");
 
       // Templates should be visible
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
     });
 
-    it('should parse every entry and navigate to batch-editor with the parsed items', async () => {
+    it("should parse every entry and navigate to batch-editor with the parsed items", async () => {
       renderWithProviders(<CurlPlayground />);
 
       await clickAddEntry();
 
-      const textareas = screen.getAllByRole('textbox');
-      await user.type(textareas[0], 'curl https://first.com');
-      await user.type(textareas[1], 'curl https://second.com');
+      const textareas = screen.getAllByRole("textbox");
+      await user.type(textareas[0], "curl https://first.com");
+      await user.type(textareas[1], "curl https://second.com");
 
       // In multi mode, button should say "Parse All"
-      const parseButton = screen.getByText(/Parse All/).closest('button')!;
+      const parseButton = screen.getByText(/Parse All/).closest("button")!;
       await user.click(parseButton);
 
       await waitFor(() => {
-        expect(mockNavigate).toHaveBeenCalledWith('/batch-editor', {
+        expect(mockNavigate).toHaveBeenCalledWith("/batch-editor", {
           state: {
             items: [
-              { parsed: expect.objectContaining({ method: 'GET', base_url: 'https://first.com' }), originalCurl: 'curl https://first.com' },
-              { parsed: expect.objectContaining({ method: 'GET', base_url: 'https://second.com' }), originalCurl: 'curl https://second.com' },
+              {
+                parsed: expect.objectContaining({ method: "GET", base_url: "https://first.com" }),
+                originalCurl: "curl https://first.com",
+              },
+              {
+                parsed: expect.objectContaining({ method: "GET", base_url: "https://second.com" }),
+                originalCurl: "curl https://second.com",
+              },
             ],
             failures: [],
           },
@@ -410,197 +428,254 @@ describe('CurlPlayground', () => {
       });
     });
 
-    it('should show correct filled count in Parse All button', async () => {
+    it("should show correct filled count in Parse All button", async () => {
       renderWithProviders(<CurlPlayground />);
 
       await clickAddEntry();
       await clickAddEntry();
 
       // Fill only 2 of 3 entries
-      const textareas = screen.getAllByRole('textbox');
-      await user.type(textareas[0], 'curl https://a.com');
-      await user.type(textareas[2], 'curl https://c.com');
+      const textareas = screen.getAllByRole("textbox");
+      await user.type(textareas[0], "curl https://a.com");
+      await user.type(textareas[2], "curl https://c.com");
 
-      expect(screen.getByText('Parse All (2)')).toBeInTheDocument();
+      expect(screen.getByText("Parse All (2)")).toBeInTheDocument();
     });
 
-    it('should show correct entry count in multi-mode header', async () => {
+    it("should show correct entry count in multi-mode header", async () => {
       renderWithProviders(<CurlPlayground />);
 
       await clickAddEntry();
       await clickAddEntry();
       // Blank inputs are not commands: the header counts what Parse All will send (D-15).
-      expect(screen.getByText('0 of 3 commands filled')).toBeInTheDocument();
+      expect(screen.getByText("0 of 3 commands filled")).toBeInTheDocument();
 
       // Remove one entry using the X button
-      const removeButtons = screen.getAllByTitle('Remove this cURL');
+      const removeButtons = screen.getAllByTitle("Remove this cURL");
       await user.click(removeButtons[0]);
 
-      expect(screen.getByText('0 of 2 commands filled')).toBeInTheDocument();
+      expect(screen.getByText("0 of 2 commands filled")).toBeInTheDocument();
     });
 
-    it('should not show remove button when only one entry exists', () => {
+    it("should not show remove button when only one entry exists", () => {
       renderWithProviders(<CurlPlayground />);
 
-      expect(screen.queryByTitle('Remove this cURL')).not.toBeInTheDocument();
+      expect(screen.queryByTitle("Remove this cURL")).not.toBeInTheDocument();
     });
 
-    it('should keep templates visible when adding entries while all are empty', async () => {
+    it("should keep templates visible when adding entries while all are empty", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
 
       await clickAddEntry();
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
 
       await clickAddEntry();
-      expect(screen.getByText('Try an example:')).toBeInTheDocument();
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
 
-      expect(screen.getAllByRole('textbox')).toHaveLength(3);
+      expect(screen.getAllByRole("textbox")).toHaveLength(3);
     });
   });
 
-  describe('batch parsing (Parse All)', () => {
+  describe("batch parsing (Parse All)", () => {
     const fillEntries = async (values: string[]) => {
       for (let i = 1; i < values.length; i++) {
-        await user.click(screen.getByText('Add another cURL'));
+        await user.click(screen.getByText("Add another cURL"));
       }
-      const textareas = screen.getAllByRole('textbox');
+      const textareas = screen.getAllByRole("textbox");
       for (let i = 0; i < values.length; i++) {
         if (values[i]) await user.type(textareas[i], values[i]);
       }
     };
 
-    it('routes one filled entry plus one blank entry to the single editor', async () => {
+    it("routes one filled entry plus one blank entry to the single editor", async () => {
       renderWithProviders(<CurlPlayground />);
-      await fillEntries(['curl https://api.com/solo', '']);
+      await fillEntries(["curl https://api.com/solo", ""]);
 
       // Only one command is filled, so this is a single parse, not "Parse All".
       expect(screen.queryByText(/Parse All/)).not.toBeInTheDocument();
-      await user.click(screen.getByText('Parse cURL').closest('button')!);
+      await user.click(screen.getByText("Parse cURL").closest("button")!);
 
       await waitFor(() => {
-        expect(mockNavigate).toHaveBeenCalledWith('/editor', {
-          state: expect.objectContaining({ originalCurl: 'curl https://api.com/solo' }),
+        expect(mockNavigate).toHaveBeenCalledWith("/editor", {
+          state: expect.objectContaining({ originalCurl: "curl https://api.com/solo" }),
         });
       });
-      expect(mockNavigate).not.toHaveBeenCalledWith('/batch-editor', expect.anything());
+      expect(mockNavigate).not.toHaveBeenCalledWith("/batch-editor", expect.anything());
     });
 
-    it('parses the filled entry even when it is not the first one', async () => {
+    it("parses the filled entry even when it is not the first one", async () => {
       renderWithProviders(<CurlPlayground />);
-      await fillEntries(['', 'curl https://api.com/second']);
+      await fillEntries(["", "curl https://api.com/second"]);
 
-      await user.click(screen.getByText('Parse cURL').closest('button')!);
+      await user.click(screen.getByText("Parse cURL").closest("button")!);
 
       await waitFor(() => {
-        expect(mockNavigate).toHaveBeenCalledWith('/editor', {
-          state: expect.objectContaining({ originalCurl: 'curl https://api.com/second' }),
+        expect(mockNavigate).toHaveBeenCalledWith("/editor", {
+          state: expect.objectContaining({ originalCurl: "curl https://api.com/second" }),
         });
       });
     });
 
-    it('ignores blank entries between filled ones and reports positions as the user sees them', async () => {
+    it("ignores blank entries between filled ones and reports positions as the user sees them", async () => {
       renderWithProviders(<CurlPlayground />);
-      await fillEntries(['curl https://api.com/a', '', 'curl -X bad']);
+      await fillEntries(["curl https://api.com/a", "", "curl -X bad"]);
 
-      await user.click(screen.getByText('Parse All (2)').closest('button')!);
+      await user.click(screen.getByText("Parse All (2)").closest("button")!);
 
       await waitFor(() => {
-        expect(mockNavigate).toHaveBeenCalledWith('/batch-editor', {
+        expect(mockNavigate).toHaveBeenCalledWith("/batch-editor", {
           state: {
-            items: [expect.objectContaining({ originalCurl: 'curl https://api.com/a' })],
+            items: [expect.objectContaining({ originalCurl: "curl https://api.com/a" })],
             // The failing command is the third input box, i.e. index 2.
-            failures: [
-              { index: 2, curl: 'curl -X bad', message: 'No URL found in cURL command' },
-            ],
+            failures: [{ index: 2, curl: "curl -X bad", message: "No URL found in cURL command" }],
           },
         });
       });
     });
 
-    it('keeps the commands that parsed when another one fails', async () => {
+    it("keeps the commands that parsed when another one fails", async () => {
       renderWithProviders(<CurlPlayground />);
-      await fillEntries(['curl https://api.com/a', 'curl broken', 'curl https://api.com/c']);
+      await fillEntries(["curl https://api.com/a", "curl broken", "curl https://api.com/c"]);
 
-      await user.click(screen.getByText('Parse All (3)').closest('button')!);
+      await user.click(screen.getByText("Parse All (3)").closest("button")!);
 
       await waitFor(() => expect(mockNavigate).toHaveBeenCalled());
       const [path, options] = mockNavigate.mock.calls[0];
-      expect(path).toBe('/batch-editor');
+      expect(path).toBe("/batch-editor");
       expect(options.state.items.map((i: { originalCurl: string }) => i.originalCurl)).toEqual([
-        'curl https://api.com/a',
-        'curl https://api.com/c',
+        "curl https://api.com/a",
+        "curl https://api.com/c",
       ]);
       expect(options.state.failures).toHaveLength(1);
-      expect(options.state.failures[0]).toMatchObject({ index: 1, message: 'No URL found in cURL command' });
+      expect(options.state.failures[0]).toMatchObject({
+        index: 1,
+        message: "No URL found in cURL command",
+      });
     });
 
-    it('stays on the playground and flags each command when none parse', async () => {
+    it("stays on the playground and flags each command when none parse", async () => {
       renderWithProviders(<CurlPlayground />);
-      await fillEntries(['curl bad1', 'curl bad2']);
+      await fillEntries(["curl bad1", "curl bad2"]);
 
-      await user.click(screen.getByText('Parse All (2)').closest('button')!);
+      await user.click(screen.getByText("Parse All (2)").closest("button")!);
 
-      expect(await screen.findByText('None of the 2 cURL commands could be parsed.')).toBeInTheDocument();
+      expect(
+        await screen.findByText("None of the 2 cURL commands could be parsed.")
+      ).toBeInTheDocument();
       expect(screen.getByText(/cURL command 1: No URL found/)).toBeInTheDocument();
       expect(screen.getByText(/cURL command 2: No URL found/)).toBeInTheDocument();
       expect(mockNavigate).not.toHaveBeenCalled();
 
       // Editing a command clears only that command's error.
-      await user.type(screen.getAllByRole('textbox')[0], ' ');
+      await user.type(screen.getAllByRole("textbox")[0], " ");
       expect(screen.queryByText(/cURL command 1: No URL found/)).not.toBeInTheDocument();
       expect(screen.getByText(/cURL command 2: No URL found/)).toBeInTheDocument();
     });
   });
 
-  describe('parse flow (in the browser)', () => {
-    it('parses and navigates to the editor on success', async () => {
+  describe("parse flow (in the browser)", () => {
+    it("parses and navigates to the editor on success", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      const textarea = screen.getByRole('textbox');
-      await user.type(textarea, 'curl -X POST "https://api.example.com/users" -H "Content-Type: application/json"');
-      await user.click(screen.getByText('Parse cURL').closest('button')!);
+      const textarea = screen.getByRole("textbox");
+      await user.type(
+        textarea,
+        'curl -X POST "https://api.example.com/users" -H "Content-Type: application/json"'
+      );
+      await user.click(screen.getByText("Parse cURL").closest("button")!);
 
-      expect(mockNavigate).toHaveBeenCalledWith('/editor', {
+      expect(mockNavigate).toHaveBeenCalledWith("/editor", {
         state: expect.objectContaining({
-          parsed: expect.objectContaining({ method: 'POST', base_url: 'https://api.example.com', endpoint: '/users' }),
-          originalCurl: 'curl -X POST "https://api.example.com/users" -H "Content-Type: application/json"',
+          parsed: expect.objectContaining({
+            method: "POST",
+            base_url: "https://api.example.com",
+            endpoint: "/users",
+          }),
+          originalCurl:
+            'curl -X POST "https://api.example.com/users" -H "Content-Type: application/json"',
         }),
       });
     });
 
     it("shows the parser's message when the command does not parse, and keeps Parse enabled", async () => {
       renderWithProviders(<CurlPlayground />);
-      await user.type(screen.getByRole('textbox'), 'invalid-curl-garbage');
-      await user.click(screen.getByRole('button', { name: /Parse cURL/ }));
+      await user.type(screen.getByRole("textbox"), "invalid-curl-garbage");
+      await user.click(screen.getByRole("button", { name: /Parse cURL/ }));
 
-      expect(screen.getByText('No URL found in cURL command')).toBeInTheDocument();
+      expect(screen.getByText("No URL found in cURL command")).toBeInTheDocument();
       expect(mockNavigate).not.toHaveBeenCalled();
-      expect(screen.getByRole('button', { name: /Parse cURL/ })).toBeEnabled();
+      expect(screen.getByRole("button", { name: /Parse cURL/ })).toBeEnabled();
     });
 
-    it('reports an unclosed quote', async () => {
+    it("reports an unclosed quote", async () => {
       renderWithProviders(<CurlPlayground />);
-      await user.click(screen.getByRole('textbox'));
+      await user.click(screen.getByRole("textbox"));
       await user.paste("curl 'https://a.example");
-      await user.click(screen.getByRole('button', { name: /Parse cURL/ }));
+      await user.click(screen.getByRole("button", { name: /Parse cURL/ }));
 
-      expect(screen.getByText('Failed to tokenize cURL command')).toBeInTheDocument();
+      expect(screen.getByText("Failed to tokenize cURL command")).toBeInTheDocument();
     });
 
-    it('clears the error when the user types after an error', async () => {
+    it("clears the error when the user types after an error", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      const textarea = screen.getByRole('textbox');
-      await user.type(textarea, 'invalid-curl-garbage');
-      await user.click(screen.getByText('Parse cURL').closest('button')!);
-      expect(screen.getByText('No URL found in cURL command')).toBeInTheDocument();
+      const textarea = screen.getByRole("textbox");
+      await user.type(textarea, "invalid-curl-garbage");
+      await user.click(screen.getByText("Parse cURL").closest("button")!);
+      expect(screen.getByText("No URL found in cURL command")).toBeInTheDocument();
 
       await user.clear(textarea);
-      await user.type(textarea, 'curl https://api.com');
+      await user.type(textarea, "curl https://api.com");
 
-      expect(screen.queryByText('No URL found in cURL command')).not.toBeInTheDocument();
+      expect(screen.queryByText("No URL found in cURL command")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("examples menu", () => {
+    it("keeps the examples one click away once a command is typed", async () => {
+      renderWithProviders(<CurlPlayground />);
+      expect(screen.queryByRole("button", { name: "Examples" })).not.toBeInTheDocument();
+      await user.type(screen.getByRole("textbox"), "curl https://api.com");
+      const menu = screen.getByRole("button", { name: "Examples" });
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+      await user.click(menu);
+      expect(menu).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      await user.click(menu);
+      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
+    });
+
+    it("adds an example as another command instead of replacing what was typed", async () => {
+      renderWithProviders(<CurlPlayground />);
+      await user.type(screen.getByRole("textbox"), "curl https://api.com");
+      await user.click(screen.getByRole("button", { name: "Examples" }));
+      await user.click(screen.getByRole("button", { name: /GET Request/ }));
+      const boxes = screen.getAllByRole("textbox");
+      expect(boxes).toHaveLength(2);
+      expect(boxes[0]).toHaveValue("curl https://api.com");
+      expect((boxes[1] as HTMLTextAreaElement).value).toContain(
+        "jsonplaceholder.typicode.com/posts/1"
+      );
+      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
+    });
+
+    it("swaps one untouched example for another", async () => {
+      renderWithProviders(<CurlPlayground />);
+      await user.click(screen.getByRole("button", { name: /GET Request/ }));
+      await user.click(screen.getByRole("button", { name: "Examples" }));
+      await user.click(screen.getByRole("button", { name: /DELETE Request/ }));
+      const boxes = screen.getAllByRole("textbox");
+      expect(boxes).toHaveLength(1);
+      expect((boxes[0] as HTMLTextAreaElement).value).toContain("curl -X DELETE");
+    });
+
+    it("shows the shortcut with Ctrl off a Mac", () => {
+      renderWithProviders(<CurlPlayground />);
+      expect(screen.getByLabelText("Keyboard shortcut: Control plus Enter")).toHaveTextContent(
+        "Ctrl"
+      );
     });
   });
 });

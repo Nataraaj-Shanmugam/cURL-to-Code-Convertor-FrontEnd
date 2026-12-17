@@ -70,7 +70,10 @@ function CodeGenerationDialogInner({
   isPojoDisabled,
 }: CodeGenerationDialogProps) {
   // Opens on the last generation type and language picked (a full REST Assured class the first time).
-  const [form, setForm] = useState<CodeGenForm>(() => ({ ...DEFAULT_FORM, ...loadCodegenChoices() }));
+  const [form, setForm] = useState<CodeGenForm>(() => ({
+    ...DEFAULT_FORM,
+    ...loadCodegenChoices(),
+  }));
   const [touched, setTouched] = useState<ReadonlySet<FormField>>(new Set());
   const [attempted, setAttempted] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);

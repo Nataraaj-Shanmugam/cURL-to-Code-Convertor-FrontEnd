@@ -16,7 +16,9 @@ const KEY = "curlcraft.codegen";
 
 export function loadCodegenChoices(): CodegenChoices {
   try {
-    const raw = JSON.parse(window.localStorage.getItem(KEY) ?? "null") as Partial<CodegenChoices> | null;
+    const raw = JSON.parse(
+      window.localStorage.getItem(KEY) ?? "null"
+    ) as Partial<CodegenChoices> | null;
     return {
       option: raw?.option === "method" ? "method" : "full",
       target: isTargetId(raw?.target) ? raw.target : DEFAULT_CODEGEN_CHOICES.target,

@@ -46,9 +46,9 @@ async function removeRequest(page: Page, name: string) {
 
 /** Edit the endpoint of the request currently shown in the editor. */
 async function editEndpoint(page: Page, value: string, { commit = true } = {}) {
-  await page.getByRole("button", { name: "Edit endpoint" }).click();
+  await page.getByRole("button", { name: "Edit Endpoint" }).click();
   await page.getByRole("textbox").fill(value);
-  if (commit) await page.getByRole("button", { name: "Save endpoint" }).click();
+  if (commit) await page.getByRole("button", { name: "Save Endpoint" }).click();
 }
 
 // The Original cURL header is collapsed by default (D-12): expand it before looking for the text.

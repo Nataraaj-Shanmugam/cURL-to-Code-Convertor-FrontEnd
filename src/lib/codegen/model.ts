@@ -516,7 +516,12 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
 
   const network = rec(parsed.network_config);
   const proxy = parseProxy(parsed, secret, warnings);
-  const followRedirects = truthy(transfer.location) || truthy(transfer.follow_redirects);
+  // The editor shows one "Follow redirects" switch (follow_redirects); curl's own name, location, counts only
+  // when that switch is absent, so turning it off in the editor takes effect.
+  const followRedirects =
+    transfer.follow_redirects !== undefined && transfer.follow_redirects !== null
+      ? truthy(transfer.follow_redirects)
+      : truthy(transfer.location);
   const maxRedirs = typeof transfer.max_redirs === "number" ? transfer.max_redirs : null;
 
   return {

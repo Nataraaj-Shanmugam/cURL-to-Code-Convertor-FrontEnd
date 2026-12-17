@@ -4,7 +4,19 @@ import { Link, useNavigate } from "react-router-dom";
 import { EXAMPLE_CURLS } from "@/constants/curl";
 import { Alert } from "@/components/ui/alert";
 import { MethodBadge } from "@/components/ui/method-badge";
-import { Terminal, Play, RotateCcw, ChevronRight, Upload, Plus, X, Layers, ShieldCheck, Copy } from "lucide-react";
+import {
+  Terminal,
+  Play,
+  RotateCcw,
+  ChevronRight,
+  Upload,
+  Plus,
+  X,
+  Layers,
+  ShieldCheck,
+  Copy,
+  BookOpen,
+} from "lucide-react";
 import ImportDialog from "@/components/features/import/ImportDialog";
 import { parseCurlBatch, parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import type { BatchParseFailure } from "@/types/batch";
@@ -22,6 +34,25 @@ type Entry = { id: number; value: string };
 
 const lineCount = (text: string) => text.split("\n").length;
 
+const EXAMPLE_TEXTS = new Set<string>(EXAMPLE_CURLS.map((e) => e.curl));
+
+/** Mac keyboards say ⌘; everyone else presses Ctrl. */
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+
+/**
+ * Where an example goes: the first empty box; else it replaces an untouched example in a single box; else it
+ * is added as another command, so nothing the user typed is lost.
+ */
+function placeExample(prev: Entry[], curl: string): Entry[] {
+  const emptyIdx = prev.findIndex((e) => !e.value.trim());
+  if (emptyIdx !== -1) return prev.map((e, i) => (i === emptyIdx ? { ...e, value: curl } : e));
+  if (prev.length === 1 && EXAMPLE_TEXTS.has(prev[0]!.value.trim()))
+    return [{ ...prev[0]!, value: curl }];
+  return [...prev, createEntry(curl)];
+}
+
 /**
  * "Report this cURL" on a parse error: opens /feedback as a bug report with the command available
  * to attach. Only the redacted text goes into the route state (history.state outlives a reload),
@@ -30,7 +61,11 @@ const lineCount = (text: string) => text.split("\n").length;
 function ReportCurlLink({ curl }: { curl: string }) {
   const state: FeedbackLocationState = { category: "bug", curlCommand: redactCurlString(curl) };
   return (
-    <Link to="/feedback" state={state} className="font-medium underline underline-offset-2 hover:no-underline">
+    <Link
+      to="/feedback"
+      state={state}
+      className="font-medium underline underline-offset-2 hover:no-underline"
+    >
       Report this cURL
     </Link>
   );
@@ -38,6 +73,7 @@ function ReportCurlLink({ curl }: { curl: string }) {
 
 function CurlPlayground() {
   const [entries, setEntries] = useState<Entry[]>(() => [createEntry()]);
+  const [showExamples, setShowExamples] = useState(false);
   const [error, setError] = useState("");
   // The command whose parse produced `error`, so the error can offer "Report this cURL".
   const [errorCurl, setErrorCurl] = useState("");
@@ -180,6 +216,7 @@ function CurlPlayground() {
 
   const allEmpty = entries.every((e) => !e.value.trim());
   const hasEmpty = entries.some((e) => !e.value.trim());
+  const examplesAlwaysShown = allEmpty || (isMulti && hasEmpty);
 
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6 bg-grid min-h-[calc(100vh-12rem)]">
@@ -192,7 +229,8 @@ function CurlPlayground() {
           <div>
             <h1 className="text-2xl font-bold font-mono">cURL Playground</h1>
             <p className="text-sm text-muted-foreground">
-              Paste {isMulti ? "multiple cURL commands" : "a cURL command"} to parse and generate test code
+              Paste {isMulti ? "multiple cURL commands" : "a cURL command"} to parse and generate
+              test code
             </p>
           </div>
         </div>
@@ -224,13 +262,19 @@ function CurlPlayground() {
               </div>
               {/* leading-5 = the height of the Copy button that appears with text, so typing or pasting the
                   first character does not grow this bar and shift the page (FE-PERF-4). */}
-              <label htmlFor={`curl-input-${entry.id}`} className="text-xs leading-5 text-muted-foreground font-mono ml-2">
+              <label
+                htmlFor={`curl-input-${entry.id}`}
+                className="text-xs leading-5 text-muted-foreground font-mono ml-2"
+              >
                 {commandLabel(idx)}
               </label>
               <div className="flex-1" />
               {entry.value.trim() && (
                 <>
-                  <span className="text-xs text-muted-foreground font-mono" data-testid="line-count">
+                  <span
+                    className="text-xs text-muted-foreground font-mono"
+                    data-testid="line-count"
+                  >
                     {lineCount(entry.value)} {lineCount(entry.value) === 1 ? "line" : "lines"}
                   </span>
                   <button
@@ -267,7 +311,9 @@ function CurlPlayground() {
                   : `$ curl -X GET "https://api.example.com/resource" \\\n  -H "Accept: application/json"`
               }
               className={`w-full resize-y p-4 font-mono text-sm focus:outline-none bg-card text-foreground placeholder:text-muted-foreground leading-relaxed ${
-                isMulti ? "min-h-[100px] sm:min-h-[120px]" : "min-h-[160px] sm:min-h-[220px] lg:min-h-[280px]"
+                isMulti
+                  ? "min-h-[100px] sm:min-h-[120px]"
+                  : "min-h-[160px] sm:min-h-[220px] lg:min-h-[280px]"
               }`}
               spellCheck={false}
               aria-invalid={entryErrors[entry.id] ? true : undefined}
@@ -296,32 +342,31 @@ function CurlPlayground() {
           <span className="text-sm font-medium">Add another cURL</span>
         </button>
 
-        <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="curl-data-notice">
+        <p
+          className="flex items-start gap-1.5 text-xs text-muted-foreground"
+          data-testid="curl-data-notice"
+        >
           <ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            Your cURL never leaves your browser: it is parsed and turned into code on this page, and kept only for
-            your browser session.
+            Your cURL never leaves your browser: it is parsed and turned into code on this page, and
+            kept only for your browser session.
           </span>
         </p>
       </div>
 
       {/* Actions */}
       <div className="flex items-center gap-3 flex-wrap">
-        <Button
-          onClick={handleParse}
-          disabled={!hasAnyContent}
-          size="lg"
-          className="gap-2"
-        >
-          {isBatchParse ? (
-            <Layers className="w-4 h-4" />
-          ) : (
-            <Play className="w-4 h-4" />
-          )}
+        <Button onClick={handleParse} disabled={!hasAnyContent} size="lg" className="gap-2">
+          {isBatchParse ? <Layers className="w-4 h-4" /> : <Play className="w-4 h-4" />}
           {isBatchParse ? `Parse All (${filledEntries.length})` : "Parse cURL"}
         </Button>
 
-        <Button variant="outline" onClick={handleReset} disabled={allEmpty && entries.length === 1} className="gap-2">
+        <Button
+          variant="outline"
+          onClick={handleReset}
+          disabled={allEmpty && entries.length === 1}
+          className="gap-2"
+        >
           <RotateCcw className="w-4 h-4" />
           Reset
         </Button>
@@ -331,10 +376,30 @@ function CurlPlayground() {
           Import
         </Button>
 
-        <span className="text-xs text-muted-foreground hidden sm:inline" aria-label="Keyboard shortcut: Control or Command plus Enter">
-          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">{"\u2318"}</kbd>
+        {!examplesAlwaysShown && (
+          <Button
+            variant="outline"
+            onClick={() => setShowExamples((v) => !v)}
+            aria-expanded={showExamples}
+            aria-controls="playground-examples"
+            className="gap-2"
+          >
+            <BookOpen className="w-4 h-4" aria-hidden="true" />
+            Examples
+          </Button>
+        )}
+
+        <span
+          className="text-xs text-muted-foreground hidden sm:inline"
+          aria-label={`Keyboard shortcut: ${IS_MAC ? "Command" : "Control"} plus Enter`}
+        >
+          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">
+            {IS_MAC ? "\u2318" : "Ctrl"}
+          </kbd>
           {" + "}
-          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">{"\u21B5"}</kbd>
+          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">
+            {"\u21B5"}
+          </kbd>
         </span>
       </div>
 
@@ -365,31 +430,27 @@ function CurlPlayground() {
         }}
       />
 
-      {/* Example commands — show when all empty, or in multi-mode with any empty entry */}
-      {(allEmpty || (isMulti && hasEmpty)) && (
-        <div className="space-y-3">
+      {/* Example commands: shown while a box is empty, and from the Examples button once all are filled */}
+      {(examplesAlwaysShown || showExamples) && (
+        <div className="space-y-3" id="playground-examples">
           <p className="text-sm font-medium text-muted-foreground">Try an example:</p>
           <div className="grid grid-cols-2 gap-3">
             {EXAMPLE_CURLS.map((example) => (
               <button
                 key={example.label}
-                onClick={() =>
-                  setEntries((prev) => {
-                    const updated = [...prev];
-                    const emptyIdx = updated.findIndex((e) => !e.value.trim());
-                    if (emptyIdx !== -1) {
-                      updated[emptyIdx] = { ...updated[emptyIdx]!, value: example.curl };
-                    }
-                    return updated;
-                  })
-                }
+                onClick={() => {
+                  setEntries((prev) => placeExample(prev, example.curl));
+                  setShowExamples(false);
+                }}
                 className="group flex flex-col gap-2.5 p-4 rounded-lg border border-border bg-card hover:border-primary/40 hover:shadow-md transition-all text-left"
               >
                 <div className="flex items-center gap-2">
                   <MethodBadge method={example.method} />
                   <span className="text-sm font-semibold text-foreground">{example.label}</span>
                 </div>
-                <p className="text-[11px] text-muted-foreground font-mono truncate w-full">{example.curl}</p>
+                <p className="text-[11px] text-muted-foreground font-mono truncate w-full">
+                  {example.curl}
+                </p>
                 <div className="flex items-center gap-1 text-[11px] text-primary opacity-0 group-hover:opacity-100 transition-opacity">
                   <ChevronRight className="w-3 h-3" />
                   <span>Use this example</span>

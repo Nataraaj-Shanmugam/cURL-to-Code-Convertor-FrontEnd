@@ -7,11 +7,21 @@ import { Edit2, Trash2, Save } from "lucide-react";
 import { useEditorContext, useFieldState } from "./EditorContext";
 import { ROW_ACTIONS_VISIBILITY } from "./rowActions";
 import { MaskedString, RevealToggle } from "./SecretValue";
-import { MASK, countRedactions, isSecretField, redactFieldValue } from "@/lib/utils/redaction";
+import {
+  MASK,
+  countRedactions,
+  isSecretField,
+  redactFieldValue,
+  secretReason,
+} from "@/lib/utils/redaction";
+import ProxyValue from "./ProxyValue";
 import { decodePath, toDisplayPath } from "@/lib/utils/fieldPath";
 
 interface EditableFieldProps {
+  /** What is shown, e.g. "Base URL". */
   label: string;
+  /** The key itself, e.g. "base_url"; defaults to `label`. */
+  name?: string;
   value: unknown;
   /** Escaped path id (see fieldPath.ts), e.g. `query_params.filter\.name`. */
   path: string;
@@ -20,13 +30,14 @@ interface EditableFieldProps {
   isTopLevel?: boolean;
 }
 
-function EditableField({ label, value, path }: EditableFieldProps) {
+function EditableField({ label, name = label, value, path }: EditableFieldProps) {
   const { toggleSelect, toggleEdit, handleEditChange, deleteSingle } = useEditorContext();
   const { isEditing, editedValue, isSelected } = useFieldState(path);
 
   const currentValue = isEditing ? editedValue : value;
   const isComplex = typeof value === "object" && value !== null;
-  const isNonDeletable = ["method", "url", "base_url", "endpoint"].includes(label);
+  const isNonDeletable = ["method", "url", "base_url", "endpoint"].includes(name);
+  const isProxy = name === "proxy" && typeof value === "string";
 
   // Secrets are masked until the user reveals them. A value restored from a saved session arrives
   // already redacted: it is flagged so the user re-enters it instead of generating code with a placeholder.
@@ -37,6 +48,7 @@ function EditableField({ label, value, path }: EditableFieldProps) {
   const needsReentry = countRedactions(value) > 0;
   const hidden = isSecret && !revealed;
   const displayValue = hidden ? redactFieldValue(keyPath, value, { placeholder: MASK }) : value;
+  const reason = isSecret ? secretReason(keyPath, value) : "";
 
   return (
     // A grid so that below 640px the value box takes the full row under the label (checkbox, label and
@@ -51,7 +63,9 @@ function EditableField({ label, value, path }: EditableFieldProps) {
       />
 
       <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-semibold text-sm text-foreground break-words [overflow-wrap:anywhere]">{label}</span>
+        <span className="font-semibold text-sm text-foreground break-words [overflow-wrap:anywhere]">
+          {label}
+        </span>
         {isNonDeletable && (
           <span className="text-xs px-1.5 py-0.5 bg-accent text-accent-foreground rounded">
             Required
@@ -62,11 +76,26 @@ function EditableField({ label, value, path }: EditableFieldProps) {
             Redacted: re-enter value
           </span>
         )}
-        {isSecret && <RevealToggle label={label} revealed={revealed} onToggle={() => setRevealed(r => !r)} />}
+        {isSecret && (
+          <RevealToggle
+            label={label}
+            reason={reason}
+            revealed={revealed}
+            onToggle={() => setRevealed((r) => !r)}
+          />
+        )}
+        {hidden && <span className="text-xs text-muted-foreground">Hidden: {reason}</span>}
       </div>
 
       <div className="col-span-3 row-start-2 min-w-0 sm:col-span-1 sm:col-start-2">
-        {isEditing ? (
+        {isProxy ? (
+          <ProxyValue
+            value={String(currentValue ?? "")}
+            editing={isEditing}
+            revealed={!hidden}
+            onChange={(next) => handleEditChange(path, next)}
+          />
+        ) : isEditing ? (
           isComplex ? (
             <Textarea
               value={
@@ -74,7 +103,7 @@ function EditableField({ label, value, path }: EditableFieldProps) {
                   ? currentValue
                   : JSON.stringify(currentValue, null, 2)
               }
-              onChange={e => {
+              onChange={(e) => {
                 try {
                   handleEditChange(path, JSON.parse(e.target.value) as unknown);
                 } catch {
@@ -86,10 +115,10 @@ function EditableField({ label, value, path }: EditableFieldProps) {
           ) : (
             <Input
               value={String(currentValue ?? "")}
-              onChange={e => handleEditChange(path, e.target.value)}
+              onChange={(e) => handleEditChange(path, e.target.value)}
               type={hidden ? "password" : "text"}
               autoComplete="off"
-              onFocus={needsReentry ? e => e.target.select() : undefined}
+              onFocus={needsReentry ? (e) => e.target.select() : undefined}
               aria-label={`Value of ${label}`}
               className="font-mono text-xs"
             />
@@ -97,7 +126,11 @@ function EditableField({ label, value, path }: EditableFieldProps) {
         ) : (
           <pre className="text-xs font-mono whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-muted/50 p-2 rounded border border-border">
             <MaskedString
-              text={typeof displayValue === "object" ? JSON.stringify(displayValue, null, 2) : String(displayValue ?? "N/A")}
+              text={
+                typeof displayValue === "object"
+                  ? JSON.stringify(displayValue, null, 2)
+                  : String(displayValue ?? "N/A")
+              }
             />
           </pre>
         )}

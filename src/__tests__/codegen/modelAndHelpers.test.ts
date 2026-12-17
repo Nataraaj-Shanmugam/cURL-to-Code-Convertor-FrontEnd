@@ -214,3 +214,21 @@ describe("pom dependencies", () => {
     );
   });
 });
+
+describe("follow redirects", () => {
+  const base = parseCurl("curl -L https://api.example.com/u");
+  const transfer = (t: Record<string, unknown>) =>
+    buildRequestModel({ ...base, transfer_config: t }, { secrets: "inline" }).followRedirects;
+
+  it("goes by the editor's switch when it is there, even with -L", () => {
+    expect(transfer({ location: true, follow_redirects: true })).toBe(true);
+    expect(transfer({ location: true, follow_redirects: "" })).toBe(false);
+    expect(transfer({ location: true, follow_redirects: false })).toBe(false);
+  });
+
+  it("falls back to curl's location when the switch is absent", () => {
+    expect(transfer({ location: true })).toBe(true);
+    expect(transfer({ location: true, follow_redirects: null })).toBe(true);
+    expect(transfer({})).toBe(false);
+  });
+});

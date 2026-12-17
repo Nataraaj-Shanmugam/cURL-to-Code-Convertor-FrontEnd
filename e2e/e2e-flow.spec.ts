@@ -11,7 +11,7 @@ test.describe("E2E: Complete User Journeys", () => {
   }) => {
     // Step 1: Start on Home
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: /cURLCraft/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Curl Craft/i })).toBeVisible();
 
     // Step 2: Click "Get Started"
     await page.getByRole("button", { name: /Get Started/i }).click();

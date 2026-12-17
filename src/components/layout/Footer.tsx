@@ -2,7 +2,8 @@ import { Code2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { GITHUB_URL, PORTFOLIO_URL } from "@/constants/links";
 
-const linkClass = "inline-flex items-center py-2 max-sm:py-3 hover:text-foreground transition-colors underline-offset-4 hover:underline";
+const linkClass =
+  "inline-flex items-center py-2 max-sm:py-3 hover:text-foreground transition-colors underline-offset-4 hover:underline";
 
 function ExternalLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
@@ -21,7 +22,7 @@ export default function Footer() {
       <div className="container mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
         <div className="flex items-center gap-2">
           <Code2 className="w-4 h-4 text-primary" aria-hidden="true" />
-          <span>&copy; {currentYear} cURLCraft Assured</span>
+          <span>&copy; {currentYear} Curl Craft Assured</span>
         </div>
         <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-4">
           <Link to="/playground" className={linkClass}>

@@ -5,7 +5,7 @@ test.describe("Home Page", () => {
     await page.goto("/");
 
     // Hero title
-    await expect(page.getByRole("heading", { name: /cURLCraft/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Curl Craft/i })).toBeVisible();
     await expect(page.getByText(/Transform cURL commands/i)).toBeVisible();
 
     // Get Started CTA
@@ -65,7 +65,7 @@ test.describe("Home Page", () => {
   test("sets document title", async ({ mockPage: page }) => {
     await page.goto("/");
 
-    await expect(page).toHaveTitle(/cURLCraft Assured/i);
+    await expect(page).toHaveTitle(/Curl Craft Assured/i);
   });
 
   test("makes no request to a back end on load", async ({ mockPage: page }) => {

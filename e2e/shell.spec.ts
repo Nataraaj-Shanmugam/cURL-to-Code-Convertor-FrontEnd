@@ -258,7 +258,7 @@ test.describe("Titles, toolbar and small details (T68)", () => {
     mockPage: page,
   }) => {
     await page.goto("/");
-    await expect(page).toHaveTitle(/^cURLCraft Assured/);
+    await expect(page).toHaveTitle(/^Curl Craft Assured/);
     await page.getByRole("banner").getByRole("link", { name: "Playground" }).click();
     await expect(page).toHaveTitle(/^Playground/);
     await page.getByRole("banner").getByRole("link", { name: "Feedback" }).click();
