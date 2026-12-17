@@ -244,3 +244,57 @@ describe("tenth review of 3.1 (PR 11)", () => {
     expect(result.warnings ?? []).toEqual([]);
   });
 });
+
+describe("eleventh review of 3.1 (PR 11)", () => {
+  const pojoCode = (result: ReturnType<typeof restAssured>) =>
+    [result.generated_code, result.pojo_code, ...Object.values(result.pojo_classes ?? {})].join(
+      "\n"
+    );
+
+  it.each(["xml", "both"] as const)(
+    "an XML element repeated in only some records becomes a list in every record (%s)",
+    (dataFormat) => {
+      const code = pojoCode(
+        restAssured(
+          `curl -X POST https://api.example.com/orders -H 'Content-Type: application/xml' -d '<order><line><sku>A1</sku><note>gift</note></line><line><sku>B2</sku><note>fragile</note><note>urgent</note></line></order>'`,
+          { needPojo: true, dataFormat } as Partial<CodeGenerationConfig>
+        )
+      );
+      expect(code).toMatch(/private List<String> note;/);
+      expect(code).toContain('.note(Arrays.asList("gift"))');
+      expect(code).toContain('.note(Arrays.asList("fragile", "urgent"))');
+    }
+  );
+
+  it("a repeated group of records keeps one item class", () => {
+    const code = pojoCode(
+      restAssured(
+        `curl -X POST https://api.example.com/o -H 'Content-Type: application/xml' -d '<o><g><i><v>1</v></i><i><v>2</v></i></g><g><i><w>3</w></i></g></o>'`,
+        { needPojo: true, dataFormat: "xml" } as Partial<CodeGenerationConfig>
+      )
+    );
+    expect(code).toMatch(/private List<I> i;/);
+    expect(code).not.toMatch(/private Object i;/);
+  });
+
+  it("a JSON field mixing a value and a list keeps each item's own shape", () => {
+    const code = pojoCode(
+      restAssured(
+        `curl -X POST https://x.com/api -H 'Content-Type: application/json' -d '{"items":[{"tags":"a"},{"tags":["b","c"]}]}'`,
+        { needPojo: true }
+      )
+    );
+    expect(code).toContain('.tags("a")');
+  });
+
+  it("integers past 2^53 mixed with decimals become BigDecimal, not Double", () => {
+    const code = pojoCode(
+      restAssured(
+        `curl -X POST https://x.com/api -H 'Content-Type: application/json' -d '{"items":[{"p":9.99},{"p":12345678901234567890123}]}'`,
+        { needPojo: true }
+      )
+    );
+    expect(code).toMatch(/private BigDecimal p;/);
+    expect(code).toContain('new java.math.BigDecimal("12345678901234567890123")');
+  });
+});

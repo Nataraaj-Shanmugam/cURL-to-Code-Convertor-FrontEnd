@@ -963,9 +963,37 @@ function pojoInput(
     }
     if (usesNamespaces(root))
       throw new XmlNamespaceError("XML namespaces cannot be represented in the generated POJO");
-    return { data: xmlToValue(root), root: root.tag };
+    return { data: repeatedAsLists(xmlToValue(root)), root: root.tag };
   }
   throw new PojoError("Data is not valid JSON or XML");
+}
+
+/**
+ * XML has no difference between one child element and a list of one, but the XML tree makes a single child a
+ * value and a repeated one a list. Where records of one list disagree (one <note> in this <line>, two in that
+ * one), every record's value for that key becomes a list, so the POJO field is a List that JAXB writes as the
+ * same elements.
+ */
+function repeatedAsLists(value: BodyValue): BodyValue {
+  if (Array.isArray(value)) {
+    const items = value.map(repeatedAsLists);
+    const records = items.filter((v): v is BodyObject => v instanceof BodyObject);
+    const listKeys = new Set<string>();
+    for (const record of records)
+      for (const [key, v] of record.entries) if (Array.isArray(v)) listKeys.add(key);
+    for (const record of records)
+      for (const key of listKeys) {
+        const v = record.entries.get(key);
+        if (v !== undefined && v !== null && !Array.isArray(v)) record.set(key, [v]);
+      }
+    return items;
+  }
+  if (value instanceof BodyObject) {
+    const out = new BodyObject();
+    for (const [key, v] of value.entries) out.set(key, repeatedAsLists(v));
+    return out;
+  }
+  return value;
 }
 
 /**

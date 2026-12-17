@@ -4,7 +4,14 @@
  * classes; the schema it returns tells the test which builder methods and types to use.
  */
 import { fieldIdentifier, sanitizeClassName, toCamelCase, toPascalCase } from "./java";
-import { BodyObject, intValue, isObject, valueType, type BodyValue } from "./values";
+import {
+  BodyObject,
+  intValue,
+  isObject,
+  valueType,
+  type BodyValue,
+  type ExactNumber,
+} from "./values";
 import type { DataFormat } from "@/types/curl";
 
 export const MAX_POJO_DEPTH = 10;
@@ -101,12 +108,19 @@ function mergeValues(values: readonly BodyValue[]): BodyValue {
     }
     return present[0]!;
   }
-  if ([...kinds].every((k) => k === "int" || k === "float" || k === "decimal"))
-    return (
-      present.find((v) => valueType(v) === "decimal") ??
-      present.find((v) => valueType(v) === "float") ??
-      null
-    );
+  if ([...kinds].every((k) => k === "int" || k === "float" || k === "decimal")) {
+    const decimal = present.find((v) => valueType(v) === "decimal");
+    if (decimal) return decimal;
+    // A Double would round an integer past 2^53, so such a mix becomes BigDecimal.
+    const big = present.some((v) => {
+      if (valueType(v) !== "int") return false;
+      const n = intValue(v as never);
+      return n >= 2n ** 53n || n <= -(2n ** 53n);
+    });
+    const float = present.find((v) => valueType(v) === "float") as ExactNumber | undefined;
+    if (big && float) return { kind: "decimal", text: float.text };
+    return float ?? null;
+  }
   return null;
 }
 
