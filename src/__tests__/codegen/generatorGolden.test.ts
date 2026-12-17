@@ -111,6 +111,18 @@ function normaliseNew(code: string): string {
     );
 }
 
+// 3.0 built a list's item class from the first item only, so later items lost keys (or sent null for a value
+// of another type); 3.1 builds it from every item, so these requests' POJO output differs on purpose.
+const LIST_ITEMS_MERGED: Record<string, RegExp[]> = {
+  "pojo-nested": [
+    /private Double total;/,
+    /private String note;/,
+    /\.total\(7\.0\)/,
+    /\.note\("x"\)/,
+  ],
+  "pojo-keywords": [/private Integer a;/, /private String b;/, /\.b\("y"\)/],
+};
+
 function contentTypeOf(parsed: unknown): string | undefined {
   const headers = (parsed as { headers?: Record<string, unknown> }).headers ?? {};
   const entry = Object.entries(headers).find(([k]) => k.toLowerCase() === "content-type");
@@ -123,10 +135,17 @@ describe("REST Assured generator matches the 3.0 back end", () => {
     const result = generateResponse(parsed, c.config as unknown as CodeGenerationConfig);
     const warnings = result.warnings ?? [];
     const retrySkipped = warnings.some((w) => RETRY_SKIPPED.test(w));
-    expect(normaliseNew(result.generated_code ?? "")).toBe(
-      normaliseOld(c.generated_code, retrySkipped, contentTypeOf(parsed))
-    );
-    expect(result.pojo_code ?? "").toBe(normaliseOldPojo(c.pojo_code));
+    const merged = c.pojo_code ? LIST_ITEMS_MERGED[c.id.split("/")[0]!] : undefined;
+    if (merged) {
+      const code = `${result.generated_code ?? ""}\n${result.pojo_code ?? ""}`;
+      for (const re of merged) expect(code).toMatch(re);
+      expect(code).not.toMatch(/\.(?:total|note|a|b)\(null\)/);
+    } else {
+      expect(normaliseNew(result.generated_code ?? "")).toBe(
+        normaliseOld(c.generated_code, retrySkipped, contentTypeOf(parsed))
+      );
+      expect(result.pojo_code ?? "").toBe(normaliseOldPojo(c.pojo_code));
+    }
     expect(warnings.filter((w) => !NEW_WARNINGS.some((re) => re.test(w)))).toEqual(
       c.warnings.map((w) => w.replace(" (POJOGenerationError)", ""))
     );

@@ -242,3 +242,12 @@ describe("ninth review of 3.1 (PR 11)", () => {
     expect(text).not.toContain(KEY);
   });
 });
+
+describe("tenth review of 3.1 (PR 11)", () => {
+  it("Request Preview's cURL keeps a password-only -u", () => {
+    expect(reconstructCurl(parseCurl(`curl -u ':${KEY}' https://x.com/a`))).toContain(`:${KEY}`);
+    expect(
+      reconstructCurl(redactParsedCurl(parseCurl(`curl -u ':${KEY}' https://x.com/a`)))
+    ).not.toContain(KEY);
+  });
+});

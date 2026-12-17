@@ -67,6 +67,49 @@ function intType(values: readonly BodyValue[]): string {
   return ints.some((v) => v < INT_MIN || v >= INT_MAX) ? "Long" : "Integer";
 }
 
+/**
+ * One object that stands for every item of a list: the union of their keys, each value widened to fit all
+ * items, so a key only later items have still gets a field and `[{"price":10},{"price":9.99}]` gets a Double.
+ */
+function mergeItems(items: readonly BodyObject[]): BodyObject {
+  const values = new Map<string, BodyValue[]>();
+  for (const item of items)
+    for (const [key, value] of item.entries) {
+      const list = values.get(key);
+      if (list) list.push(value);
+      else values.set(key, [value]);
+    }
+  const out = new BodyObject();
+  for (const [key, list] of values) out.set(key, mergeValues(list));
+  return out;
+}
+
+/** The value whose type fits all of `values`; null (an Object field) when their kinds differ. */
+function mergeValues(values: readonly BodyValue[]): BodyValue {
+  const present = values.filter((v) => v !== null);
+  if (present.length <= 1) return present[0] ?? null;
+  const kinds = new Set(present.map(valueType));
+  if (kinds.size === 1) {
+    if (kinds.has("dict")) return mergeItems(present as BodyObject[]);
+    if (kinds.has("list")) return (present as BodyValue[][]).flat();
+    if (kinds.has("int")) {
+      const size = (v: BodyValue) => {
+        const n = intValue(v as never);
+        return n < 0n ? -n : n;
+      };
+      return present.reduce((a, b) => (size(b) > size(a) ? b : a));
+    }
+    return present[0]!;
+  }
+  if ([...kinds].every((k) => k === "int" || k === "float" || k === "decimal"))
+    return (
+      present.find((v) => valueType(v) === "decimal") ??
+      present.find((v) => valueType(v) === "float") ??
+      null
+    );
+  return null;
+}
+
 /** `text` escaped for a Java string literal inside an annotation. */
 const annotationString = (text: string) =>
   text
@@ -164,7 +207,7 @@ export function generatePojo(data: BodyValue, opts: PojoOptions): PojoResult {
         else if (kind === "dict") {
           let base = toPascalCase(info.fieldName);
           if (base.endsWith("s")) base = base.slice(0, -1);
-          nested(first as BodyObject, base);
+          nested(mergeItems(value as BodyObject[]), base);
         } else if (kind === "int") info.type = intType(value);
         else info.type = SIMPLE_TYPES[kind] ?? "Object";
       }

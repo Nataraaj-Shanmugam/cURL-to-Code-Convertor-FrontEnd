@@ -220,3 +220,27 @@ describe("ninth review of 3.1 (PR 11)", () => {
     expect(code).not.toContain(TOKEN);
   });
 });
+
+describe("tenth review of 3.1 (PR 11)", () => {
+  it("a POJO list item class covers every item's fields and widens their types", () => {
+    const result = restAssured(
+      `curl -X POST https://x.com/api -H 'Content-Type: application/json' -d '{"items":[{"price":10},{"price":9.99,"note":"gift","qty":1},{"qty":3000000000,"tag":"a"},{"tag":5}]}'`,
+      { needPojo: true }
+    );
+    const code = [
+      result.generated_code,
+      result.pojo_code,
+      ...Object.values(result.pojo_classes ?? {}),
+    ].join("\n");
+    expect(code).toMatch(/private Double price;/);
+    expect(code).toMatch(/private String note;/);
+    expect(code).toMatch(/private Long qty;/);
+    expect(code).toMatch(/private Object tag;/);
+    expect(code).toContain(".price(10.0)");
+    expect(code).toContain(".price(9.99)");
+    expect(code).toContain('.note("gift")');
+    expect(code).toContain(".qty(3000000000L)");
+    expect(code).not.toMatch(/\.(?:price|note|qty|tag)\(null\)/);
+    expect(result.warnings ?? []).toEqual([]);
+  });
+});
