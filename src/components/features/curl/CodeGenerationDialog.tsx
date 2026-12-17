@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertCircle, MessageSquare, ShieldAlert } from "lucide-react";
-import { curlApi, generationErrorMessage } from "@/lib/api/curl";
+import { generateResponse } from "@/lib/codegen";
 import type { ParsedCurl } from "@/types/curl";
 import FeedbackDialog from "@/components/features/feedback/FeedbackDialog";
 import { collectSecretValues, countVisibleRedactions } from "@/lib/utils/redaction";
@@ -66,14 +66,11 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
 
   const [currentStep, setCurrentStep] = useState<"config" | "result">("config");
   const [result, setResult] = useState<GeneratedResult | null>(null);
-  const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState("");
   const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   const errorRef = useRef<HTMLDivElement>(null);
   const resultHeadingRef = useRef<HTMLSpanElement>(null);
-  // Every generate/cancel/close/request-change bumps this; a response only counts if it still matches.
-  const requestId = useRef(0);
 
   const secretValues = useMemo(() => collectSecretValues(parsedData), [parsedData]);
   const redactedCount = countVisibleRedactions(parsedData);
@@ -101,14 +98,10 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
   useEffect(() => {
     if (lastSignature.current === signature) return;
     lastSignature.current = signature;
-    requestId.current++;
-    setIsGenerating(false);
     setResult(null);
     setCurrentStep("config");
     setError("");
   }, [signature]);
-
-  useEffect(() => () => void requestId.current++, []);
 
   // Move focus to the result area when generation completes so screen readers announce it
   useEffect(() => {
@@ -129,7 +122,7 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
     setFocusField(null);
   }, [focusField, advancedOpen]);
 
-  const handleGenerateCodeWithConfig = async () => {
+  const handleGenerateCodeWithConfig = () => {
     setError("");
     const firstError = Object.keys(errors)[0] as FormField | undefined;
     if (firstError) {
@@ -139,30 +132,15 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
       return;
     }
 
-    const id = ++requestId.current;
-    setIsGenerating(true);
+    // Generation runs in the browser and is synchronous.
     try {
       const config = buildGenerateConfig(form, { dataFormat: effectiveFormat, pojoDisabled });
-      const response = await curlApi.generateFromParsed(parsedData, config);
-      if (id !== requestId.current) return; // cancelled, closed or superseded: ignore the late result
-      if (response.success) {
-        setResult(readGenerateResponse(response, config, parsedData));
-        setCurrentStep("result");
-      } else {
-        setError("Failed to generate code: " + generationErrorMessage(response.error));
-      }
+      setResult(readGenerateResponse(generateResponse(parsedData, config), config));
+      setCurrentStep("result");
     } catch (err: unknown) {
-      if (id !== requestId.current) return;
-      setError(err instanceof Error ? err.message : "Failed to generate code. Please try again.");
-    } finally {
-      if (id === requestId.current) setIsGenerating(false);
+      const reason = err instanceof Error && err.message ? `: ${err.message}` : ".";
+      setError(`Code could not be generated${reason}`);
     }
-  };
-
-  /** Stop waiting for the response. The request itself finishes in the background; its result is dropped. */
-  const cancelGeneration = () => {
-    requestId.current++;
-    setIsGenerating(false);
   };
 
   const handleBack = () => {
@@ -172,12 +150,9 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
 
   /**
    * Closing keeps the config and any generated result (they are dropped only if the request is edited), so Esc or a
-   * stray click never throws work away. A call still in flight is cancelled.
+   * stray click never throws work away.
    */
-  const handleClose = () => {
-    if (isGenerating) cancelGeneration();
-    onOpenChange(false);
-  };
+  const handleClose = () => onOpenChange(false);
 
   const selectOption = (option: "full" | "method") => patchForm({ option });
   const fieldClass = (field: FormField) => `font-mono ${shownErrors[field] ? "border-destructive" : ""}`;
@@ -200,9 +175,7 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
 
         {/* Screen-reader live region */}
         <div aria-live="polite" aria-atomic="true" className="sr-only">
-          {isGenerating
-            ? "Generating code, please wait…"
-            : currentStep === "result"
+          {currentStep === "result"
               ? "Code generation complete. Review the generated code below."
               : error
                 ? `Error: ${error}`
@@ -417,13 +390,8 @@ function CodeGenerationDialogInner({ open, onOpenChange, parsedData, isPojoDisab
                 <Button variant="outline" onClick={handleClose}>
                   Cancel
                 </Button>
-                {isGenerating && (
-                  <Button variant="outline" onClick={cancelGeneration}>
-                    Stop waiting
-                  </Button>
-                )}
-                <Button onClick={handleGenerateCodeWithConfig} disabled={!form.option || isGenerating} className="bg-primary">
-                  {isGenerating ? "Generating..." : "Generate Code"}
+                <Button onClick={handleGenerateCodeWithConfig} disabled={!form.option} className="bg-primary">
+                  Generate Code
                 </Button>
               </div>
             </div>

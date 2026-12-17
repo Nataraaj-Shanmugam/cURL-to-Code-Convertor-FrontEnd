@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '../test-utils';
 import EditorPage from '@/pages/EditorPage';
-import { mockParsedCurl } from '../mocks/handlers';
+import { mockParsedCurl } from '../fixtures/parsedCurl';
 import { EDITOR_STATE_TTL_MS, EDITOR_STORAGE_KEY } from '@/lib/utils/editorStorage';
 import { forgetAllLiveRequests } from '@/lib/utils/liveRequestStore';
 import { REDACTED_PLACEHOLDER } from '@/lib/utils/redaction';

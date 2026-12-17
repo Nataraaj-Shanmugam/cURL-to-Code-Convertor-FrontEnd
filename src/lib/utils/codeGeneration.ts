@@ -10,10 +10,8 @@ import type {
   PomGenerationConfig,
 } from "@/types/curl";
 import { javaIdentifierError } from "@/lib/utils/codegenValidation";
-import { withBaseUri } from "@/lib/utils/baseUri";
-import { isInsecureCurl, withRelaxedHttps } from "@/lib/utils/insecureFlag";
 
-/** The class name the backend uses when a request names none (Method-only mode sends none). */
+/** The class name the generator uses when a request names none (Method-only mode sets none). */
 const DEFAULT_SERVICE_NAME = "ApiTest";
 
 export type JavaVersion = PomGenerationConfig["javaVersion"];
@@ -146,7 +144,7 @@ export function parseTestGroups(value: string): string[] {
     .filter(Boolean);
 }
 
-/** The config object POSTed to the backend: production's field set plus pojoClassName. */
+/** The config handed to the browser generator (generateResponse in src/lib/codegen). */
 export function buildGenerateConfig(
   form: CodeGenForm,
   opts: { dataFormat: DataFormat; pojoDisabled: boolean },
@@ -156,7 +154,7 @@ export function buildGenerateConfig(
   const maxMs = Number(form.maxResponseTimeMs);
   const config: CodeGenerationConfig = {
     option: form.option,
-    // The class name is hidden in Method-only mode, so it is neither validated nor sent (the backend defaults it).
+    // The class name is hidden in Method-only mode, so it is neither validated nor set (the generator defaults it).
     ...(form.option === "full" ? { serviceName: form.className.trim() } : {}),
     methodName: form.methodName.trim(),
     assertionRequired: form.assertionRequired,
@@ -219,21 +217,11 @@ export interface GeneratedResult {
 }
 
 /**
- * Test code, POJOs, POM and warnings from a successful response (production's field names).
- *
- * A method generated on its own has no @BeforeClass, so it is pointed at the request's host (and given the request's
- * -k) here; otherwise it would run against RestAssured's default, localhost.
+ * Test code, POJOs, POM and warnings from a generation response. A method generated on its own already carries the
+ * request's host and -k (the emitter adds them), so it does not run against localhost.
  */
-export function readGenerateResponse(
-  response: CodeGenerationResponse,
-  config: CodeGenerationConfig,
-  parsed?: ParsedCurl,
-): GeneratedResult {
-  let testCode = response.generated_code || response.complete_code || "";
-  if (config.option === "method" && testCode && parsed) {
-    testCode = withBaseUri(testCode, parsed.base_url);
-    if (isInsecureCurl(parsed)) testCode = withRelaxedHttps(testCode);
-  }
+export function readGenerateResponse(response: CodeGenerationResponse, config: CodeGenerationConfig): GeneratedResult {
+  const testCode = response.generated_code || response.complete_code || "";
   const pojoCode =
     response.pojo_code || (response.pojo_classes ? Object.values(response.pojo_classes).join("\n\n") : "");
   const pomXml = response.pomXml || "";

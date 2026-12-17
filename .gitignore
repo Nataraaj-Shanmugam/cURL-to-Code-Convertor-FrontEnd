@@ -57,3 +57,6 @@ perf/results/
 .claude/settings.local.json
 
 __pycache__/
+
+# TypeScript incremental build info
+*.tsbuildinfo

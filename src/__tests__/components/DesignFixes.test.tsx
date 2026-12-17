@@ -1,34 +1,17 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Routes, Route } from 'react-router-dom';
 import { render, renderWithProviders } from '../test-utils';
-import { mockParsedCurl } from '../mocks/handlers';
+import { mockParsedCurl } from '../fixtures/parsedCurl';
 import type { ParsedCurl } from '@/types/curl';
-import type { BackendStatus } from '@/contexts/BackendStatusContext';
 
 // Regression tests for the design / accessibility audit (D-1 .. D-16). jsdom has no layout, so
 // geometry (390 px rows, contrast of rendered pixels, 40 px targets) is measured in the Playwright
 // suite (e2e/design.spec.ts); these cover structure, names, roles, focus and copy.
 
-const status = vi.hoisted(() => ({ value: 'ready' as BackendStatus, retry: vi.fn() }));
-vi.mock('@/contexts/BackendStatusContext', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/contexts/BackendStatusContext')>();
-  return {
-    ...actual,
-    useBackendStatus: () => ({
-      status: status.value,
-      wakingSince: status.value === 'waking' ? Date.now() : null,
-      retry: status.retry,
-      waitUntilReady: () => Promise.resolve(),
-    }),
-  };
-});
-
 import ParsedCurlEditor from '@/components/features/curl/ParsedCurlEditor';
 import { PageHeadingLevelProvider } from '@/components/layout/PageHeading';
-import BackendStatusChip from '@/components/features/backend/BackendStatusChip';
-import Playground from '@/pages/Playground';
 import CurlPlayground from '@/components/features/curl/CurlPlayground';
 import CodeGenerationDialog from '@/components/features/curl/CodeGenerationDialog';
 import RequestPreviewDialog from '@/components/features/curl/RequestPreviewDialog';
@@ -44,11 +27,6 @@ import type { BatchItem } from '@/types/batch';
 
 const parsed = mockParsedCurl as unknown as ParsedCurl;
 const user = userEvent.setup();
-
-beforeEach(() => {
-  status.value = 'ready';
-  status.retry.mockClear();
-});
 
 describe('D-4 heading order', () => {
   const levels = (root: ParentNode) =>
@@ -82,62 +60,6 @@ describe('D-4 heading order', () => {
     expect(list.filter((l) => l === 1)).toHaveLength(1);
     expectNoSkips(list);
     expect(list).toContain(3);
-  });
-});
-
-describe('D-5 status chip', () => {
-  it('names the unavailable chip by its visible text (no overriding aria-label)', () => {
-    status.value = 'unavailable';
-    render(<BackendStatusChip data-testid="chip" />);
-    const chip = screen.getByRole('button');
-    expect(chip).not.toHaveAttribute('aria-label');
-    expect(chip).toHaveTextContent('Generator unavailable');
-    expect(chip).toHaveTextContent('Retry');
-    expect(chip).toHaveAccessibleName(/Generator unavailable\s*Retry/);
-    expect(chip.getAttribute('title')).toMatch(/Retry connecting/);
-  });
-
-  it('the compact chip still has a name (it draws no text)', () => {
-    status.value = 'unavailable';
-    render(<BackendStatusChip compact />);
-    expect(screen.getByRole('button')).toHaveAccessibleName(/Generator unavailable\s*Retry/);
-  });
-
-  it('the Playground page does not draw a second chip (the NavBar owns it)', () => {
-    status.value = 'waking';
-    renderWithProviders(<Playground />);
-    expect(screen.queryByTestId('backend-status-playground')).toBeNull();
-    expect(document.querySelectorAll('[data-status]')).toHaveLength(0);
-  });
-});
-
-describe('D-6 explanatory banner', () => {
-  it('explains Waking and offers no Retry', () => {
-    status.value = 'waking';
-    renderWithProviders(<CurlPlayground />);
-    const banner = screen.getByTestId('backend-status-banner');
-    expect(banner).toHaveAttribute('role', 'status');
-    expect(banner).toHaveTextContent(/waking up/i);
-    expect(banner).toHaveTextContent(/under a minute/i);
-    expect(within(banner).queryByRole('button')).toBeNull();
-    expect(screen.getByRole('button', { name: /Parse cURL/ })).toHaveAccessibleDescription(/waking up/i);
-  });
-
-  it('says what failed and what still works for Unavailable, and Retry re-checks', async () => {
-    status.value = 'unavailable';
-    renderWithProviders(<CurlPlayground />);
-    const banner = screen.getByTestId('backend-status-banner');
-    expect(banner).toHaveAttribute('role', 'alert');
-    expect(banner).toHaveTextContent(/Generator unavailable/);
-    expect(banner).toHaveTextContent(/cURL stays on this page/);
-    await user.click(within(banner).getByRole('button', { name: 'Retry connection' }));
-    expect(status.retry).toHaveBeenCalledTimes(1);
-  });
-
-  it.each<BackendStatus>(['ready', 'checking'])('shows nothing while %s', (s) => {
-    status.value = s;
-    renderWithProviders(<CurlPlayground />);
-    expect(screen.queryByTestId('backend-status-banner')).toBeNull();
   });
 });
 

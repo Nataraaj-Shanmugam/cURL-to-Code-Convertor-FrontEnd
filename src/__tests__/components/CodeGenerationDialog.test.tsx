@@ -1,9 +1,21 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
-import { server } from '../mocks/server';
 import { renderWithProviders } from '../test-utils';
+
+// Real browser generation, unless a test makes it throw.
+const control = vi.hoisted(() => ({ fail: null as null | unknown }));
+vi.mock('@/lib/codegen', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/codegen')>();
+  return {
+    ...actual,
+    generateResponse: (...args: Parameters<typeof actual.generateResponse>) => {
+      if (control.fail !== null) throw control.fail;
+      return actual.generateResponse(...args);
+    },
+  };
+});
+
 import CodeGenerationDialog from '@/components/features/curl/CodeGenerationDialog';
 import type { ParsedCurl } from '@/types/curl';
 
@@ -35,6 +47,7 @@ describe('CodeGenerationDialog', () => {
 
   beforeEach(() => {
     mockOnOpenChange.mockClear();
+    control.fail = null;
   });
 
   describe('config step', () => {
@@ -146,8 +159,9 @@ describe('CodeGenerationDialog', () => {
     });
   });
 
-  describe('code generation (BE integration)', () => {
-    it('should call generate API and display results', async () => {
+  describe('code generation (in the browser)', () => {
+    it('generates in the page and displays the results, with no network call', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
       renderDialog();
 
       const fullRadio = screen.getByLabelText(/Full Test Class/);
@@ -163,6 +177,9 @@ describe('CodeGenerationDialog', () => {
       // Should show test code tab; the POM comes from the backend, so there is none unless it was asked for
       expect(screen.getByText('Test Code')).toBeInTheDocument();
       expect(screen.queryByText(/pom\.xml/)).not.toBeInTheDocument();
+      expect(document.querySelector('pre')?.textContent).toContain('"https://api.example.com"');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
     });
 
     it('should show POJO tab when POJO generation is enabled', async () => {
@@ -182,52 +199,17 @@ describe('CodeGenerationDialog', () => {
       });
     });
 
-    it('should display error when generation fails', async () => {
-      server.use(
-        http.post('*/api/generate-from-parsed', () => {
-          return HttpResponse.json(
-            { success: false, error: { code: 'ERR', message: 'Generation failed' } },
-            { status: 500 },
-          );
-        }),
-      );
-
+    it.each([
+      [new Error('Unsupported body'), 'Code could not be generated: Unsupported body'],
+      ['not an Error', 'Code could not be generated.'],
+    ])('shows an error and stays on the settings when generation throws (%s)', async (thrown, message) => {
+      control.fail = thrown;
       renderDialog();
+      await user.click(screen.getByLabelText(/Full Test Class/));
+      await user.click(screen.getByRole('button', { name: /^Generate Code$/ }));
 
-      const fullRadio = screen.getByLabelText(/Full Test Class/);
-      await user.click(fullRadio);
-
-      const generateButton = screen.getByText('Generate Code').closest('button')!;
-      await user.click(generateButton);
-
-      await waitFor(() => {
-        // Use getAllByText to handle both the visible error and the sr-only aria-live region
-        const errorEls = screen.getAllByText((content) => content.includes('Generation failed'));
-        expect(errorEls.length).toBeGreaterThan(0);
-      });
-    });
-
-    it('should show loading state during generation', async () => {
-      server.use(
-        http.post('*/api/generate-from-parsed', async () => {
-          await new Promise(resolve => setTimeout(resolve, 200));
-          return HttpResponse.json({
-            success: true,
-            generated_code: 'code',
-            complete_code: 'code',
-          });
-        }),
-      );
-
-      renderDialog();
-
-      const fullRadio = screen.getByLabelText(/Full Test Class/);
-      await user.click(fullRadio);
-
-      const generateButton = screen.getByText('Generate Code').closest('button')!;
-      await user.click(generateButton);
-
-      expect(screen.getByText('Generating...')).toBeInTheDocument();
+      expect(screen.getAllByText((content) => content.includes(message)).length).toBeGreaterThan(0);
+      expect(screen.getByText('Code Generation Configuration')).toBeInTheDocument();
     });
   });
 
@@ -282,7 +264,7 @@ describe('CodeGenerationDialog', () => {
       expect(screen.getByText('Feedback')).toBeInTheDocument();
     });
 
-    it('shows the POM the backend returned, in its own tab', async () => {
+    it('shows the generated POM in its own tab', async () => {
       renderDialog();
       await user.click(screen.getByLabelText(/Full Test Class/));
       await user.click(screen.getByRole('button', { name: /Maven & advanced/ }));

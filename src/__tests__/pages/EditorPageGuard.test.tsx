@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
 import { ThemeProvider } from 'next-themes';
 import EditorPage from '@/pages/EditorPage';
-import { mockParsedCurlStringBody } from '../mocks/handlers';
+import { mockParsedCurlStringBody } from '../fixtures/parsedCurl';
 
 // Real router, no mocked navigation: this exercises useBlocker end to end.
 function renderEditor() {

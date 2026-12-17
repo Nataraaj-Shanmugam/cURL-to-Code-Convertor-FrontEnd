@@ -137,7 +137,6 @@ function ParsedCurlEditor({
     getActiveFlags,
     getMissingSections,
     hasValidData,
-    bodyApiError,
   } = useParsedCurlEditor(initialData);
 
   const [showCodeDialog, setShowCodeDialog] = useState(false);
@@ -831,13 +830,6 @@ function ParsedCurlEditor({
                       </span>
                     </AccordionTrigger>
                     <AccordionContent>
-                      {bodyApiError && (
-                        <Alert variant="destructive" className="mb-2 p-2 text-xs">
-                          <span>
-                            <span className="font-medium">Body API error:</span> {bodyApiError}
-                          </span>
-                        </Alert>
-                      )}
                       <div className="bg-muted/30 rounded-md p-3 font-mono text-sm overflow-x-auto">
                         {showRawBody ? (
                           <RawBodyView data={parsed.data} onApply={replaceBody} onShowTree={() => setBodyView("tree")} />

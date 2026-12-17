@@ -1,17 +1,13 @@
 import { useState, useEffect, useCallback, useRef, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
-import { isApiError } from "@/lib/api/apiClient";
 import { EXAMPLE_CURLS } from "@/constants/curl";
 import { Alert } from "@/components/ui/alert";
 import { MethodBadge } from "@/components/ui/method-badge";
-import { Terminal, Play, RotateCcw, ChevronRight, Loader2, Upload, Plus, X, Layers, ShieldCheck, Copy } from "lucide-react";
+import { Terminal, Play, RotateCcw, ChevronRight, Upload, Plus, X, Layers, ShieldCheck, Copy } from "lucide-react";
 import ImportDialog from "@/components/features/import/ImportDialog";
 import { parseCurlBatch, parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import type { BatchParseFailure } from "@/types/batch";
-import { useBackendStatus } from "@/contexts/BackendStatusContext";
-import BackendWaitNotice from "@/components/features/backend/BackendWaitNotice";
-import BackendStatusBanner from "@/components/features/backend/BackendStatusBanner";
 import { isBlockedByModal } from "@/lib/utils/shortcuts";
 import { redactCurlString } from "@/lib/utils/redaction";
 import { copyToClipboard } from "@/lib/utils/notify";
@@ -42,30 +38,13 @@ function ReportCurlLink({ curl }: { curl: string }) {
 
 function CurlPlayground() {
   const [entries, setEntries] = useState<Entry[]>(() => [createEntry()]);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  // True when another attempt could fix the error (network, timeout, waking backend): offer Retry.
-  const [errorRetryable, setErrorRetryable] = useState(false);
-  // A parse requested before the backend was awake, held until it is.
-  const [waitingForBackend, setWaitingForBackend] = useState(false);
-  const waitControllerRef = useRef<AbortController | null>(null);
-  const backend = useBackendStatus();
   // The command whose parse produced `error`, so the error can offer "Report this cURL".
   const [errorCurl, setErrorCurl] = useState("");
   // Parse errors for individual commands in a batch, keyed by entry id.
   const [entryErrors, setEntryErrors] = useState<Record<number, string>>({});
   const [showImportDialog, setShowImportDialog] = useState(false);
   const navigate = useNavigate();
-
-  // A parse can outlive this page; don't navigate on its behalf after the user has left.
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      waitControllerRef.current?.abort();
-    };
-  }, []);
 
   // Desktop only: on a phone, focusing the field would raise the keyboard over the page before anyone has read it.
   const firstInputRef = useRef<HTMLTextAreaElement>(null);
@@ -80,26 +59,18 @@ function CurlPlayground() {
   // Blank entries are ignored: what decides single vs. batch is how many commands were filled in.
   const isBatchParse = filledEntries.length > 1;
 
-  // Parse one curl → editor
+  // Parse one curl → editor. Parsing runs in the browser and is synchronous.
   const handleParseSingle = useCallback(
-    async (rawCurl: string) => {
+    (rawCurl: string) => {
       const curl = rawCurl.trim();
       if (!curl) return;
 
-      setLoading(true);
       setError("");
-      setErrorRetryable(false);
       setEntryErrors({});
 
-      const outcome = await parseCurlCommand(curl);
-      // The user may have left the Playground while this was in flight: don't pull them back.
-      if (!mountedRef.current) return;
-      setLoading(false);
-
+      const outcome = parseCurlCommand(curl);
       if (!outcome.ok) {
-        // Includes a "success" response without data, which must not open a previously saved request.
         setError(outcome.message);
-        setErrorRetryable(outcome.retryable ?? false);
         setErrorCurl(curl);
         return;
       }
@@ -112,27 +83,23 @@ function CurlPlayground() {
   );
 
   // Parse several curls → batch editor. Parsing happens here, before navigating, so the batch
-  // editor is handed finished items instead of having to wait on (and re-seed from) an async parse.
+  // editor is handed finished items.
   const parseBatch = useCallback(
-    async (batch: Entry[]) => {
+    (batch: Entry[]) => {
       // Remember each command's position in the list the user sees; blanks are skipped.
       const sources = batch
         .map((entry, position) => ({ entry, position, curl: entry.value.trim() }))
         .filter((source) => source.curl);
       if (sources.length === 0) return;
       if (sources.length === 1) {
-        await handleParseSingle(sources[0]!.curl);
+        handleParseSingle(sources[0]!.curl);
         return;
       }
 
-      setLoading(true);
       setError("");
-      setErrorRetryable(false);
       setEntryErrors({});
 
-      const { items, failures } = await parseCurlBatch(sources.map((s) => s.curl));
-      if (!mountedRef.current) return;
-      setLoading(false);
+      const { items, failures } = parseCurlBatch(sources.map((s) => s.curl));
 
       // Report failures against the position the user sees ("Command 3"), not the filtered one.
       const located: BatchParseFailure[] = failures.map((failure) => ({
@@ -148,7 +115,6 @@ function CurlPlayground() {
         });
         setEntryErrors(byEntry);
         setError(`None of the ${sources.length} cURL commands could be parsed.`);
-        setErrorRetryable(failures.some((failure) => failure.retryable));
         setErrorCurl("");
         return;
       }
@@ -158,49 +124,12 @@ function CurlPlayground() {
     [handleParseSingle, navigate]
   );
 
-  // The commands as they are now; a parse held for a waking backend sends the latest text.
-  const entriesRef = useRef(entries);
-  entriesRef.current = entries;
-
   // Smart parse: one filled command → editor, several → batch editor
-  const handleParse = useCallback(async () => {
-    if (loading) return; // the Ctrl/Cmd+Enter shortcut bypasses the disabled button
-
-    if (backend.status !== "ready") {
-      // Hold the parse until the backend is awake instead of letting it fail or time out.
-      const controller = new AbortController();
-      waitControllerRef.current = controller;
-      setLoading(true);
-      setWaitingForBackend(true);
-      setError("");
-      setErrorRetryable(false);
-      try {
-        await backend.waitUntilReady(controller.signal);
-      } catch (err) {
-        if (!mountedRef.current) return;
-        setLoading(false);
-        if (!(isApiError(err) && err.kind === "aborted")) {
-          setError(err instanceof Error ? err.message : "The generator isn't available right now.");
-          setErrorRetryable(true);
-        }
-        return;
-      } finally {
-        if (waitControllerRef.current === controller) waitControllerRef.current = null;
-        if (mountedRef.current) setWaitingForBackend(false);
-      }
-      if (!mountedRef.current) return;
-      setLoading(false);
-    }
-
-    await parseBatch(entriesRef.current);
-  }, [backend, loading, parseBatch]);
-
-  const cancelWaiting = () => waitControllerRef.current?.abort();
+  const handleParse = useCallback(() => parseBatch(entries), [entries, parseBatch]);
 
   const handleReset = () => {
     setEntries((prev) => [{ id: prev[0]?.id ?? nextId++, value: "" }]);
     setError("");
-    setErrorRetryable(false);
     setEntryErrors({});
   };
 
@@ -254,15 +183,6 @@ function CurlPlayground() {
 
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6 bg-grid min-h-[calc(100vh-12rem)]">
-      {/* Screen-reader live region for async status; errors are announced by their own alerts */}
-      <div aria-live="polite" aria-atomic="true" className="sr-only">
-        {waitingForBackend
-          ? "The generator is waking up. Your cURL will be parsed as soon as it is ready."
-          : loading
-          ? "Parsing cURL command\u2026"
-          : ""}
-      </div>
-
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -288,9 +208,6 @@ function CurlPlayground() {
           </div>
         )}
       </div>
-
-      {/* Why Parse may wait or fail (waking / unavailable); the held-parse notice below replaces it while waiting. */}
-      <BackendStatusBanner id="backend-status-banner" hidden={waitingForBackend} />
 
       {/* cURL inputs */}
       <div className="space-y-3">
@@ -382,8 +299,8 @@ function CurlPlayground() {
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="curl-data-notice">
           <ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            Your cURL is sent to the cURLCraft backend to be parsed (and later to generate code). This page doesn&apos;t
-            store it beyond your browser session.
+            Your cURL never leaves your browser: it is parsed and turned into code on this page, and kept only for
+            your browser session.
           </span>
         </p>
       </div>
@@ -392,29 +309,16 @@ function CurlPlayground() {
       <div className="flex items-center gap-3 flex-wrap">
         <Button
           onClick={handleParse}
-          disabled={loading || !hasAnyContent}
-          aria-describedby={
-            !waitingForBackend && (backend.status === "waking" || backend.status === "unavailable")
-              ? "backend-status-banner"
-              : undefined
-          }
+          disabled={!hasAnyContent}
           size="lg"
           className="gap-2"
         >
-          {loading ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : isBatchParse ? (
+          {isBatchParse ? (
             <Layers className="w-4 h-4" />
           ) : (
             <Play className="w-4 h-4" />
           )}
-          {waitingForBackend
-            ? "Waiting for generator..."
-            : loading
-            ? "Parsing..."
-            : isBatchParse
-              ? `Parse All (${filledEntries.length})`
-              : "Parse cURL"}
+          {isBatchParse ? `Parse All (${filledEntries.length})` : "Parse cURL"}
         </Button>
 
         <Button variant="outline" onClick={handleReset} disabled={allEmpty && entries.length === 1} className="gap-2">
@@ -434,20 +338,12 @@ function CurlPlayground() {
         </span>
       </div>
 
-      {/* Waiting for a waking backend */}
-      {waitingForBackend && <BackendWaitNotice onCancel={cancelWaiting} />}
-
       {/* Error */}
       {error && (
         <Alert variant="destructive">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{error}</span>
             {errorCurl && <ReportCurlLink curl={errorCurl} />}
-            {errorRetryable && (
-              <Button variant="outline" size="sm" onClick={() => void handleParse()} disabled={loading}>
-                Retry
-              </Button>
-            )}
           </div>
         </Alert>
       )}

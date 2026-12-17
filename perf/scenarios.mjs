@@ -13,7 +13,11 @@ async function collect(page, readyAt, observeEnd, cfg) {
 }
 
 export async function webRun(browser, which, cfg) {
-  const { page, context } = await newPage(browser, { cpuThrottle: cfg.cpuThrottle });
+  const { page, context, backendCalls } = await newPage(browser, { cpuThrottle: cfg.cpuThrottle });
+  const checked = (result) => {
+    if (backendCalls.length) throw new Error(`sent ${backendCalls.length} request(s) to a back end`);
+    return result;
+  };
   try {
     if (which === 'home' || which === 'playground') {
       await page.goto(`${ORIGIN}${which === 'home' ? '/' : '/playground'}`, { waitUntil: 'load' });
@@ -21,19 +25,21 @@ export async function webRun(browser, which, cfg) {
       else await page.getByRole('heading').first().waitFor();
       const readyAt = await page.evaluate(() => performance.now());
       await page.waitForTimeout(cfg.observeMs);
-      return await collect(page, readyAt, await page.evaluate(() => performance.now()), cfg);
+      return checked(await collect(page, readyAt, await page.evaluate(() => performance.now()), cfg));
     }
     // editor: load the playground, parse a request, land in the editor; metrics cover the whole flow
     await page.goto(`${ORIGIN}/playground`, { waitUntil: 'load' });
-    await page.locator('textarea').first().fill(SCENARIOS.baseline.curl);
+    await page.locator('textarea').first().fill(SCENARIOS.baseline.curl());
     await page.getByRole('button', { name: /Parse cURL/i }).click();
     await page.waitForURL(/\/editor/);
     await page.locator('button[title^="Generate Code"]').waitFor();
     await page.evaluate(() => window.__paint());
     const readyAt = await page.evaluate(() => performance.now());
     await page.waitForTimeout(cfg.observeMs);
-    return await collect(page, readyAt, await page.evaluate(() => performance.now()), cfg);
-  } finally { await context.close(); }
+    return checked(await collect(page, readyAt, await page.evaluate(() => performance.now()), cfg));
+  } finally {
+    await context.close();
+  }
 }
 
 // ── editor stress ────────────────────────────────────────────────────────────
@@ -98,13 +104,13 @@ async function editorInteractions(page, cdp, m, ph) {
 
 export async function stressSingle(browser, name, cfg, phase) {
   const sc = SCENARIOS[name];
-  const { page, cdp, context } = await newPage(browser, { cpuThrottle: cfg.cpuThrottle });
+  const { page, cdp, context, backendCalls } = await newPage(browser, { cpuThrottle: cfg.cpuThrottle });
   const m = {};
   const userPhase = phase ?? ((_n, f) => f());
   const ph = (n, f) => userPhase(n, f, { cdp, page });
   try {
     await page.goto(`${ORIGIN}/playground`, { waitUntil: 'load' });
-    await page.locator('textarea').first().fill(sc.curl);
+    await page.locator('textarea').first().fill(sc.curl());
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /Parse cURL/i.test(b.textContent) && !b.disabled));
     m.heapBefore = await heap(cdp);
     const r = await ph('parse', () => page.evaluate(async () => {
@@ -113,24 +119,25 @@ export async function stressSingle(browser, name, cfg, phase) {
       await window.__until(() => location.pathname === '/editor' && document.querySelector('button[title^="Generate Code"]'));
       const tReady = performance.now();
       await window.__paint();
-      const res = performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/api/parse')).pop();
-      return { total: performance.now() - t0, tReady: tReady - t0, respEndAbs: res?.responseEnd, t0 };
+      return { total: performance.now() - t0, tReady: tReady - t0 };
     }));
+    // Parsing happens on the page, so this is parse + render, with no network time in it.
     m.parseToEditorMs = round(r.total);
-    // render-only part: from the parse response arriving to the editor being painted
-    m.responseToEditorMs = r.respEndAbs ? round(r.total - (r.respEndAbs - r.t0)) : null;
     await page.waitForTimeout(500);
     m.heapAfterRender = await heap(cdp);
     await editorInteractions(page, cdp, m, ph);
     const lt = await page.evaluate(() => window.__perf.longtasks);
     m.longTasks = lt.length; m.longestTaskMs = round(Math.max(0, ...lt.map((t) => t[1])));
   } catch (e) { m.fatal = String(e.message).split('\n')[0]; }
-  finally { await context.close(); }
+  finally {
+    if (backendCalls.length) m.fatal ??= `sent ${backendCalls.length} request(s) to a back end`;
+    await context.close();
+  }
   return m;
 }
 
 export async function stressBatch(browser, cfg, phase) {
-  const { page, cdp, context } = await newPage(browser, { cpuThrottle: cfg.cpuThrottle });
+  const { page, cdp, context, backendCalls } = await newPage(browser, { cpuThrottle: cfg.cpuThrottle });
   const m = {};
   const userPhase = phase ?? ((_n, f) => f());
   const ph = (n, f) => userPhase(n, f, { cdp, page });
@@ -162,7 +169,10 @@ export async function stressBatch(browser, cfg, phase) {
     const lt = await page.evaluate(() => window.__perf.longtasks);
     m.longTasks = lt.length; m.longestTaskMs = round(Math.max(0, ...lt.map((t) => t[1])));
   } catch (e) { m.fatal = String(e.message).split('\n')[0]; }
-  finally { await context.close(); }
+  finally {
+    if (backendCalls.length) m.fatal ??= `sent ${backendCalls.length} request(s) to a back end`;
+    await context.close();
+  }
   return m;
 }
 

@@ -177,24 +177,15 @@ describe('testng.xml', () => {
   });
 });
 
-describe('method-only output points at the request host (B1)', () => {
-  const methodConfig = buildGenerateConfig({ ...DEFAULT_FORM, option: 'method' }, { dataFormat: 'json', pojoDisabled: true });
+describe('readGenerateResponse passes method-only code through', () => {
+  // The browser emitter writes .baseUri(...) and .relaxedHTTPSValidation() itself (see
+  // codegen/restAssured.test.ts), so the response is never post-processed.
   const METHOD = '@Test\npublic void testApiRequest() {\n    given().when().get("/posts/1");\n}';
-  const parsed = { method: 'GET', base_url: 'https://api.example.test', endpoint: '/posts/1' };
 
-  it('adds the base URI to a method generated on its own', () => {
-    const r = readGenerateResponse({ success: true, generated_code: METHOD }, methodConfig, parsed);
-    expect(r.testCode).toContain('given().baseUri("https://api.example.test")');
-  });
-
-  it('carries -k into the method', () => {
-    const r = readGenerateResponse({ success: true, generated_code: METHOD }, methodConfig, { ...parsed, ssl_config: { basic: { insecure: true } } });
-    expect(r.testCode).toContain('relaxedHTTPSValidation()');
-  });
-
-  it('leaves a full class and a call without the request alone', () => {
+  it('leaves method and full-class code as generated', () => {
+    const methodCfg = buildGenerateConfig({ ...DEFAULT_FORM, option: 'method' }, { dataFormat: 'json', pojoDisabled: true });
     const fullCfg = buildGenerateConfig({ ...DEFAULT_FORM, option: 'full' }, { dataFormat: 'json', pojoDisabled: true });
-    expect(readGenerateResponse({ success: true, generated_code: METHOD }, fullCfg, parsed).testCode).toBe(METHOD);
-    expect(readGenerateResponse({ success: true, generated_code: METHOD }, methodConfig).testCode).toBe(METHOD);
+    expect(readGenerateResponse({ success: true, generated_code: METHOD }, methodCfg).testCode).toBe(METHOD);
+    expect(readGenerateResponse({ success: true, generated_code: METHOD }, fullCfg).testCode).toBe(METHOD);
   });
 });

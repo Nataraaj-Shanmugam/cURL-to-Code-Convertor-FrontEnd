@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { parseBodyData, useEditorState } from '@/lib/hooks/useEditorState';
 import { useParsedCurlEditor } from '@/lib/hooks/useParsedCurlEditor';
-import { mockBodyObject, mockParsedCurl, mockParsedCurlStringBody } from '../mocks/handlers';
+import { mockBodyObject, mockParsedCurl, mockParsedCurlStringBody } from '../fixtures/parsedCurl';
 import type { ParsedCurl } from '@/types/curl';
 
 describe('parseBodyData (normalisation)', () => {

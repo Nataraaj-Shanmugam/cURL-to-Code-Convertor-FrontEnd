@@ -23,7 +23,7 @@ const MAX_HISTORY = 50;
 // only the containers on its path (createDraft in fieldPath.ts), so each history entry shares
 // every untouched subtree with its neighbours instead of being a deep copy (FE-PERF-5).
 
-// Load-time normalisation: fill in url/base_url/endpoint/query_params the backend left out (see
+// Load-time normalisation: fill in url/base_url/endpoint/query_params the parser left out (see
 // normalizeParsedCurl), and if body data is a JSON string, parse it into an object for node-level
 // editing. An empty input stays empty (the editor shows its empty state).
 export const parseBodyData = (data: ParsedCurl | undefined): ParsedCurl => {
@@ -42,7 +42,7 @@ export const parseBodyData = (data: ParsedCurl | undefined): ParsedCurl => {
   return clone;
 };
 
-// The backend also returns the body as text in `data_raw`. It is never shown, but it is sent along with
+// The parser also keeps the body as text in `data_raw`. It is never shown, but it goes along with
 // the request, so when the body changes it must change with it (otherwise it keeps stale values, or a
 // redacted placeholder that no visible field accounts for). Back at the original body, the original text returns.
 const syncDataRaw = (original: ParsedCurl, current: ParsedCurl | undefined, next: ParsedCurl): ParsedCurl => {

@@ -2,11 +2,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { envGuard } from './scripts/envGuard';
 import { cspMeta } from './scripts/cspMeta';
 
 export default defineConfig({
-  plugins: [react(), envGuard(), cspMeta()],
+  plugins: [react(), cspMeta()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -42,15 +41,6 @@ export default defineConfig({
       reporter: ['text-summary', 'json-summary', 'lcov'],
       // CI gate: `npm run test:coverage` fails when any metric drops below 90%.
       thresholds: { statements: 90, branches: 90, functions: 90, lines: 90 },
-    },
-    // Same values as the fallbacks in src/lib/env.ts, so tests behave as before but no longer warn
-    // "[env] ... is not set" on every run.
-    env: {
-      VITE_CURL_CRAFT_API_URL: 'http://127.0.0.1:8000',
-      VITE_CURL_CRAFT_API_PARSE_ENDPOINT: '/api/parse',
-      VITE_CURL_CRAFT_API_GENERATE_ENDPOINT: '/api/generate-from-parsed',
-      VITE_CURL_CRAFT_API_BODY_EDIT_ENDPOINT: '/api/body/edit',
-      VITE_CURL_CRAFT_API_BODY_DELETE_ENDPOINT: '/api/body/delete',
     },
   },
 });

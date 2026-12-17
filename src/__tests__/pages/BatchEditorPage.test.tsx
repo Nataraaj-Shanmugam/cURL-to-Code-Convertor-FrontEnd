@@ -1,10 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
 import { Routes, Route } from 'react-router-dom';
 import { Toaster, toast } from 'sonner';
-import { server } from '../mocks/server';
 import { renderWithProviders } from '../test-utils';
 import BatchEditorPage from '@/pages/BatchEditorPage';
 import CurlPlayground from '@/components/features/curl/CurlPlayground';
@@ -363,27 +361,7 @@ describe('BatchEditorPage', () => {
 
   describe('fixing and retrying failed commands (QF-16)', () => {
     const failing = [{ index: 1, curl: 'curl bad-command', message: 'Invalid cURL command format' }];
-    const parseOk = (seen: string[] = []) =>
-      server.use(
-        http.post('*/api/parse', async ({ request }) => {
-          const { curl } = (await request.json()) as { curl: string };
-          seen.push(curl);
-          if (curl.includes('bad')) {
-            return HttpResponse.json(
-              { success: false, error: { code: 'PARSE_ERROR', message: 'Still invalid' } },
-              { status: 422 },
-            );
-          }
-          return HttpResponse.json({
-            success: true,
-            data: { method: 'PUT', base_url: 'https://api.example.com', endpoint: '/fixed' },
-          });
-        }),
-      );
-
     it('keeps the failed command editable, and a fixed command joins the batch', async () => {
-      const seen: string[] = [];
-      parseOk(seen);
       const user = userEvent.setup();
       renderPage({ items: [ITEMS[0]!], failures: failing });
 
@@ -394,27 +372,24 @@ describe('BatchEditorPage', () => {
       await user.click(screen.getByRole('button', { name: 'Retry command 2' }));
 
       await waitFor(() => expect(rowNames()).toEqual(['GET /a', 'PUT /fixed']));
-      expect(seen).toEqual(['curl -X PUT https://api.example.com/fixed']);
       expect(screen.queryByTestId('parse-failure')).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(row('PUT /fixed')).toHaveAttribute('aria-current', 'true');
     });
 
     it('keeps the entry, with the new error, when the retry fails again', async () => {
-      parseOk();
       const user = userEvent.setup();
       renderPage({ items: [ITEMS[0]!], failures: failing });
 
       await user.click(screen.getByRole('button', { name: 'Edit and retry command 2' }));
       await user.click(screen.getByRole('button', { name: 'Retry command 2' }));
 
-      expect(await screen.findByText('Still invalid')).toBeInTheDocument();
+      expect(await screen.findByText('No URL found in cURL command')).toBeInTheDocument();
       expect(screen.getByRole('textbox', { name: 'cURL for command 2' })).toHaveValue('curl bad-command');
       expect(rowNames()).toHaveLength(1);
     });
 
     it('works from the empty state, when every command failed', async () => {
-      parseOk();
       const user = userEvent.setup();
       renderPage({ items: [], failures: failing });
       await user.click(screen.getByRole('button', { name: 'Edit and retry command 2' }));
@@ -424,7 +399,7 @@ describe('BatchEditorPage', () => {
 
       await user.click(screen.getByRole('button', { name: 'Retry command 2' }));
 
-      await waitFor(() => expect(rowNames()).toEqual(['PUT /fixed']));
+      await waitFor(() => expect(rowNames()).toEqual(['GET /fixed']));
       expect(screen.queryByRole('heading', { name: 'No Requests' })).not.toBeInTheDocument();
     });
   });
@@ -446,25 +421,7 @@ describe('BatchEditorPage', () => {
       for (let i = 0; i < values.length; i++) if (values[i]) await user.type(boxes[i]!, values[i]!);
     };
 
-    const parseByUrl = () =>
-      server.use(
-        http.post('*/api/parse', async ({ request }) => {
-          const { curl } = (await request.json()) as { curl: string };
-          await new Promise((resolve) => setTimeout(resolve, 15)); // genuinely asynchronous
-          if (curl.includes('garbage')) {
-            return HttpResponse.json(
-              { success: false, error: { code: 'PARSE_ERROR', message: 'Invalid cURL command format' } },
-              { status: 422 },
-            );
-          }
-          const method = /-X (\w+)/.exec(curl)?.[1] ?? 'GET';
-          const endpoint = '/' + curl.trim().split('/').pop();
-          return HttpResponse.json({ success: true, data: { method, base_url: 'https://api.example.com', endpoint } });
-        }),
-      );
-
     it('Parse All lands on the batch editor with the parsed requests (not "No Requests")', async () => {
-      parseByUrl();
       const user = userEvent.setup();
       renderFlow();
 
@@ -478,7 +435,6 @@ describe('BatchEditorPage', () => {
     });
 
     it('keeps the commands that parsed and reports the one that did not', async () => {
-      parseByUrl();
       const user = userEvent.setup();
       renderFlow();
 
@@ -487,12 +443,11 @@ describe('BatchEditorPage', () => {
 
       await waitFor(() => expect(rowNames()).toHaveLength(2));
       const alert = screen.getByRole('alert');
-      expect(alert).toHaveTextContent('Command 2: Invalid cURL command format');
+      expect(alert).toHaveTextContent('Command 2: No URL found in cURL command');
       expect(within(alert).getByTestId('parse-failure-snippet')).toHaveTextContent('curl invalid-garbage');
     });
 
     it('opens the single editor, not the batch editor, for one filled and one blank entry', async () => {
-      parseByUrl();
       const user = userEvent.setup();
       renderFlow();
 

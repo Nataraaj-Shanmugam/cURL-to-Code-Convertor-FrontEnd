@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
-import { server } from '../mocks/server';
 import { useBatchEditor, uniqueName, isItemEdited } from '@/lib/hooks/useBatchEditor';
 import { parseCurlBatch } from '@/lib/utils/parseCurlBatch';
 import type { ParsedCurl } from '@/types/curl';
@@ -45,25 +43,10 @@ describe('useBatchEditor', () => {
       expect(result.current.selectedItem).toBeUndefined();
     });
 
-    it('is seeded from items that were parsed asynchronously, failures excluded', async () => {
+    it('is seeded from items parsed before the page rendered, failures excluded', () => {
       // Regression: items parsed after the page rendered used to be dropped by a lazy initialiser,
       // leaving "No Requests". Items now arrive already parsed, so the first render has them.
-      server.use(
-        http.post('*/api/parse', async ({ request }) => {
-          const { curl } = (await request.json()) as { curl: string };
-          await new Promise((resolve) => setTimeout(resolve, 20));
-          if (curl.includes('garbage')) {
-            return HttpResponse.json(
-              { success: false, error: { code: 'PARSE_ERROR', message: 'Invalid cURL command format' } },
-              { status: 422 },
-            );
-          }
-          const endpoint = '/' + curl.split('/').pop();
-          return HttpResponse.json({ success: true, data: { method: 'GET', base_url: 'https://a.com', endpoint } });
-        }),
-      );
-
-      const { items, failures } = await parseCurlBatch([
+      const { items, failures } = parseCurlBatch([
         'curl https://a.com/one',
         'curl invalid-curl-garbage',
         'curl https://a.com/two',

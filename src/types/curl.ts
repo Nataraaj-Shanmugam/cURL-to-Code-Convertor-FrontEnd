@@ -3,7 +3,7 @@
  */
 
 export interface ParsedCurl {
-  // Core fields — always returned by BE /api/parse
+  // Core fields: always set by the parser (src/lib/curl)
   method: string;
   url?: string;
   base_url: string;
@@ -58,33 +58,8 @@ export interface MultipartField {
   contentType?: string;
 }
 
-export interface ParsedCurlResponse {
-  success: boolean;
-  data: ParsedCurl;
-  meta?: Record<string, unknown>;
-  error?: ApiError;
-}
-
-export type FilterState = Record<string, boolean>;
-
-// API Error type matching backend v2.0.0
-export interface ApiError {
-  code: string;
-  message: string;
-  details?: unknown;
-}
-
-// API Response wrapper type
-export interface ApiResponse<T = unknown> {
-  success: boolean;
-  data?: T;
-  error?: ApiError | string;
-  message?: string;
-  meta?: Record<string, unknown>;
-}
-
-// Code generation response from backend v2.0.0. Field names are production's (origin/master):
-// generated_code, pojo_code, pomXml; pojo_classes / complete_code are optional extras.
+// What the browser generator returns (src/lib/codegen): the field names of the 3.0 back end's response,
+// generated_code, pojo_code, pomXml, plus pojo_classes / complete_code and env_example.
 export interface CodeGenerationResponse {
   success: boolean;
   generated_code?: string;
@@ -100,8 +75,6 @@ export interface CodeGenerationResponse {
   env_example?: string;
   structured_json?: unknown;
   language?: string;
-  error?: ApiError | string;
-  meta?: Record<string, unknown>;
 }
 
 // ---- POM / full generate contract (mirrors production's CodeGenerationConfig, origin/master) ----
@@ -160,7 +133,7 @@ export interface CodeGenerationConfig {
   pomConfig?: PomGenerationConfig;
 }
 
-// Code generation config matching backend v2.0.0
+// Per-item settings kept by older batch items (see types/batch.ts)
 export interface CodeGenConfig {
   option: string;
   className: string;

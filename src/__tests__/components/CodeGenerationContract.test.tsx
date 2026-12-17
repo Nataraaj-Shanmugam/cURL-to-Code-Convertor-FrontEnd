@@ -2,12 +2,28 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
-import { server } from '../mocks/server';
-import { mockPomXml } from '../mocks/handlers';
 import { renderWithProviders } from '../test-utils';
-import CodeGenerationDialog from '@/components/features/curl/CodeGenerationDialog';
 import type { ParsedCurl } from '@/types/curl';
+import type { CodeGenerationConfig } from '@/types/curl';
+
+// Records what the dialog hands to the browser generator, and can make it throw.
+const gen = vi.hoisted(() => ({
+  calls: [] as { parsed: unknown; config: Record<string, unknown> }[],
+  fail: null as null | Error,
+}));
+vi.mock('@/lib/codegen', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/codegen')>();
+  return {
+    ...actual,
+    generateResponse: (parsed: ParsedCurl, config: CodeGenerationConfig) => {
+      gen.calls.push({ parsed, config: config as unknown as Record<string, unknown> });
+      if (gen.fail) throw gen.fail;
+      return actual.generateResponse(parsed, config);
+    },
+  };
+});
+
+import CodeGenerationDialog from '@/components/features/curl/CodeGenerationDialog';
 
 const post: ParsedCurl = {
   method: 'POST',
@@ -30,39 +46,22 @@ function Harness({ parsed }: { parsed: ParsedCurl }) {
 }
 
 const user = userEvent.setup();
-const captured: { body?: { parsed_data: unknown; config: Record<string, unknown> } } = {};
-
-function captureGenerate(extra: Record<string, unknown> = {}) {
-  server.use(
-    http.post('*/api/generate-from-parsed', async ({ request }) => {
-      const body = (await request.json()) as { parsed_data: unknown; config: Record<string, unknown> };
-      captured.body = body;
-      const config = body.config as { generatePom?: boolean; needPojo?: boolean; pomConfig?: { pomType?: string } };
-      return HttpResponse.json({
-        success: true,
-        generated_code: 'package p;\npublic class ApiTest {}',
-        pojo_code: config.needPojo ? 'public class RequestBody {}' : '',
-        pomXml: config.generatePom ? mockPomXml(config.pomConfig?.pomType) : undefined,
-        ...extra,
-      });
-    }),
-  );
-}
+const lastConfig = () => gen.calls.at(-1)!.config;
 
 const pickFull = () => user.click(screen.getByLabelText(/Full Test Class/));
 const generate = () => user.click(screen.getByRole('button', { name: /^Generate Code$/ }));
 const openAdvanced = () => user.click(screen.getByRole('button', { name: /Maven & advanced/ }));
 
 beforeEach(() => {
-  captured.body = undefined;
+  gen.calls.length = 0;
+  gen.fail = null;
 });
 
 // Typing into several fields is slow on a loaded machine.
 vi.setConfig({ testTimeout: 20_000 });
 
-describe('generate request contract (QR-3)', () => {
-  it("posts { parsed_data, config } with production's keys, serviceName and the POJO class name", async () => {
-    captureGenerate();
+describe('generate config contract (QR-3)', () => {
+  it('hands the request and a config with serviceName and the POJO class name to the generator', async () => {
     renderWithProviders(<Harness parsed={post} />);
     await pickFull();
     await user.click(screen.getByRole('checkbox', { name: 'Generate POJO Classes' }));
@@ -71,12 +70,12 @@ describe('generate request contract (QR-3)', () => {
     await generate();
     await screen.findByText('Generated Code', { exact: true });
 
-    const config = captured.body!.config;
-    expect(captured.body!.parsed_data).toEqual(post);
+    const config = lastConfig();
+    expect(gen.calls.at(-1)!.parsed).toEqual(post);
     expect(Object.keys(config).sort()).toEqual(
       [
         'assertResponseTime', 'assertionRequired', 'dataFormat', 'generatePom', 'includeRetry', 'loggingRequired',
-        'maxResponseTimeMs', 'methodName', 'needPojo', 'option', 'pojoClassName', 'serviceName', 'statusCode',
+        'maxResponseTimeMs', 'methodName', 'needPojo', 'option', 'pojoClassName', 'pomConfig', 'serviceName', 'statusCode',
         'testDescription', 'testGroups', 'testPriority', 'useFluentApi',
       ].sort(),
     );
@@ -84,8 +83,7 @@ describe('generate request contract (QR-3)', () => {
     expect(config).not.toHaveProperty('className');
   });
 
-  it("shows the backend's pomXml rather than a client template", async () => {
-    captureGenerate();
+  it('shows the generated pom.xml with the chosen settings', async () => {
     renderWithProviders(<Harness parsed={post} />);
     await pickFull();
     await openAdvanced();
@@ -96,13 +94,16 @@ describe('generate request contract (QR-3)', () => {
     await generate();
     await screen.findByText('Generated Code', { exact: true });
 
-    const pomConfig = captured.body!.config.pomConfig as { pomType: string; javaVersion: string; projectInfo: { groupId: string } };
-    expect(captured.body!.config.generatePom).toBe(true);
+    const pomConfig = lastConfig().pomConfig as { pomType: string; javaVersion: string; projectInfo: { groupId: string } };
+    expect(lastConfig().generatePom).toBe(true);
     expect(pomConfig).toMatchObject({ pomType: 'full', javaVersion: '17', projectInfo: { groupId: 'org.acme' } });
 
     await user.click(screen.getByRole('tab', { name: 'pom.xml' }));
-    expect(document.querySelector('pre')?.textContent).toContain('maven-surefire-plugin');
-    expect(document.querySelector('pre')?.textContent).not.toContain('org.projectlombok');
+    const pom = document.querySelector('pre')?.textContent ?? '';
+    expect(pom).toContain('maven-surefire-plugin');
+    expect(pom).toContain('<groupId>org.acme</groupId>');
+    expect(pom).toContain('17');
+    expect(pom).not.toContain('org.projectlombok');
   });
 });
 
@@ -121,7 +122,6 @@ describe('restored options (QR-2, QR-4, QR-5, T20)', () => {
   });
 
   it('auto-detects the data format from the request and lets the user override it', async () => {
-    captureGenerate();
     const xml: ParsedCurl = { ...post, headers: { 'Content-Type': 'application/xml' }, data: '<user><name>x</name></user>' };
     renderWithProviders(<Harness parsed={xml} />);
     await pickFull();
@@ -133,11 +133,10 @@ describe('restored options (QR-2, QR-4, QR-5, T20)', () => {
     expect(screen.queryByText(/Auto-detected/)).not.toBeInTheDocument();
     await generate();
     await screen.findByText('Generated Code', { exact: true });
-    expect(captured.body!.config.dataFormat).toBe('both');
+    expect(lastConfig().dataFormat).toBe('both');
   });
 
   it('sends the response time check and test groups', async () => {
-    captureGenerate();
     renderWithProviders(<Harness parsed={post} />);
     await pickFull();
     await openAdvanced();
@@ -148,18 +147,17 @@ describe('restored options (QR-2, QR-4, QR-5, T20)', () => {
     await user.type(screen.getByLabelText('Test groups'), 'smoke, api');
     await generate();
     await screen.findByText('Generated Code', { exact: true });
-    expect(captured.body!.config).toMatchObject({ assertResponseTime: true, maxResponseTimeMs: 750, testGroups: ['smoke', 'api'] });
+    expect(lastConfig()).toMatchObject({ assertResponseTime: true, maxResponseTimeMs: 750, testGroups: ['smoke', 'api'] });
   });
 
   it.each(['GET', 'DELETE', 'HEAD'])('disables POJO generation for %s and never sends it', async (method) => {
-    captureGenerate();
     renderWithProviders(<Harness parsed={{ ...post, method, data: undefined }} />);
     await pickFull();
     expect(screen.getByRole('checkbox', { name: 'Generate POJO Classes' })).toBeDisabled();
     expect(screen.getByText('Not available for GET/DELETE/HEAD')).toBeInTheDocument();
     await generate();
     await screen.findByText('Generated Code', { exact: true });
-    expect(captured.body!.config.needPojo).toBe(false);
+    expect(lastConfig().needPojo).toBe(false);
   });
 
   it('keeps POJO generation for POST', async () => {
@@ -169,7 +167,6 @@ describe('restored options (QR-2, QR-4, QR-5, T20)', () => {
   });
 
   it('forces a dependencies-only POM for Method-only', async () => {
-    captureGenerate();
     renderWithProviders(<Harness parsed={post} />);
     await user.click(screen.getByLabelText(/Test Method Only/));
     await openAdvanced();
@@ -178,7 +175,7 @@ describe('restored options (QR-2, QR-4, QR-5, T20)', () => {
     expect(screen.queryByLabelText(/Group ID/)).not.toBeInTheDocument();
     await generate();
     await screen.findByText('Generated Code', { exact: true });
-    expect((captured.body!.config.pomConfig as { pomType: string }).pomType).toBe('dependencies_only');
+    expect((lastConfig().pomConfig as { pomType: string }).pomType).toBe('dependencies_only');
     expect(screen.getByRole('tab', { name: 'Dependencies (pom.xml)' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'testng.xml' })).not.toBeInTheDocument();
   });
@@ -196,8 +193,7 @@ describe('restored options (QR-2, QR-4, QR-5, T20)', () => {
     afterEach(() => vi.restoreAllMocks());
 
     it('offers testng.xml with a full POM and Download All saves every file', async () => {
-      captureGenerate();
-      renderWithProviders(<Harness parsed={post} />);
+        renderWithProviders(<Harness parsed={post} />);
       await pickFull();
       await user.click(screen.getByRole('checkbox', { name: 'Generate POJO Classes' }));
       await openAdvanced();
@@ -206,7 +202,7 @@ describe('restored options (QR-2, QR-4, QR-5, T20)', () => {
       await screen.findByText('Generated Code', { exact: true });
 
       await user.click(screen.getByRole('tab', { name: 'testng.xml' }));
-      expect(document.querySelector('pre')?.textContent).toContain('<class name="p.ApiTest"/>');
+      expect(document.querySelector('pre')?.textContent).toMatch(/<class name="([\w.]+\.)?ApiTest"\/>/);
       expect(screen.getByText(/runs testng\.xml/)).toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Download All' }));
@@ -214,7 +210,6 @@ describe('restored options (QR-2, QR-4, QR-5, T20)', () => {
     });
 
     it('lets a Method-only result be downloaded', async () => {
-      captureGenerate({ generated_code: '@Test\npublic void testApiRequest() {}' });
       renderWithProviders(<Harness parsed={post} />);
       await user.click(screen.getByLabelText(/Test Method Only/));
       await generate();
@@ -228,7 +223,6 @@ describe('restored options (QR-2, QR-4, QR-5, T20)', () => {
 
 describe('validation (QF-9)', () => {
   it('a hidden class name does not block Method-only generation', async () => {
-    captureGenerate();
     renderWithProviders(<Harness parsed={post} />);
     await pickFull();
     await user.clear(screen.getByLabelText(/Test Class Name/));
@@ -243,7 +237,6 @@ describe('validation (QF-9)', () => {
   });
 
   it('a POJO name left invalid with POJO unticked does not block Generate', async () => {
-    captureGenerate();
     renderWithProviders(<Harness parsed={post} />);
     await pickFull();
     const pojo = screen.getByRole('checkbox', { name: 'Generate POJO Classes' });
@@ -277,17 +270,13 @@ describe('failed generate (QU-7)', () => {
   it('shows the error in the pinned footer, outside the scrolling body, and scrolls it into view', async () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
-    server.use(
-      http.post('*/api/generate-from-parsed', () =>
-        HttpResponse.json({ success: false, error: { code: 'X', message: 'Backend exploded' } }),
-      ),
-    );
+    gen.fail = new Error('Generator exploded');
     renderWithProviders(<Harness parsed={post} />);
     await pickFull();
     await generate();
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/Backend exploded/);
+    expect(alert).toHaveTextContent(/Generator exploded/);
     const generateButton = screen.getByRole('button', { name: /^Generate Code$/ });
     const footer = generateButton.parentElement!.parentElement!;
     expect(footer).toContainElement(alert);
@@ -298,54 +287,7 @@ describe('failed generate (QU-7)', () => {
 });
 
 describe('closing and cancelling', () => {
-  /** A generate response the test releases by hand, so timing never depends on machine load. */
-  const held = () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
-    let requested!: () => void;
-    const arrived = new Promise<void>((r) => (requested = r));
-    server.use(
-      http.post('*/api/generate-from-parsed', async () => {
-        requested();
-        await gate;
-        return HttpResponse.json({ success: true, generated_code: 'public class Late {}' });
-      }),
-    );
-    return { release, arrived };
-  };
-
-  it('ignores a result that arrives after Cancel (QF-10)', async () => {
-    const response = held();
-    renderWithProviders(<Harness parsed={post} />);
-    await pickFull();
-    await generate();
-    expect(screen.getByText('Generating...')).toBeInTheDocument();
-    await response.arrived;
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    response.release();
-    await new Promise((r) => setTimeout(r, 200)); // let the late response be processed
-
-    await user.click(screen.getByRole('button', { name: 'reopen' }));
-    expect(await screen.findByText('Code Generation Configuration')).toBeInTheDocument();
-    expect(screen.queryByText('Generated Code', { exact: true })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Generate Code$/ })).toBeEnabled();
-  });
-
-  it('can stop waiting without closing', async () => {
-    const response = held();
-    renderWithProviders(<Harness parsed={post} />);
-    await pickFull();
-    await generate();
-    await response.arrived;
-    await user.click(screen.getByRole('button', { name: 'Stop waiting' }));
-    expect(screen.getByRole('button', { name: /^Generate Code$/ })).toBeEnabled();
-    response.release();
-    await new Promise((r) => setTimeout(r, 200));
-    expect(screen.queryByText('Generated Code', { exact: true })).not.toBeInTheDocument();
-  });
-
   it('keeps the result and the config when the dialog is closed with Esc and reopened (QU-24)', async () => {
-    captureGenerate();
     renderWithProviders(<Harness parsed={post} />);
     await pickFull();
     await user.clear(screen.getByLabelText(/Test Class Name/));
@@ -364,7 +306,6 @@ describe('closing and cancelling', () => {
   });
 
   it('drops a result that no longer matches the request after it is edited', async () => {
-    captureGenerate();
     const { rerender } = renderWithProviders(<Harness parsed={post} />);
     await pickFull();
     await generate();

@@ -1,8 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { http, HttpResponse } from 'msw';
-import { server } from '../mocks/server';
 import { detectDataFormat, getDataFormatLabel, getDataFormatDescription } from '@/lib/utils/dataFormatDetector';
-import { parseCurlBatch, parseCurlCommand } from '@/lib/utils/parseCurlBatch';
 import type { ParsedCurl } from '@/types/curl';
 
 const pc = (o: Record<string, unknown>) => o as unknown as ParsedCurl;
@@ -59,59 +56,5 @@ describe('detectDataFormat (table)', () => {
     expect(getDataFormatDescription('xml')).toContain('JAXB');
     expect(getDataFormatDescription('both')).toContain('Jackson');
     expect(getDataFormatDescription('both')).toContain('JAXB');
-  });
-});
-
-describe('parseCurlCommand / parseCurlBatch edges', () => {
-  const answer = (body: unknown, status = 200) => server.use(http.post('*/api/parse', () => HttpResponse.json(body as never, { status })));
-  it.each([
-    ['error as string', { success: false, error: 'bad cmd' }, 'bad cmd'],
-    ['error as object', { success: false, error: { message: 'obj' } }, 'obj'],
-    ['error object without message', { success: false, error: { code: 'x' } }, 'Failed to parse cURL'],
-    ['empty error string', { success: false, error: '' }, 'Failed to parse cURL'],
-    ['no error', { success: false }, 'Failed to parse cURL'],
-    ['success without data', { success: true }, 'The parser returned no data for this command'],
-    ['data is a string', { success: true, data: 'x' }, 'The parser returned no data for this command'],
-    ['data is null', { success: true, data: null }, 'The parser returned no data for this command'],
-    ['empty array', { success: true, data: [] }, 'The parser returned no data for this command'],
-  ])('%s', async (_n, body, message) => {
-    answer(body);
-    expect(await parseCurlCommand('curl x')).toEqual({ ok: false, message });
-  });
-  it('an array response yields its first element; an object response is used as is', async () => {
-    answer({ success: true, data: [{ method: 'GET', n: 1 }, { n: 2 }] });
-    expect(await parseCurlCommand('curl x')).toEqual({ ok: true, parsed: { method: 'GET', n: 1 } });
-    answer({ success: true, data: { n: 3 } });
-    expect(await parseCurlCommand('curl x')).toEqual({ ok: true, parsed: { n: 3 } });
-  });
-  it('marks retryable failures (gateway / network) but not plain rejections', async () => {
-    server.use(http.post('*/api/parse', () => new HttpResponse('<html/>', { status: 502, headers: { 'content-type': 'text/html' } })));
-    const gateway = await parseCurlCommand('curl x');
-    expect(gateway).toMatchObject({ ok: false, retryable: true });
-    answer({ error: { message: 'nope' } }, 400);
-    expect(await parseCurlCommand('curl x')).toEqual({ ok: false, message: 'nope', retryable: false });
-  });
-  it('the request carries the command text verbatim, including unicode and very long input', async () => {
-    const seen: string[] = [];
-    server.use(http.post('*/api/parse', async ({ request }) => {
-      seen.push(((await request.json()) as { curl: string }).curl);
-      return HttpResponse.json({ success: true, data: { method: 'GET' } });
-    }));
-    const long = "curl 'https://a.test/?q=" + 'é🔑'.repeat(20_000) + "'";
-    await parseCurlCommand(long);
-    expect(seen[0]).toBe(long);
-  });
-  it('batch: failures carry retryable only when set, keep input order and use the fallback message', async () => {
-    server.use(http.post('*/api/parse', async ({ request }) => {
-      const { curl } = (await request.json()) as { curl: string };
-      if (curl.includes('gateway')) return new HttpResponse('<html/>', { status: 503, headers: { 'content-type': 'text/html' } });
-      if (curl.includes('reject')) return HttpResponse.json({ success: false }, { status: 200 });
-      return HttpResponse.json({ success: true, data: { method: 'GET', url: curl } });
-    }));
-    const out = await parseCurlBatch(['curl ok1', 'curl gateway', 'curl reject', 'curl ok2']);
-    expect(out.items.map((i) => i.originalCurl)).toEqual(['curl ok1', 'curl ok2']);
-    expect(out.failures.map((f) => f.index)).toEqual([1, 2]);
-    expect(out.failures[0]).toMatchObject({ retryable: true, curl: 'curl gateway' });
-    expect(out.failures[1]).toEqual({ index: 2, curl: 'curl reject', message: 'Failed to parse cURL' });
   });
 });

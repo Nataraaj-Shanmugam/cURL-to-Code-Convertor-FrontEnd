@@ -7,9 +7,7 @@ import NotFound from "@/pages/NotFound";
 import Feedback from "@/pages/Feedback";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { Toaster } from "sonner";
-import { BackendStatusProvider } from "@/contexts/BackendStatusContext";
 import RouteEffects from "@/components/layout/RouteEffects";
-import RateLimitNotice from "@/components/layout/RateLimitNotice";
 import { PageHeadingLevelProvider } from "@/components/layout/PageHeading";
 
 const Playground = lazy(() => import("@/pages/Playground"));
@@ -50,8 +48,6 @@ export default function App() {
   return (
     <ErrorBoundary>
     <ThemeProvider attribute="class" defaultTheme="system" storageKey="ui-theme">
-      {/* Inside App (not main.tsx) so it works with either router setup; starts the wake-up check on every route. */}
-      <BackendStatusProvider>
       <AppLayout>
         <RouteEffects />
         <div key={location.pathname} className="animate-page-enter">
@@ -67,9 +63,7 @@ export default function App() {
           </Suspense>
         </div>
       </AppLayout>
-      </BackendStatusProvider>
       <Toaster richColors position="top-right" />
-      <RateLimitNotice />
     </ThemeProvider>
     </ErrorBoundary>
   );
