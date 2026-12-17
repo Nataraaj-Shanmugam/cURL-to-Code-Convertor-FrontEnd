@@ -6,7 +6,6 @@ import {
   encodePath,
   getAtPath,
   setAtPath,
-  toBracketPath,
   toPathId,
 } from '@/lib/utils/fieldPath';
 
@@ -56,9 +55,4 @@ describe('fieldPath', () => {
     expect(paths.sort(compareForDeletion)).toEqual([['p', '10'], ['p', '2'], ['p', '1']]);
   });
 
-  it('renders the body API notation with brackets for array items', () => {
-    const body = { items: [{ sku: 'X1' }], 'a.b': 1 };
-    expect(toBracketPath(body, ['items', '0', 'sku'])).toBe('items[0].sku');
-    expect(toBracketPath(body, ['a.b'])).toBe('a.b');
-  });
 });

@@ -1,33 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
 import FeedbackDialog from '@/components/features/feedback/FeedbackDialog';
 import { render } from '../test-utils';
-import { server } from '../mocks/server';
 
-const feedbackEndpoint = '*/api/feedback';
 const DETAILS = 'The export button does nothing when I click it.';
 
 function renderDialog(props: Partial<React.ComponentProps<typeof FeedbackDialog>> = {}) {
-  return render(
-    <FeedbackDialog
-      open={true}
-      onOpenChange={vi.fn()}
-      {...props}
-    />
-  );
-}
-
-function capture(response: Record<string, unknown> = { success: true }) {
-  const captured: { payload: Record<string, unknown> } = { payload: {} };
-  server.use(
-    http.post(feedbackEndpoint, async ({ request }) => {
-      captured.payload = (await request.json()) as Record<string, unknown>;
-      return HttpResponse.json(response);
-    }),
-  );
-  return captured;
+  return render(<FeedbackDialog open={true} onOpenChange={vi.fn()} {...props} />);
 }
 
 /** Fills the two required fields the way a user would. */
@@ -36,7 +16,14 @@ async function fillRequired(user: ReturnType<typeof userEvent.setup>, details = 
   await user.type(screen.getByLabelText(/Details/), details);
 }
 
-const submit = () => screen.getByRole('button', { name: /Submit Feedback/i });
+const review = () => screen.getByRole('button', { name: /Review feedback/i });
+const issueLink = () => screen.getByRole('link', { name: /Open GitHub issue/i });
+
+/** The title and body the GitHub link would prefill. */
+function sentIssue() {
+  const url = new URL(issueLink().getAttribute('href')!);
+  return { url, title: url.searchParams.get('title') ?? '', body: url.searchParams.get('body') ?? '' };
+}
 
 describe('FeedbackDialog', () => {
   describe('rendering', () => {
@@ -62,76 +49,118 @@ describe('FeedbackDialog', () => {
       expect(document.querySelector('[aria-live="polite"]')).toBeInTheDocument();
     });
 
-    it("offers production's category, details and email fields", () => {
+    it('offers the category and details fields, and no email (issues are public)', () => {
       renderDialog();
       const categories = within(screen.getByRole('radiogroup', { name: /Category/ }));
       for (const label of ['UI/UX issue', 'Functionality bug', 'Performance issue', 'Feature request', 'Documentation', 'Other']) {
         expect(categories.getByRole('radio', { name: label })).toBeInTheDocument();
       }
       expect(screen.getByLabelText(/Details/)).toBeRequired();
-      expect(screen.getByLabelText(/Email/i)).toHaveAttribute('type', 'email');
+      expect(screen.queryByLabelText(/Email/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/becomes a public GitHub issue/i)).toBeInTheDocument();
     });
 
-    it('does not lock Submit behind the rating: only category and details are required', () => {
+    it('does not lock Review behind the rating: only category and details are required', () => {
       renderDialog();
-      expect(submit()).toBeEnabled();
+      expect(review()).toBeEnabled();
     });
   });
 
-  describe('validation (as on production)', () => {
-    it('asks for a category first, and sends nothing', async () => {
-      let requests = 0;
-      server.use(http.post(feedbackEndpoint, () => { requests++; return HttpResponse.json({ success: true }); }));
+  describe('validation', () => {
+    it('asks for a category first, and shows no preview', async () => {
       const user = userEvent.setup();
       renderDialog();
-      await user.click(submit());
+      await user.click(review());
       expect(await screen.findByRole('alert')).toHaveTextContent('Please select a feedback category');
-      expect(requests).toBe(0);
+      expect(screen.queryByRole('link', { name: /Open GitHub issue/i })).not.toBeInTheDocument();
     });
 
     it('asks for details, then for at least 10 characters', async () => {
       const user = userEvent.setup();
       renderDialog();
       await user.click(screen.getByRole('radio', { name: 'Feature request' }));
-      await user.click(submit());
+      await user.click(review());
       expect(await screen.findByRole('alert')).toHaveTextContent('Please provide feedback details');
       await user.type(screen.getByLabelText(/Details/), 'too short');
-      await user.click(submit());
+      await user.click(review());
       expect(await screen.findByRole('alert')).toHaveTextContent('Please provide at least 10 characters of feedback');
+      await user.type(screen.getByLabelText(/Details/), ' but now long enough');
+      await user.click(review());
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
 
-  describe('payload', () => {
-    it("matches production's contract: { email, category, details, metadata }", async () => {
-      const captured = capture();
+  describe('review step', () => {
+    it('shows the issue before anything is sent, and the link opens it in a new tab on GitHub', async () => {
       const user = userEvent.setup();
       renderDialog();
       await fillRequired(user);
-      await user.click(submit());
-      await waitFor(() => expect(captured.payload.category).toBe('bug'));
-      expect(captured.payload).toMatchObject({ email: '', category: 'bug', details: DETAILS });
-      expect(captured.payload.metadata).toEqual({
-        userAgent: expect.any(String),
-        pageUrl: expect.stringContaining('http'),
-        timestamp: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-        screenResolution: expect.stringMatching(/^\d+x\d+$/),
-      });
-      // Optional extras are absent unless the user chose them.
-      expect(captured.payload).not.toHaveProperty('rating');
-      expect(captured.payload).not.toHaveProperty('comment');
-      expect(captured.payload).not.toHaveProperty('curl_command');
+      await user.click(review());
+
+      expect(screen.getByRole('heading', { name: 'Check what will be sent' })).toHaveFocus();
+      const preview = screen.getByRole('region', { name: 'Feedback preview' });
+      expect(preview.textContent).toContain('[Functionality bug] The export button does nothing');
+      expect(preview.textContent).toContain(DETAILS);
+
+      const { url, title, body } = sentIssue();
+      expect(url.origin + url.pathname).toBe('https://github.com/Nataraaj-Shanmugam/cURL-to-Code-Convertor-FrontEnd/issues/new');
+      expect(title).toBe(`[Functionality bug] ${DETAILS}`);
+      expect(body).toContain('**Category:** Functionality bug');
+      expect(body).not.toContain('**Rating:**');
+      expect(preview.textContent).toContain(body.split('\n')[0]!);
+      expect(issueLink()).toHaveAttribute('target', '_blank');
+      expect(issueLink()).toHaveAttribute('rel', 'noopener noreferrer');
     });
 
-    it('includes the email and the rating when given', async () => {
-      const captured = capture();
+    it('includes the rating when given', async () => {
       const user = userEvent.setup();
       renderDialog();
       await fillRequired(user);
-      await user.type(screen.getByLabelText(/Email/i), ' me@example.com ');
       await user.click(screen.getByRole('radio', { name: /Great.*4 out of 5/i }));
-      await user.click(submit());
-      await waitFor(() => expect(captured.payload.rating).toBe(4));
-      expect(captured.payload.email).toBe('me@example.com');
+      await user.click(review());
+      expect(sentIssue().body).toContain('**Rating:** 4 of 5 (Great)');
+    });
+
+    it('redacts secrets typed into the details', async () => {
+      const token = ['ghp', 'A'.repeat(36)].join('_');
+      const user = userEvent.setup();
+      renderDialog();
+      await fillRequired(user, `It fails with my token ${token} in the header.`);
+      await user.click(review());
+      expect(sentIssue().body).not.toContain(token);
+      expect(screen.getByRole('region', { name: 'Feedback preview' }).textContent).not.toContain(token);
+    });
+
+    it('goes back to the form with everything kept', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await fillRequired(user);
+      await user.click(review());
+      await user.click(screen.getByRole('button', { name: /Back to edit/i }));
+      expect(screen.getByLabelText(/Details/)).toHaveValue(DETAILS);
+      expect(screen.getByRole('radio', { name: 'Functionality bug' })).toBeChecked();
+    });
+
+    it('copies the full text', async () => {
+      const user = userEvent.setup();
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+      renderDialog();
+      await fillRequired(user);
+      await user.click(review());
+      await user.click(screen.getByRole('button', { name: /Copy text/i }));
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining(`[Functionality bug] ${DETAILS}\n\n**Category:**`));
+    });
+
+    it('warns when the link had to be cut, while the preview keeps everything', async () => {
+      const user = userEvent.setup();
+      const code = 'x'.repeat(12000);
+      renderDialog({ generatedCode: code });
+      await user.click(screen.getByRole('checkbox', { name: /Include my generated code/i }));
+      await fillRequired(user);
+      await user.click(review());
+      expect(screen.getByText(/too long for a GitHub link/i)).toBeInTheDocument();
+      expect(issueLink().getAttribute('href')!.length).toBeLessThanOrEqual(7500);
+      expect(screen.getByRole('region', { name: 'Feedback preview' }).textContent).toContain(code);
     });
   });
 
@@ -144,7 +173,15 @@ describe('FeedbackDialog', () => {
       renderDialog({ curlCommand: curl, generatedCode: code });
       const box = screen.getByRole('checkbox', { name: /Include my cURL command and generated code/i });
       expect(box).not.toBeChecked();
-      expect(screen.getByText(/redacted before anything is sent/i)).toBeInTheDocument();
+      expect(screen.getByText(/replaced before you see the preview/i)).toBeInTheDocument();
+    });
+
+    it('labels the checkbox for what there is to attach', () => {
+      const { unmount } = renderDialog({ curlCommand: curl });
+      expect(screen.getByRole('checkbox', { name: /^Include my cURL command/i })).toBeInTheDocument();
+      unmount();
+      renderDialog({ generatedCode: code });
+      expect(screen.getByRole('checkbox', { name: /Include my generated code/i })).toBeInTheDocument();
     });
 
     it('does not show the checkbox when there is nothing to attach', () => {
@@ -152,43 +189,32 @@ describe('FeedbackDialog', () => {
       expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     });
 
-    it('sends only the form fields by default', async () => {
-      const captured = capture();
+    it('leaves the request out by default', async () => {
       const user = userEvent.setup();
       renderDialog({ curlCommand: curl, generatedCode: code });
       await fillRequired(user);
-      await user.click(submit());
-      await waitFor(() => expect(captured.payload.category).toBe('bug'));
-      expect(captured.payload).not.toHaveProperty('curl_command');
-      expect(captured.payload).not.toHaveProperty('generated_code');
-      expect(JSON.stringify(captured.payload)).not.toContain(TOKEN);
+      await user.click(review());
+      const { body } = sentIssue();
+      expect(body).not.toContain('### cURL command');
+      expect(body).not.toContain('### Generated code');
+      expect(body).not.toContain(TOKEN);
     });
 
-    it('attaches redacted cURL and code once opted in', async () => {
-      const captured = capture();
+    it('attaches the redacted cURL and code once opted in, in the preview and the link alike', async () => {
       const user = userEvent.setup();
       renderDialog({ curlCommand: curl, generatedCode: code, knownSecrets: [TOKEN] });
       await user.click(screen.getByRole('checkbox', { name: /Include my cURL command/i }));
       await fillRequired(user);
-      await user.click(submit());
-      await waitFor(() => expect(captured.payload.curl_command).toBeTruthy());
+      await user.click(review());
 
-      const sent = JSON.stringify(captured.payload);
-      for (const secret of [TOKEN, 'KEY-123456', 'hunter22', 'admin:']) expect(sent).not.toContain(secret);
-      expect(captured.payload.curl_command).toContain('Authorization: Bearer [REDACTED]');
-      expect(captured.payload.generated_code).toContain('.queryParam("api_key", "[REDACTED]")');
-      expect(captured.payload.generated_code).toContain('.get("/x")');
-    });
-
-    it('previews exactly the redacted text that will be attached', async () => {
-      const user = userEvent.setup();
-      renderDialog({ curlCommand: curl });
-      expect(screen.queryByText(/Preview what will be attached/i)).not.toBeInTheDocument();
-      await user.click(screen.getByRole('checkbox', { name: /Include my cURL command/i }));
-      await user.click(screen.getByText(/Preview what will be attached/i));
-      const preview = screen.getByRole('region', { name: /Attached request preview/i });
-      expect(preview.textContent).toContain('[REDACTED]');
-      expect(preview.textContent).not.toContain(TOKEN);
+      const { body } = sentIssue();
+      const preview = screen.getByRole('region', { name: 'Feedback preview' }).textContent ?? '';
+      for (const text of [body, preview]) {
+        for (const secret of [TOKEN, 'KEY-123456', 'hunter22', 'admin:']) expect(text).not.toContain(secret);
+        expect(text).toContain('Authorization: Bearer [REDACTED]');
+        expect(text).toContain('.queryParam("api_key", "[REDACTED]")');
+        expect(text).toContain('.get("/x")');
+      }
     });
 
     it('resets the opt-in when the dialog is closed', async () => {
@@ -212,32 +238,20 @@ describe('FeedbackDialog', () => {
     });
   });
 
-  describe('submission', () => {
-    it('shows success state after successful submission', async () => {
-      capture({ success: true, message: 'Thank you!' });
+  describe('opening the issue', () => {
+    it('thanks the user and says the issue still has to be submitted on GitHub', async () => {
       const user = userEvent.setup();
-      renderDialog();
+      const onOpenChange = vi.fn();
+      renderDialog({ onOpenChange });
       await fillRequired(user);
-      await user.click(submit());
+      await user.click(review());
+      issueLink().addEventListener('click', (e) => e.preventDefault());
+      await user.click(issueLink());
       expect(await screen.findByText('Thank you!')).toBeInTheDocument();
-    });
-
-    it('shows error from server', async () => {
-      capture({ success: false, message: 'Rate limit exceeded' });
-      const user = userEvent.setup();
-      renderDialog();
-      await fillRequired(user);
-      await user.click(submit());
-      expect(await screen.findByText('Rate limit exceeded')).toBeInTheDocument();
-    });
-
-    it("shows the backend's error.message like production does", async () => {
-      capture({ success: false, error: { message: 'Details too long' } });
-      const user = userEvent.setup();
-      renderDialog();
-      await fillRequired(user);
-      await user.click(submit());
-      expect(await screen.findByText('Details too long')).toBeInTheDocument();
+      expect(screen.getByText(/Submit the issue there/i)).toBeInTheDocument();
+      // The footer button, not the dialog's corner X (both are named Close).
+      await user.click(screen.getAllByRole('button', { name: 'Close' }).find((b) => b.textContent === 'Close')!);
+      expect(onOpenChange).toHaveBeenCalledWith(false);
     });
   });
 

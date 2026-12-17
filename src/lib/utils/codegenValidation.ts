@@ -5,7 +5,7 @@
 
 const JAVA_IDENTIFIER = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
 
-/** Reserved words and literals: valid identifier syntax, but the compiler (and the backend) reject them. */
+/** Reserved words and literals: valid identifier syntax, but the compiler rejects them. */
 const JAVA_KEYWORDS = new Set([
   "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue",
   "default", "do", "double", "else", "enum", "extends", "final", "finally", "float", "for", "goto", "if",

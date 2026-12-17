@@ -58,7 +58,8 @@ function FeedbackDialog({
                             <CheckCircle2 className="w-8 h-8 text-primary" aria-hidden="true" />
                         </div>
                         <p className="text-sm text-muted-foreground text-center">
-                            Your feedback helps us improve cURLCraft Assured.
+                            GitHub opened in a new tab. Submit the issue there to send your
+                            feedback; nothing was sent from here.
                         </p>
                         <Button variant="outline" onClick={() => handleOpenChange(false)}>
                             Close

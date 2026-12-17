@@ -1,4 +1,4 @@
-/** Shared helpers for the perf scripts: preview server, browser, mocked backend, payloads, in-page probes. */
+/** Shared helpers for the perf scripts: preview server, browser, scenario cURL commands, in-page probes. */
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +7,6 @@ import { chromium } from '@playwright/test';
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const PORT = Number(process.env.PERF_PORT ?? 4399);
 export const ORIGIN = `http://127.0.0.1:${PORT}`;
-export const API = 'http://127.0.0.1:8000'; // baked into the perf build; every call is intercepted
 
 export const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 export const pctile = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)] : NaN; };
@@ -33,13 +32,12 @@ export async function startPreview(dist = process.env.PERF_DIST ?? 'dist-perf') 
 
 export const launch = () => chromium.launch({ args: ['--enable-precise-memory-info', '--js-flags=--expose-gc', '--disable-dev-shm-usage'] });
 
-// ── payloads (what the backend returns for /api/parse) ──────────────────────
-const baseParsed = (extra = {}) => ({
-  method: 'POST', url: 'https://api.example.com/users', base_url: 'https://api.example.com', endpoint: '/users',
-  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.token' },
-  data: { name: 'John Doe', email: 'john@example.com', address: { city: 'New York', zip: '10001' } },
-  query_params: { page: '1', limit: '10' }, ...extra,
-});
+// ── scenarios: real cURL commands, parsed on the page ──────────────────────
+const BASE_CURL =
+  'curl -X POST "https://api.example.com/users?page=1&limit=10" -H "Content-Type: application/json" -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.token"';
+const RICH_BODY = { name: 'John Doe', email: 'john@example.com', address: { city: 'New York', zip: '10001' } };
+/** BASE_CURL with extra arguments; `body` is sent with -d (JSON text never holds a single quote here). */
+const curlWith = (extra, body = JSON.stringify(RICH_BODY)) => `${BASE_CURL}${extra} -d '${body}'`;
 
 /** 40 groups x 49 leaves + 40 containers = 2000 nodes. */
 export function body2000() {
@@ -61,45 +59,23 @@ export function jsonText(bytes) {
   return `{"items":[${parts.join(',')}]}`;
 }
 
+/** Each scenario's `curl()` builds its command on demand (the 5 MB one is only built when run). */
 export const SCENARIOS = {
-  baseline: { curl: 'curl -X POST https://api.example.com/users -H "Content-Type: application/json" # perf-scenario:baseline', parsed: () => baseParsed() },
+  baseline: { curl: () => curlWith('') },
   headers500: {
-    curl: 'curl https://api.example.com/users # perf-scenario:headers500',
-    parsed: () => baseParsed({ headers: { 'Content-Type': 'application/json', ...Object.fromEntries(Array.from({ length: 499 }, (_, i) => [`X-Perf-Header-${String(i).padStart(3, '0')}`, `value-${i}-${'x'.repeat(40)}`])) } }),
+    curl: () => curlWith(Array.from({ length: 499 }, (_, i) => ` -H "X-Perf-Header-${String(i).padStart(3, '0')}: value-${i}-${'x'.repeat(40)}"`).join('')),
   },
-  body2000: { curl: 'curl https://api.example.com/users # perf-scenario:body2000', parsed: () => baseParsed({ data: body2000() }) },
-  // The backend returns `-d '{...}'` as a JSON *string*; the editor parses it.
-  body5mb: { curl: 'curl https://api.example.com/users # perf-scenario:body5mb', parsed: () => baseParsed({ data: jsonText(5 * 1024 * 1024) }) },
+  body2000: { curl: () => curlWith('', JSON.stringify(body2000())) },
+  body5mb: { curl: () => curlWith('', jsonText(5 * 1024 * 1024)) },
 };
 export const BATCH_SIZE = 25;
 export const batchCurl = (i) => `curl -X POST "https://api.example.com/items/${i}" -H "Content-Type: application/json" -H "X-Item: ${i}" -d '{"id":${i},"name":"item ${i}"}'`;
-const batchParsed = (i) => baseParsed({ url: `https://api.example.com/items/${i}`, endpoint: `/items/${i}`, headers: { 'Content-Type': 'application/json', 'X-Item': String(i) }, data: { id: i, name: `item ${i}` } });
 
-// ── mocked backend ───────────────────────────────────────────────────────────
-const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
-const bodyCache = new Map();
-export async function mockBackend(page) {
-  await page.route(`${API}/**`, async (route) => {
-    const req = route.request();
-    const url = new URL(req.url());
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
-    const json = (status, obj) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: typeof obj === 'string' ? obj : JSON.stringify(obj) });
-    if (/\/(api\/)?health$/.test(url.pathname)) return json(200, { status: 'healthy' });
-    if (url.pathname === '/api/parse') {
-      const { curl = '' } = JSON.parse(req.postData() ?? '{}');
-      const sc = /perf-scenario:(\w+)/.exec(curl)?.[1];
-      if (sc && SCENARIOS[sc]) {
-        if (!bodyCache.has(sc)) bodyCache.set(sc, JSON.stringify({ success: true, data: SCENARIOS[sc].parsed() }));
-        return json(200, bodyCache.get(sc));
-      }
-      const idx = Number(/items\/(\d+)/.exec(curl)?.[1] ?? 0);
-      return json(200, { success: true, data: batchParsed(idx) });
-    }
-    if (url.pathname === '/api/generate-from-parsed') {
-      return json(200, { success: true, generated_code: 'public class PerfTest {}', warnings: [] });
-    }
-    return json(404, { success: false, error: { message: 'not mocked' } });
-  });
+/** The app has no back end: any request to an /api/ path is aborted, and counted so a run can report it. */
+export async function blockBackend(page) {
+  const tried = [];
+  await page.route(/\/api\//, (route) => { tried.push(route.request().url()); return route.abort(); });
+  return tried;
 }
 
 // ── in-page probes ──────────────────────────────────────────────────────────
@@ -129,8 +105,8 @@ export async function newPage(browser, { cpuThrottle = 1, viewport = { width: 13
   page.setDefaultTimeout(180_000);
   const cdp = await context.newCDPSession(page);
   if (cpuThrottle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuThrottle });
-  await mockBackend(page);
-  return { page, cdp, context };
+  const backendCalls = await blockBackend(page);
+  return { page, cdp, context, backendCalls };
 }
 
 /** Forced-GC heap in MB plus DOM node count and cumulative script/layout/style time (CDP Performance domain). */

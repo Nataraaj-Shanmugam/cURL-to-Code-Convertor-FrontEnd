@@ -1,6 +1,6 @@
 {
-  "name": "cURLCraft Assured",
-  "short_name": "cURLCraft",
+  "name": "Curl Craft Assured",
+  "short_name": "Curl Craft",
   "description": "Transform cURL commands into production-ready REST Assured tests.",
   "start_url": "/",
   "scope": "/",

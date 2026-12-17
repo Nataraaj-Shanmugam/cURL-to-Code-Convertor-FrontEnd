@@ -1,6 +1,6 @@
 export const RATING_LABELS = ["", "Poor", "Fair", "Good", "Great", "Excellent"] as const;
 
-/** Values are the backend's category codes (production contract); do not rename them. */
+/** Category codes. The label is what a feedback issue shows. */
 export const FEEDBACK_CATEGORIES = [
   { value: "ui_ux", label: "UI/UX issue" },
   { value: "bug", label: "Functionality bug" },

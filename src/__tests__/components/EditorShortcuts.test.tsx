@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import ParsedCurlEditor from '@/components/features/curl/ParsedCurlEditor';
 import CurlPlayground from '@/components/features/curl/CurlPlayground';
 import { render, renderWithProviders } from '../test-utils';
-import { mockParsedCurl } from '../mocks/handlers';
+import { mockParsedCurl } from '../fixtures/parsedCurl';
 import type { ParsedCurl } from '@/types/curl';
 
 const mockNavigate = vi.fn();

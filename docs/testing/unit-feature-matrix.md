@@ -2,9 +2,26 @@
 
 Each unit-level feature or rule and the test file(s) that assert it. Paths are under `src/__tests__/`.
 Run everything with `npm run test:coverage` (thresholds: 90% statements, branches, functions, lines).
-Tests marked **BUG** use `it.fails` and document a defect (see the bottom of this file).
 
-## Parsers (`lib/parsers`)
+## cURL parser (`lib/curl`)
+| Feature / rule | Tests |
+|---|---|
+| Tokenizing, flags, URL/base/endpoint split, query, cookies, bodies, -k, PowerShell and cmd pastes, golden outputs | `parsers/curlParserGolden.test.ts`, `parsers/curlParserFixes.test.ts` |
+| Batch parsing (order, per-command failures) | `utils/parseCurlBatch.test.ts` |
+
+## Code generation (`lib/codegen`)
+| Feature / rule | Tests |
+|---|---|
+| Request model, secrets as env vars, helpers | `codegen/modelAndHelpers.test.ts` |
+| REST Assured emitter (full class, method only, POJO, assertions, logging, -k, POM, testng.xml), golden outputs | `codegen/restAssured.test.ts`, `codegen/generatorGolden.test.ts` |
+| Batch generation (one class, unique names, failures, POM, env example) and the web worker protocol | `codegen/batch.test.ts`, `components/BatchCodeGenerationCancel.test.tsx` |
+
+## Feedback (`lib/feedback`)
+| Feature / rule | Tests |
+|---|---|
+| GitHub issue title, body and link; length limit and truncation; redacted input | `feedback/issue.test.ts`, `pages/Feedback.test.tsx`, `components/FeedbackDialog.test.tsx` |
+
+## Parsers for imports (`lib/parsers`)
 | Feature / rule | Tests |
 |---|---|
 | Format detection (Postman by id, schema URL, info+item; OpenAPI/Swagger; unknown) | `parsers/importers.test.ts`, `parsers/postmanParserEdges.test.ts` |
@@ -33,35 +50,23 @@ Tests marked **BUG** use `it.fails` and document a defect (see the bottom of thi
 | URL building (path params, query, mask tokens, encoding) | `utils/urlBuilder.test.ts`, `utils/urlAndPathEdges.test.ts` |
 | URL/part sync, normalisation, splitting | `utils/requestUrl.test.ts`, `utils/urlAndPathEdges.test.ts` |
 | cURL reconstruction (methods, -k, -L, proxy, credentials, headers, cookies, body, form) | `utils/curlReconstructor.test.ts`, `utils/curlReconstructorEdges.test.ts` |
-| Diff engine (added/removed/modified, key escaping, JSON-string data) | `hooks/useParsedCurlEditorPaths.test.ts`, `utils/batchDiffShortcutsNotify.test.ts` (**BUG FE-UNIT-01**) |
-| Code generation requests, validation, chunk-load recovery, env guard | `utils/codeGeneration.test.ts`, `utils/codegenValidation.test.ts`, `utils/chunkLoadRecovery.test.ts`, `scripts/envGuard.test.ts` |
+| Diff engine (added/removed/modified, key escaping, JSON-string data) | `hooks/useParsedCurlEditorPaths.test.ts`, `utils/batchDiffShortcutsNotify.test.ts` |
+| Code generation form, config, result files, validation, chunk-load recovery | `utils/codeGeneration.test.ts`, `utils/codegenValidation.test.ts`, `utils/chunkLoadRecovery.test.ts` |
+| Production CSP meta tag | `scripts/cspMeta.test.ts` |
 | Data format detection (JSON/XML/both, URL guess, labels) | `utils/dataFormatDetector.test.ts`, `utils/formatAndBatchEdges.test.ts` |
-| Batch parsing (concurrency, order, failures, retryable) | `utils/parseCurlBatch.test.ts`, `utils/formatAndBatchEdges.test.ts` |
 | Keyboard shortcut guards; toast and clipboard helpers | `utils/batchDiffShortcutsNotify.test.ts` |
-| Deep equality, insecure flag, env aliases | `utils/deepEqual.test.ts`, `utils/insecureFlag.test.ts`, `utils/envAliases.test.ts` |
+| Deep equality, insecure flag | `utils/deepEqual.test.ts`, `utils/insecureFlag.test.ts` |
 
-## API client (`lib/api`)
+## Hooks and components
 | Feature / rule | Tests |
 |---|---|
-| Error mapping (structured, HTML, empty, non-JSON), status text | `api/apiClient.test.ts`, `api/apiClientEdges.test.ts` |
-| Retry, backoff, Retry-After, timeouts, cold-start floor, abort, liveness signals | `api/apiClient.test.ts`, `api/apiClientEdges.test.ts` |
-| `curlApi.generateFromParsed`, error message extraction | `api/apiClientEdges.test.ts`, `api/backendIntegration.test.ts` |
-
-## Hooks, context and components
-| Feature / rule | Tests |
-|---|---|
-| Section manager (open sections, add entry, duplicates, forbidden keys, new section) | `hooks/useSectionManager.test.ts` (**BUG FE-UNIT-02**) |
-| Body API mirror (paths, loading, errors, disabled) | `hooks/useBodyApi.test.ts` (**BUG FE-UNIT-03**) |
+| Section manager (open sections, add entry, duplicates, forbidden keys, new section) | `hooks/useSectionManager.test.ts` |
+| Body edits stay on the page, with no network call | `hooks/useParsedCurlEditorBodyEdits.test.ts`, `components/ParsedCurlEditor.test.tsx` |
 | Editor state, batch editor, parsed-curl editor hooks | `hooks/useEditorState.test.ts`, `hooks/useBatchEditor.test.ts`, `hooks/useParsedCurlEditor*.test.ts` |
-| Backend status reducer, provider, no-provider default | `contexts/BackendStatusContext.test.tsx`, `components/SmallUnits.test.tsx` |
+| Parsing and generating send nothing over the network | `components/CurlPlayground.test.tsx`, `components/CodeGenerationDialog.test.tsx` |
 | Import dialog (select, deselect, env file, size limit, close/reset, single vs multiple) | `components/ImportDialog.test.tsx`, `components/ImportDialogFlows.test.tsx` |
 | Theme provider, nav theme toggle, error boundary reload, dropdown shortcut | `components/SmallUnits.test.tsx`, `components/ErrorBoundary.test.tsx` |
 | Editor, playground, code-generation dialogs, feedback, pages | the remaining files under `components/` and `pages/` |
-
-## Known defects found (tests are `it.fails`)
-- **FE-UNIT-01 (low)** `computeDiff` never normalises a JSON-string `data` field when called from the key loop, so a whitespace-only reformat shows as a change.
-- **FE-UNIT-02 (low)** "Add section" accepts `__proto__` (no forbidden-name check unlike "Add entry"); the request prototype is swapped and nothing is created.
-- **FE-UNIT-03 (low)** `useBodyApi`: `{ success: false, error: null }` throws on `null.message`; the user sees "Cannot read properties of null".
 
 ## Coverage exclusions (vite.config.ts)
 `src/main.tsx` (bootstrap only, covered by e2e), `src/types/**` and `*.d.ts` (types only), `src/__tests__/**` (test code).
