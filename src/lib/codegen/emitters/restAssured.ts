@@ -261,9 +261,10 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       .join(" + ");
   };
   const secretHeaders = model.headers.filter(([, v]) => hasSecret(v)).map(([n]) => n);
+  // A bearer token, or a Basic password read from the environment, travels in the Authorization header.
+  const basicSecret = model.auth?.type === "basic" && hasSecret(model.auth.password);
   if (
-    model.bearer &&
-    hasSecret(model.bearer) &&
+    ((model.bearer && hasSecret(model.bearer)) || basicSecret) &&
     !secretHeaders.some((h) => h.toLowerCase() === "authorization")
   )
     secretHeaders.push("Authorization");
@@ -550,7 +551,8 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       const user = javaString(a.user);
       const pw = jv(a.password);
       out.push(`${I}// Add ${a.type} authentication`);
-      if (a.type === "basic") out.push(`${I}${target}auth().basic(${user}, ${pw});`);
+      // preemptive(): send the header on the first request, as curl -u does, not only after a 401 challenge.
+      if (a.type === "basic") out.push(`${I}${target}auth().preemptive().basic(${user}, ${pw});`);
       else if (a.type === "digest") out.push(`${I}${target}auth().digest(${user}, ${pw});`);
       else if (a.type === "ntlm")
         out.push(`${I}${target}auth().ntlm(${user}, ${pw}, "", ${javaString(a.domain)});`);

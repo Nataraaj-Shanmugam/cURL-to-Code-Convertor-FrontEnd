@@ -369,7 +369,7 @@ export function redactProxyString(text: string, opts: RedactOptions = {}): strin
  * rule redacting the value keeps the URL and the flags after it (`Authorization: Bearer abc https://x.com`).
  */
 function splitShellValue(value: string): [string, string] {
-  const cut = /\s+(?=(?:https?:\/\/|-{1,2}[A-Za-z]))/.exec(value);
+  const cut = /(?<!\s)\s+(?=(?:https?:\/\/|-{1,2}[A-Za-z]))/.exec(value);
   return cut ? [value.slice(0, cut.index), value.slice(cut.index)] : [value, ""];
 }
 
@@ -582,7 +582,12 @@ function redactSecretContainers(
 
 const ARG_START = String.raw`(?:^|[\s;&|])`;
 const QUOTED_OR_BARE = String.raw`(?:'([^']*)'|"((?:[^"\\]|\\.)*)"|((?:[^\s'"\\]|\\.)+))`;
-const QUOTED = String.raw`(?:'([^']*)'|"((?:[^"\\]|\\.)*)")`;
+/**
+ * A text that runs into a line break or another flag (`-H 'A: b -H 'X-Api-Key: k'`) is a quote the user never
+ * closed, not one argument: the "closing" quote is the next argument's opening one.
+ */
+const ARG_RUN_ON = String.raw`\r?\n|\s-{1,2}[A-Za-z]`;
+const QUOTED_HEADER = String.raw`(?:'((?:(?!${ARG_RUN_ON})[^'])*)'|"((?:(?!${ARG_RUN_ON})(?:[^"\\]|\\.))*)")`;
 
 /** Re-emits a matched shell argument with `inner` swapped in, keeping its original quoting. */
 function rebuildArg(
@@ -728,7 +733,7 @@ const UNCLOSED_FLAGS = String.raw`(-H|--header|--proxy-header|-[uU]|--user|--pro
  * next flag that the user most likely meant to follow it.
  */
 function redactUnclosedArgs(text: string, opts: RedactOptions, sub: Sub): string {
-  const re = new RegExp(String.raw`(${ARG_START}${UNCLOSED_FLAGS}(?:\s+|=)\$?)(['"])`, "g");
+  const re = new RegExp(String.raw`(${ARG_START}${UNCLOSED_FLAGS}(?:\s+|=)?\$?)(['"])`, "g");
   let out = "";
   let cursor = 0;
   for (const m of text.matchAll(re)) {
@@ -736,7 +741,8 @@ function redactUnclosedArgs(text: string, opts: RedactOptions, sub: Sub): string
     if (start < cursor) continue;
     const quote = m[3]!;
     const rest = text.slice(start);
-    const closed = quote === "'" ? rest.includes("'") : /(?:^|[^\\])(?:\\\\)*"/.test(rest);
+    const close = quote === "'" ? rest.indexOf("'") : rest.search(/(?:^|[^\\])(?:\\\\)*"/);
+    const closed = close >= 0 && !new RegExp(ARG_RUN_ON).test(rest.slice(0, close + 1));
     if (closed) continue;
     const lineEnd = rest.search(/\r?\n/);
     const line = lineEnd < 0 ? rest : rest.slice(0, lineEnd);
@@ -787,7 +793,10 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
 
   // curl -H / --header '<Name>: <value>'
   out = out.replace(
-    new RegExp(`(${ARG_START}(?:-H|--header|--proxy-header)(?:\\s+|=)\\$?)${QUOTED}`, "g"),
+    new RegExp(
+      `(${ARG_START}(?:-H(?:\\s+|=)?|--header(?:\\s+|=)|--proxy-header(?:\\s+|=))\\$?)${QUOTED_HEADER}`,
+      "g"
+    ),
     (m: string, prefix: string, single?: string, double?: string) => {
       const header = single ?? double ?? "";
       const colon = header.indexOf(":");
@@ -804,7 +813,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // curl -H Name:value with no quotes (spaces escaped: -H Authorization:\ Bearer\ abc)
   out = out.replace(
     new RegExp(
-      String.raw`(${ARG_START}(?:-H|--header|--proxy-header)(?:\s+|=)\$?)((?:[^\s'"\\]|\\.)+)`,
+      String.raw`(${ARG_START}(?:-H(?:\s+|=)?|--header(?:\s+|=)|--proxy-header(?:\s+|=))\$?)((?:[^\s'"\\]|\\.)+)`,
       "g"
     ),
     (m: string, prefix: string, arg: string) => {
@@ -827,15 +836,15 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
       /((?:proxy-)?authorization[ \t]*:[ \t]*)((?:[^\r\n'"^]|\^(?!"))+)/gi,
       (m: string, head: string, value: string) => {
         const [v, tail] = splitShellValue(value);
+        // One credential per header: once it is masked (by -H handling above), the line is done.
         if (v.includes(placeholder)) return m;
         return `${head}${redactAuthorizationValue(v, opts)}${tail}`;
       }
     )
     .replace(
       /((?:set-)?cookie[ \t]*:[ \t]*)((?:[^\r\n'"^]|\^(?!"))+)/gi,
-      (m: string, head: string, value: string) => {
+      (_m: string, head: string, value: string) => {
         const [v, tail] = splitShellValue(value);
-        if (v.includes(placeholder)) return m;
         return `${head}${redactCookieString(v, opts)}${tail}`;
       }
     );

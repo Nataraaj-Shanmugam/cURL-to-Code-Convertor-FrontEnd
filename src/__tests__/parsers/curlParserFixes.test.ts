@@ -294,3 +294,34 @@ describe("tokenizer and PowerShell edges", () => {
     expect(tokenizeCurl("curl -s https://example.com")).toEqual(["-s", "https://example.com"]);
   });
 });
+
+describe("second review of 3.1 (PR 11)", () => {
+  it("reads a colon inside a path segment as part of the path", () => {
+    expect(extractPathParameters("/v1/projects/p1:run")).toEqual({
+      template: "/v1/projects/p1:run",
+      params: [],
+    });
+    expect(extractPathParameters("/v1beta/models/gemini-1.5-flash:generateContent").params).toEqual(
+      []
+    );
+    expect(extractPathParameters("/v2/people/urn:li:person:abc").params).toEqual([]);
+    expect(extractPathParameters("/users/:userId/posts/:postId")).toEqual({
+      template: "/users/{userId}/posts/{postId}",
+      params: ["userId", "postId"],
+    });
+  });
+
+  it("undoes Chrome's cmd escaping of backslashes in a body", () => {
+    // Chrome doubles each backslash and escapes each quote: {"text":"line1\nline2","p":"C:\\Users"}
+    const body = String.raw`{\"text\":\"line1\\nline2\",\"e\":\"\\u00e9\",\"p\":\"C:\\\\Users\"}`;
+    const tokens = tokenizeCurl(`curl ^"https://x.com^" --data-raw ^"${body}^"`);
+    expect(tokens[2]).toBe(String.raw`{"text":"line1\nline2","e":"\u00e9","p":"C:\\Users"}`);
+  });
+
+  it("reads a backtick in a cmd body as an ordinary character", () => {
+    const tokens = tokenizeCurl(
+      String.raw`curl ^"https://x.com^" --data-raw ^"{\"md\":\"` + "`code`" + String.raw`\"}^"`
+    );
+    expect(tokens[2]).toBe('{"md":"`code`"}');
+  });
+});

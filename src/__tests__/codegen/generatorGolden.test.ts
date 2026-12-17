@@ -64,6 +64,8 @@ function normaliseOld(code: string, retrySkipped: boolean, contentType?: string)
       `        // Set content type (from the Content-Type header)\n        request.contentType(${JSON.stringify(contentType)});`
     );
   }
+  // 3.0 used challenged Basic auth (credentials only after a 401); 3.1 sends them up front, as curl does.
+  out = out.replace(/\.auth\(\)\.basic\(/g, ".auth().preemptive().basic(");
   if (retrySkipped) {
     out = out.replace(
       / {8}\/\/ Retry configuration:[\s\S]*? {16}response = (.*);\n[\s\S]*? {8}Assert\.assertNotNull\(response, "No response received"\);\n/,

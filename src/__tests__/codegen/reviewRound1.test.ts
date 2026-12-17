@@ -105,3 +105,33 @@ describe("proxy warnings", () => {
     expect(model.warnings.join("\n")).not.toContain("bob");
   });
 });
+
+describe("second review of 3.1 (PR 11)", () => {
+  it("REST Assured sends Basic credentials up front, as curl -u does", () => {
+    const code = restAssured(`curl -u bob:${PASS} https://api.example.com/me`).generated_code!;
+    expect(code).toContain(".auth().preemptive().basic(");
+    expect(code).not.toMatch(/\.auth\(\)\.basic\(/);
+  });
+
+  it("REST Assured hides a Basic password read from the environment from the log", () => {
+    const result = restAssured(`curl -u bob:${PASS} https://api.example.com/me`, {
+      secretsAsEnv: true,
+    } as Partial<CodeGenerationConfig>);
+    expect(result.generated_code).toMatch(/blacklistHeader\([^)]*"Authorization"/);
+    expect(result.generated_code).not.toContain(PASS);
+  });
+
+  it.each([
+    "java-restassured",
+    "java-httpclient",
+    "playwright-ts",
+    "playwright-java",
+    "python-pytest",
+  ] as const)("keeps a colon inside a path segment in %s", async (target) => {
+    const curl =
+      "curl -X POST https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent";
+    const code =
+      target === "java-restassured" ? restAssured(curl).generated_code! : await emit(target, curl);
+    expect(code).toContain("/v1beta/models/gemini-1.5-flash:generateContent");
+  });
+});

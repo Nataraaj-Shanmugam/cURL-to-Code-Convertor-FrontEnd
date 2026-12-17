@@ -192,7 +192,7 @@ describe("given/when/then", () => {
     expect(out).toContain('.queryParam("q", "1")');
     expect(out).toContain('.cookie("c", "d")');
     expect(out).toContain('.pathParam("id", "idValue")  // TODO: set the real value');
-    expect(out).toContain('.auth().basic("bob", "pw")');
+    expect(out).toContain('.auth().preemptive().basic("bob", "pw")');
     expect(out).toContain(".redirects().follow(false)");
     expect(out).toContain(".body(requestBody)");
     expect(out).toContain('.post("/users/{id}")');
@@ -267,7 +267,7 @@ describe("secrets as environment variables", () => {
       'String apiToken = Objects.requireNonNull(System.getenv("API_TOKEN"), "Set the API_TOKEN environment variable");'
     );
     expect(out).toContain('headers.put("Authorization", "Bearer " + apiToken);');
-    expect(out).toContain('request.auth().basic("bob", apiPassword);');
+    expect(out).toContain('request.auth().preemptive().basic("bob", apiPassword);');
     expect(out).toContain('request.cookie("theme", "dark");');
     expect(out).toContain("import java.util.Objects;");
     expect(out).toContain('.blacklistHeader("Authorization", "X-Api-Key")');

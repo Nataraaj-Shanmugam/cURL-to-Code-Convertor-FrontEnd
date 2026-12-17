@@ -105,7 +105,8 @@ export function detectContentType(data: string, headers: Record<string, string>)
   return null;
 }
 
-const PATH_PARAM_PATTERNS = [/\{([^}]+)\}/g, /:([a-zA-Z_][a-zA-Z0-9_]*)/g, /<([^>]+)>/g];
+// A :param fills a whole segment; a colon inside one (/models/gemini:generateContent, urn:li:person) is literal.
+const PATH_PARAM_PATTERNS = [/\{([^}]+)\}/g, /(?<=\/):([a-zA-Z_][a-zA-Z0-9_]*)(?=\/|$)/g, /<([^>]+)>/g];
 
 /** Finds {param}, :param and <param> path parameters; the template writes them all as {param}. */
 export function extractPathParameters(path: string): { template: string; params: string[] } {

@@ -186,9 +186,10 @@ test.describe("Code Generation Dialog", () => {
     page.on("download", (d) => names.push(d.suggestedFilename()));
     await page.getByRole("dialog").getByRole("button", { name: "Download All" }).click();
     // The sample request carries a token, read from an environment variable by default.
+    // Chromium drops the leading dot of a downloaded ".env.example", so compare without it.
     await expect
-      .poll(() => names.sort())
-      .toEqual([".env.example", "ApiTest.java", "pom.xml", "testng.xml"]);
+      .poll(() => names.map((n) => n.replace(/^\./, "")).sort())
+      .toEqual(["ApiTest.java", "env.example", "pom.xml", "testng.xml"]);
   });
 
   test("Copy copies redacted code by default; Copy with secrets copies the real values", async ({

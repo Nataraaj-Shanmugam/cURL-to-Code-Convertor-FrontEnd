@@ -43,9 +43,10 @@ test.describe("E2E: Complete User Journeys", () => {
     // Step 8: Verify test code is displayed
     await expect(page.getByText(/RestAssured/i).first()).toBeVisible();
 
-    // Step 9: Copy
+    // Step 9: Copy. Secrets come from environment variables by default, so the code holds none
+    // and a single plain Copy button is offered.
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.getByRole("dialog").getByRole("button", { name: "Copy redacted" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Copy", exact: true }).click();
     await expect(page.getByText("Copied")).toBeVisible();
 
     // Step 10: Close dialog — click the visible "Close" button (not the X icon)

@@ -6,7 +6,7 @@
  *  - '...'   literal, no escapes (POSIX)
  *  - "..."   POSIX: \\ \" \$ \` are decoded and backslash + newline is removed; any other backslash is kept, so
  *            "a\nb" stays a backslash and an n, as bash passes it to curl. PowerShell `" is an escaped quote.
- *            In Windows cmd input, backslashes count only before a quote, as the C runtime reads them.
+ *            In Windows cmd input only \\ and \" are decoded, undoing Chrome's "Copy as cURL (cmd)" escaping.
  *  - $'...'  bash ANSI-C quoting (\n, \t, \xHH, \uHHHH, \', ...)
  *  - unquoted: backslash escapes whitespace and quotes; backslash/backtick + newline is a line continuation
  * Windows cmd input (^" quoting, ^ escapes, ^ + newline continuations) is un-escaped first, after which single quotes
@@ -19,6 +19,7 @@ const CMD_STYLE = /[ \t]\^(?:"|\r?\n)/;
 const CMD_ESCAPE = /\^(\r?\n(?:\r?\n)?|.?)/gs;
 const WS_RUN = /(?:[ \t\n\r]|\\\r?\n|`(?=\r?\n))+/y;
 const DQ_BODY = /[^"\\`]*(?:[\\`].[^"\\`]*)*/sy;
+const DQ_BODY_CMD = /[^"\\]*(?:\\.[^"\\]*)*/sy;
 const ANSI_BODY = /[^'\\]*(?:\\.[^'\\]*)*/sy;
 const PLAIN_RUN = /[^ \t\n\r'"\\$`]+/y;
 const PLAIN_RUN_CMD = /[^ \t\n\r"\\]+/y;
@@ -53,14 +54,12 @@ export function decodeEscapes(body: string, quote: string): string {
 }
 
 /**
- * A double-quoted body in Windows cmd input, read as the C runtime reads arguments: backslashes before a quote are
- * halved (an odd one escapes the quote), any other backslash is literal.
+ * A double-quoted body in Windows cmd input. Chrome's "Copy as cURL (cmd)" doubles every backslash and escapes every
+ * quote with one, so \\ and \" are decoded and any other backslash (a hand-typed C:\path) is kept.
  */
 function decodeCmdQuoted(body: string): string {
   if (!body.includes("\\")) return body;
-  return body.replace(/(\\+)("?)/g, (_m, bs: string, quote: string) =>
-    quote ? "\\".repeat(Math.floor(bs.length / 2)) + quote : bs
-  );
+  return body.replace(/\\([\\"])/g, "$1");
 }
 
 const ANSI_C_ESCAPE = /\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|.)/gs;
@@ -150,7 +149,7 @@ export function tokenizeCurl(input: string): string[] {
       pos = end + 1;
       return command.slice(start, end);
     }
-    const end = start + stickyMatch(DQ_BODY, command, start)![0].length;
+    const end = start + stickyMatch(cmdMode ? DQ_BODY_CMD : DQ_BODY, command, start)![0].length;
     if (end >= length || command[end] !== '"') throw new TokenizeError(`Unclosed double quote starting at position ${pos}`);
     pos = end + 1;
     const body = command.slice(start, end);
