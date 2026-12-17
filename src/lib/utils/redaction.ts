@@ -1378,6 +1378,28 @@ export function collectSecretValues(parsed: ParsedCurl): string[] {
   return redactParsedCurlWithSecrets(parsed).secrets;
 }
 
+/** The passwords in a proxy section: the userinfo of `proxy` URLs and the part after the first colon of `proxy_user`. */
+function proxyPasswords(section: unknown): string[] {
+  const out: string[] = [];
+  const walk = (value: unknown, key: string): void => {
+    if (Array.isArray(value)) value.forEach((item) => walk(item, key));
+    else if (isPlainObject(value)) for (const [k, v] of Object.entries(value)) walk(v, k);
+    else if (typeof value === "string") {
+      const pairs: string[] = [];
+      if (/^proxy$/i.test(key)) {
+        const userinfo = /^(?:[A-Za-z][\w+.-]*:\/\/)?([^/\s]*)@[^@]*$/.exec(value.trim())?.[1];
+        if (userinfo) pairs.push(userinfo, safeDecode(userinfo));
+      } else if (CONFIG_USER_KEY.test(key)) pairs.push(value);
+      for (const pair of pairs) {
+        const colon = pair.indexOf(":");
+        if (colon >= 0 && colon < pair.length - 1) out.push(pair.slice(colon + 1));
+      }
+    }
+  };
+  walk(section, "");
+  return out;
+}
+
 /** redactParsedCurl and collectSecretValues in one walk of the request. */
 export function redactParsedCurlWithSecrets<T extends ParsedCurl>(
   parsed: T,
@@ -1393,10 +1415,7 @@ export function redactParsedCurlWithSecrets<T extends ParsedCurl>(
   });
   // Proxy userinfo and --proxy-user are masked as one user:pass piece, but generated code passes the password
   // on its own (proxyAuthenticator("pu", "pw")), so it is a known secret by itself too.
-  for (const s of [...found]) {
-    const pair = /^([^:\s/@]+):(\S+)$/.exec(s);
-    if (pair) found.add(pair[2]!);
-  }
+  for (const pw of proxyPasswords(parsed.proxy_config)) found.add(pw);
   const secrets = [...found]
     .filter((s) => s.length >= MIN_KNOWN_SECRET_LENGTH)
     .sort((a, b) => b.length - a.length);

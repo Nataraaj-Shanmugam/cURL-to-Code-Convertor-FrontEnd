@@ -109,3 +109,24 @@ describe("third review of 3.1 (PR 11)", () => {
     expect(out).toBe(`curl -H 'X-Api-Key: ${R}' https://x.com`);
   });
 });
+
+describe("fourth review of 3.1 (PR 11)", () => {
+  const PW = ["Hq4Vz8", "Rm2Tk6"].join("");
+
+  it.each([
+    `curl -x http://proxy:8080 --proxy-user 'jane@corp.com:${PW}' https://api.example.com/x`,
+    `curl -x http://proxy:8080 -U 'jane:${PW} phrase' https://api.example.com/x`,
+    `curl -x 'http://jane%40corp.com:${PW}@proxy:8080' https://api.example.com/x`,
+  ])("knows a proxy password after an email login or with a space: %s", (curl) => {
+    const secrets = collectSecretValues(parseCurl(curl));
+    expect(secrets.some((s) => s.startsWith(PW))).toBe(true);
+  });
+
+  it("adds no other half of a colon value as a secret", () => {
+    const secrets = collectSecretValues(
+      parseCurl(`curl -H 'Cookie: token=abc:return' -H 'X-Api-Key: myorg:production' https://x.com`)
+    );
+    expect(secrets).not.toContain("return");
+    expect(secrets).not.toContain("production");
+  });
+});
