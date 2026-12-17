@@ -9,7 +9,7 @@ import type {
   ParsedCurl,
 } from "@/types/curl";
 import { buildRequestModel, resolveFormat, type RequestModel } from "./model";
-import { emitRestAssured } from "./emitters/restAssured";
+import { emitRestAssured, type RestAssuredOptions } from "./emitters/restAssured";
 import { generatePom, javaMajor, type PomOptions } from "./pom";
 
 export type TargetId = "java-restassured";
@@ -37,7 +37,7 @@ export function envExample(model: RequestModel): string {
   ].join("\n");
 }
 
-function pomOptions(
+export function pomOptions(
   config: CodeGenerationConfig,
   needPojo: boolean,
   format: DataFormat,
@@ -61,14 +61,13 @@ function pomOptions(
   };
 }
 
-/** A test for `parsed`, in the response shape of the 3.0 back end (plus env_example). */
-export function generateResponse(
+/** The emitter options for `parsed` under `config`, as the 3.0 back end read them. */
+export function restAssuredOptions(
   parsed: ParsedCurl,
-  config: CodeGenerationConfig
-): CodeGenerationResponse {
-  const format = resolveFormat(parsed, config.dataFormat);
-  const model = buildRequestModel(parsed, { secrets: config.secretsAsEnv ? "env" : "inline" });
-  const result = emitRestAssured(model, {
+  config: CodeGenerationConfig,
+  format: DataFormat
+): RestAssuredOptions {
+  return {
     option: config.option === "method" ? "method" : "full",
     className: config.serviceName || "ApiTest",
     methodName: config.methodName,
@@ -90,7 +89,17 @@ export function generateResponse(
     dataFormat: format,
     javaMajor: config.generatePom ? javaMajor(config.pomConfig?.javaVersion ?? "11") : 11,
     rawBody: parsed.data,
-  });
+  };
+}
+
+/** A test for `parsed`, in the response shape of the 3.0 back end (plus env_example). */
+export function generateResponse(
+  parsed: ParsedCurl,
+  config: CodeGenerationConfig
+): CodeGenerationResponse {
+  const format = resolveFormat(parsed, config.dataFormat);
+  const model = buildRequestModel(parsed, { secrets: config.secretsAsEnv ? "env" : "inline" });
+  const result = emitRestAssured(model, restAssuredOptions(parsed, config, format));
   const hasPojo = Object.keys(result.pojoClasses).length > 0;
   const response: CodeGenerationResponse = {
     success: true,

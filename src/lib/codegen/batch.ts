@@ -1,0 +1,205 @@
+/**
+ * One test class for many requests. Each request becomes a test method that carries its own host, -k and
+ * settings, so the class needs no shared setup. The work is split into one step per request
+ * (generateBatchItem) and a final step (assembleBatch), so it can run in a web worker or in small slices
+ * on the page, and stop between requests.
+ */
+import type { CodeGenerationConfig, DataFormat, ParsedCurl, PomGenerationConfig } from "@/types/curl";
+import { buildRequestModel, resolveFormat, type SecretPart } from "./model";
+import { emitRestAssured } from "./emitters/restAssured";
+import { sanitizeJavaName } from "./java";
+import { generatePom } from "./pom";
+import { pomOptions, restAssuredOptions } from "./index";
+
+export type BatchPom = "none" | "dependencies" | "full";
+
+/** Settings shared by every method in the class. */
+export interface BatchSettings {
+  assertionRequired: boolean;
+  loggingRequired: boolean;
+  testFramework: "testng" | "junit5";
+  /** given/when/then instead of a RequestSpecification. */
+  useFluentApi: boolean;
+  secretsAsEnv: boolean;
+  pom: BatchPom;
+  javaVersion: PomGenerationConfig["javaVersion"];
+}
+
+export const DEFAULT_BATCH_SETTINGS: BatchSettings = {
+  assertionRequired: true,
+  loggingRequired: true,
+  testFramework: "testng",
+  useFluentApi: false,
+  secretsAsEnv: false,
+  pom: "dependencies",
+  javaVersion: "11",
+};
+
+export interface BatchJobItem {
+  id: string;
+  name: string;
+  parsed: ParsedCurl;
+  methodName: string;
+  statusCode: string;
+}
+
+export interface BatchJob {
+  className: string;
+  items: BatchJobItem[];
+  settings: BatchSettings;
+}
+
+export type BatchItemResult =
+  | {
+      ok: true;
+      name: string;
+      imports: string[];
+      body: string;
+      format: DataFormat;
+      warnings: string[];
+    }
+  | { ok: false; name: string; message: string };
+
+export interface BatchFailure {
+  name: string;
+  message: string;
+}
+
+export interface BatchResult {
+  code: string;
+  pomXml: string;
+  pomIsFull: boolean;
+  envExample: string;
+  /** Each request's warnings, prefixed with its name. */
+  warnings: string[];
+  failures: BatchFailure[];
+}
+
+const POM_PROJECT = {
+  groupId: "com.example",
+  artifactId: "rest-assured-tests",
+  version: "1.0-SNAPSHOT",
+  name: "REST Assured Test Project",
+  description: "Automated REST API tests using REST Assured",
+};
+
+/** The generation config for one request of the batch. */
+export function batchItemConfig(job: BatchJob, item: BatchJobItem): CodeGenerationConfig {
+  const s = job.settings;
+  return {
+    option: "method",
+    serviceName: job.className,
+    methodName: item.methodName,
+    assertionRequired: s.assertionRequired,
+    statusCode: item.statusCode,
+    loggingRequired: s.loggingRequired,
+    needPojo: false,
+    useFluentApi: s.useFluentApi,
+    includeRetry: false,
+    testGroups: [],
+    testFramework: s.testFramework,
+    secretsAsEnv: s.secretsAsEnv,
+    assertResponseTime: false,
+    generatePom: s.pom === "full",
+    pomConfig: {
+      pomType: s.pom === "full" ? "full" : "dependencies_only",
+      projectInfo: POM_PROJECT,
+      includeJunit: s.testFramework === "junit5",
+      includeAllure: false,
+      includeExtent: false,
+      includeExcel: false,
+      includeFaker: false,
+      includeLogging: true,
+      includeCommonsIo: false,
+      javaVersion: s.javaVersion,
+    },
+  };
+}
+
+/**
+ * Generates request `index` of the job. Secrets are named in `registry`, which the caller keeps across the
+ * whole job, so two requests never read different values from one environment variable.
+ */
+export function generateBatchItem(job: BatchJob, index: number, registry: SecretPart[]): BatchItemResult {
+  const item = job.items[index]!;
+  try {
+    const config = batchItemConfig(job, item);
+    const format = resolveFormat(item.parsed, undefined);
+    const model = buildRequestModel(item.parsed, {
+      secrets: job.settings.secretsAsEnv ? "env" : "inline",
+      registry,
+    });
+    const result = emitRestAssured(model, restAssuredOptions(item.parsed, config, format));
+    return { ok: true, name: item.name, imports: result.imports, body: result.body, format, warnings: result.warnings };
+  } catch (e) {
+    return { ok: false, name: item.name, message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+function combinedFormat(formats: DataFormat[]): DataFormat {
+  const xml = formats.some((f) => f === "xml" || f === "both");
+  const json = formats.some((f) => f === "json" || f === "both");
+  return xml && json ? "both" : xml ? "xml" : "json";
+}
+
+/** The class, POM and environment list from every request's result. */
+export function assembleBatch(job: BatchJob, results: BatchItemResult[], registry: SecretPart[]): BatchResult {
+  const className = sanitizeJavaName(job.className || "BatchApiTest", false);
+  const imports = new Set<string>();
+  const methods: string[] = [];
+  const warnings: string[] = [];
+  const failures: BatchFailure[] = [];
+  const formats: DataFormat[] = [];
+
+  for (const result of results) {
+    if (!result.ok) {
+      failures.push({ name: result.name, message: result.message });
+      const note = result.message.replace(/\s+/g, " ");
+      methods.push(`    // Code could not be generated for: ${result.name.replace(/\s+/g, " ")}\n    // ${note}`);
+      continue;
+    }
+    result.imports.forEach((line) => imports.add(line));
+    methods.push(result.body.replace(/^\n+|\n+$/g, ""));
+    formats.push(result.format);
+    result.warnings.forEach((w) => warnings.push(`${result.name}: ${w}`));
+  }
+
+  const code = [
+    ...[...imports].sort().map((line) => `${line};`),
+    "",
+    `public class ${className} {`,
+    "",
+    methods.join("\n\n"),
+    "}",
+    "",
+  ].join("\n");
+
+  let pomXml = "";
+  const s = job.settings;
+  if (s.pom !== "none" && formats.length > 0) {
+    const config = batchItemConfig(job, job.items[0]!);
+    pomXml = generatePom(pomOptions(config, false, combinedFormat(formats), s.pom === "dependencies"));
+  }
+
+  const envExample = registry.length
+    ? [
+        "# Environment variables the generated tests read. Set them before running them;",
+        "# never commit real values.",
+        ...registry.map((secret) => `${secret.env}=`),
+        "",
+      ].join("\n")
+    : "";
+
+  return { code, pomXml, pomIsFull: s.pom === "full" && !!pomXml, envExample, warnings, failures };
+}
+
+/** The whole job at once, for a web worker or a test. `onProgress` is told after each request. */
+export function generateBatch(job: BatchJob, onProgress?: (done: number) => void): BatchResult {
+  const registry: SecretPart[] = [];
+  const results: BatchItemResult[] = [];
+  job.items.forEach((_, index) => {
+    results.push(generateBatchItem(job, index, registry));
+    onProgress?.(index + 1);
+  });
+  return assembleBatch(job, results, registry);
+}

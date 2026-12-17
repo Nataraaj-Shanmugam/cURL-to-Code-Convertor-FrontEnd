@@ -61,6 +61,10 @@ export interface RestAssuredOptions {
 
 export interface RestAssuredResult {
   code: string;
+  /** The import lines the code needs (without the trailing semicolon), sorted. */
+  imports: string[];
+  /** The test method (and, for a full class, the setup) without imports or the class line. */
+  body: string;
   pojoClasses: Record<string, string>;
   pojoCode: string;
   warnings: string[];
@@ -373,6 +377,8 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
   }
   return {
     code,
+    imports,
+    body: lines.join("\n"),
     pojoClasses,
     pojoCode: hasPojo ? formatPojoOutput(pojoClasses, format) : "",
     warnings,

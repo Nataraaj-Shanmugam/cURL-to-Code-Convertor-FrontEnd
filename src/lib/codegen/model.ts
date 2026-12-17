@@ -4,6 +4,7 @@
  * when asked, with secret values replaced by environment variables.
  */
 import type { DataFormat, ParsedCurl } from "@/types/curl";
+import { isInsecureCurl } from "@/lib/utils/insecureFlag";
 import {
   isSecretCookie,
   isSecretHeaderName,
@@ -96,6 +97,11 @@ export interface RequestModel {
 export interface ModelOptions {
   /** "env": secret headers, cookies, query parameters, passwords and tokens come from environment variables. */
   secrets: "env" | "inline";
+  /**
+   * Secrets already named for other requests that share one class (a batch). The same value reuses its
+   * variable and a different value gets a suffix, across all of them. New secrets are added to it.
+   */
+  registry?: SecretPart[];
 }
 
 const FILE_MARKER = /\[File contents: ([^\]\n]+)\]/;
@@ -324,6 +330,7 @@ const SENTINEL = "\u0000SECRET\u0000";
 export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): RequestModel {
   const warnings: string[] = [];
   const secrets: SecretPart[] = [];
+  const named = opts.registry ?? secrets;
   const env = opts.secrets === "env";
 
   /** A secret value as an environment variable: the same value reuses its variable; a clash gets a suffix. */
@@ -332,13 +339,17 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     const base = envName(name);
     let candidate = base;
     for (let n = 2; ; n++) {
-      const existing = secrets.find((s) => s.env === candidate);
+      const existing = named.find((s) => s.env === candidate);
       if (!existing) break;
-      if (existing.value === value) return [existing];
+      if (existing.value === value) {
+        if (!secrets.includes(existing)) secrets.push(existing);
+        return [existing];
+      }
       candidate = `${base}_${n}`;
     }
     const part = { env: candidate, value };
     secrets.push(part);
+    if (named !== secrets) named.push(part);
     return [part];
   };
 
@@ -523,7 +534,8 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     form,
     multipart,
     parts,
-    insecure: truthy(rec(rec(parsed.ssl_config).basic).insecure),
+    // The parser records -k as ssl_config.basic.insecure; the editor's "Add flag" can record it elsewhere.
+    insecure: truthy(rec(rec(parsed.ssl_config).basic).insecure) || isInsecureCurl(parsed),
     connectMs: millis(network.connect_timeout),
     maxMs: millis(network.max_time),
     proxy,

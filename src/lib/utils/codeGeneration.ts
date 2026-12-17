@@ -238,7 +238,6 @@ export function readGenerateResponse(
     response.pojo_code || (response.pojo_classes ? Object.values(response.pojo_classes).join("\n\n") : "");
   const pomXml = response.pomXml || "";
   const pomIsFull = !!pomXml && config.pomConfig?.pomType === "full";
-  const suite = pomIsFull ? suiteFileFromPom(pomXml) : undefined;
   return {
     option: config.option,
     serviceName: config.serviceName ?? DEFAULT_SERVICE_NAME,
@@ -248,7 +247,19 @@ export function readGenerateResponse(
     pomXml,
     pomIsFull,
     warnings: response.warnings ?? [],
-    testngXml: pomIsFull ? buildTestngXml(testCode, config.serviceName ?? DEFAULT_SERVICE_NAME) : "",
+    ...testngFiles(testCode, pomIsFull ? pomXml : "", config.serviceName ?? DEFAULT_SERVICE_NAME),
+  };
+}
+
+/** testng.xml, its file name and where to save it, to go with a full POM (`fullPom`); empty without one. */
+export function testngFiles(
+  testCode: string,
+  fullPom: string,
+  serviceName: string,
+): Pick<GeneratedResult, "testngXml" | "testngFileName" | "testngHint"> {
+  const suite = fullPom ? suiteFileFromPom(fullPom) : undefined;
+  return {
+    testngXml: fullPom ? buildTestngXml(testCode, serviceName) : "",
     testngFileName: suite ? suite.split("/").pop()! : "testng.xml",
     testngHint: suite
       ? `The generated pom.xml runs ${suite}. Save this file at that path, relative to pom.xml, then run mvn test.`
