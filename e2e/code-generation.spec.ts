@@ -29,6 +29,31 @@ async function generateAndWait(page: import("@playwright/test").Page) {
   await expect(page.getByText("Generated Code", { exact: true })).toBeVisible({ timeout: 10_000 });
 }
 
+test.describe("Live code beside the editor", () => {
+  test("shows the code for the parsed request and follows the language picked", async ({
+    mockPage: page,
+  }) => {
+    await page.goto("/playground");
+    await page.locator("textarea").fill(SAMPLE_CURL);
+    await page.getByRole("button", { name: /Parse cURL/i }).click();
+    await page.waitForURL(/\/editor/, { timeout: 10_000 });
+
+    const live = page.getByRole("region", { name: "Live code" });
+    await expect(live).toBeVisible();
+    await expect(live.locator("pre")).toContainText("given()", { timeout: 10_000 });
+
+    await live.getByLabel("Language & framework").selectOption("python-pytest");
+    await expect(live.locator("pre")).toContainText("def test_", { timeout: 10_000 });
+
+    await live.getByRole("button", { name: "Hide live code" }).click();
+    await expect(live).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Live code" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+  });
+});
+
 test.describe("Code Generation Dialog", () => {
   // ── Config step ───────────────────────────────────────────────────────────
 

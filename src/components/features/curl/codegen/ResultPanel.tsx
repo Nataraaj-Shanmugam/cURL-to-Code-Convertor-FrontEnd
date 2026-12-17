@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useId } from "react";
 import { CheckCircle2, Copy, Download, DownloadCloud, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -39,6 +39,8 @@ export default function ResultPanel({
   secretValues,
   testTabLabel = "Test Code",
 }: ResultPanelProps) {
+  // The live code and the Generate Code dialog can both show a result, so tab ids are made unique.
+  const uid = useId();
   const files = useMemo(() => resultFiles(result), [result]);
   const [activeTab, setActiveTab] = useState<ResultTab>("test");
   const [revealed, setRevealed] = useState(false);
@@ -134,9 +136,9 @@ export default function ResultPanel({
           <button
             key={t.id}
             role="tab"
-            id={`tab-${t.id}`}
+            id={`${uid}tab-${t.id}`}
             aria-selected={tabId === t.id}
-            aria-controls={`tabpanel-${t.id}`}
+            aria-controls={`${uid}tabpanel-${t.id}`}
             onClick={() => setActiveTab(t.id)}
             className={TAB_CLASS(tabId === t.id)}
           >
@@ -226,8 +228,8 @@ export default function ResultPanel({
         {hint && <p className="px-3 py-2 text-xs text-muted-foreground border-b">{hint}</p>}
         <div
           role="tabpanel"
-          id={`tabpanel-${tabId}`}
-          aria-labelledby={`tab-${tabId}`}
+          id={`${uid}tabpanel-${tabId}`}
+          aria-labelledby={`${uid}tab-${tabId}`}
           className="flex flex-1 min-h-0 flex-col"
         >
           {/* SECURITY: Rendered via prism-react-renderer which uses React children

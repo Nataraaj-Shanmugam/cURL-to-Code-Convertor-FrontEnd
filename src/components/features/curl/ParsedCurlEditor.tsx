@@ -19,12 +19,13 @@ import {
 import { useParsedCurlEditor, VALID_SECTIONS } from "@/lib/hooks/useParsedCurlEditor";
 import {
   Edit2, Trash2, Save, Download, Code, FolderPlus,
-  Maximize2, Minimize2, RotateCcw, FileText, Undo2, Redo2, MoreHorizontal, Eye, GitCompare, ShieldAlert,
+  Maximize2, Minimize2, RotateCcw, FileText, Undo2, Redo2, MoreHorizontal, Eye, GitCompare, ShieldAlert, PanelRight,
 } from "lucide-react";
-import { useState, useMemo, memo, useEffect, useLayoutEffect, useCallback, useId, useRef } from "react";
+import { useState, useMemo, memo, useEffect, useLayoutEffect, useCallback, useId, useRef, lazy, Suspense } from "react";
 import CodeGenerationDialog from "./CodeGenerationDialog";
 import RequestPreviewDialog from "./RequestPreviewDialog";
 import DiffViewDialog from "./DiffViewDialog";
+import { SPLIT_PANE_QUERY, useMediaQuery } from "@/lib/hooks/useMediaQuery";
 import ExportJsonDialog from "./ExportJsonDialog";
 import { MaskedText } from "./editor/SecretValue";
 import { MASK, REDACTED_PLACEHOLDER, countRedactions, redactBodyString, redactCurlForRequest } from "@/lib/utils/redaction";
@@ -39,6 +40,9 @@ import { countVisibleRedactionsShared } from "@/lib/utils/redactionCount";
 import { useMountedWhileOpen } from "@/lib/hooks/useMountedWhileOpen";
 import { ROW_ACTIONS_VISIBILITY } from "./editor/rowActions";
 import { isBlockedByModal, isTextEntryTarget } from "@/lib/utils/shortcuts";
+
+// Loaded on wide screens only, where the live code is shown.
+const LiveCodePreview = lazy(() => import("./LiveCodePreview"));
 
 interface ParsedCurlEditorProps {
   initialData: ParsedCurl;
@@ -59,6 +63,11 @@ interface ParsedCurlEditorProps {
    * keeps one editor mounted per visited request, and only the visible one should react.
    */
   isActive?: boolean;
+  /**
+   * The live code beside the editor (single-request editor). It is shown on wide screens only; on a narrow one
+   * the Generate Code dialog stays the way to code.
+   */
+  livePreview?: { open: boolean; onOpenChange: (open: boolean) => void };
 }
 
 // Filter out default/empty values from config sections for display
@@ -85,7 +94,9 @@ function ParsedCurlEditor({
   onChange,
   onDirtyChange,
   isActive = true,
+  livePreview,
 }: ParsedCurlEditorProps) {
+  const wide = useMediaQuery(SPLIT_PANE_QUERY);
   const headingLevel = usePageHeadingLevel();
   const sectionLevel = useSectionHeadingLevel();
   const {
@@ -160,6 +171,7 @@ function ParsedCurlEditor({
   const redactedCount = useMemo(() => countVisibleRedactionsShared(parsed), [parsed]);
   const originalCurlRedacted = useMemo(() => countRedactions(originalCurl) > 0, [originalCurl]);
   const redactedNoticeId = useId();
+  const showLiveCode = !!livePreview?.open && wide;
 
   // Confirmation dialog state — replaces window.confirm
   type ConfirmAction = { type: "reset" } | { type: "deleteSection"; key: string };
@@ -480,6 +492,19 @@ function ParsedCurlEditor({
               <GitCompare className="w-3.5 h-3.5" />
               Changes
             </Button>
+            {livePreview && wide && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => livePreview.onOpenChange(!livePreview.open)}
+                className={livePreview.open ? "gap-1.5 bg-accent text-accent-foreground" : "gap-1.5"}
+                aria-pressed={livePreview.open}
+                title={livePreview.open ? "Hide the live code" : "Show the code beside the editor"}
+              >
+                <PanelRight className="w-3.5 h-3.5" />
+                Live code
+              </Button>
+            )}
             {/* Primary action — always visible */}
             <Button
               onClick={() => setShowCodeDialog(true)}
@@ -761,180 +786,202 @@ function ParsedCurlEditor({
           </DialogContent>
         </Dialog>
 
-        <Card className="max-sm:rounded-none max-sm:border-x-0 max-sm:bg-transparent max-sm:shadow-none sm:shadow-md">
-          <CardHeader className="max-sm:px-0">
-            {/* The page title: an <h1> (the batch route renders its own, so there it is an <h2>). */}
-            <CardTitle as={headingLevel} className="text-xl sm:text-2xl text-primary">Edit Parsed Request</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Edit values, manage sections, and generate code
-            </p>
-          </CardHeader>
-          <CardContent className="max-sm:px-0">
-            <Accordion
-              type="multiple"
-              value={openSections}
-              onValueChange={setOpenSections}
-              className="space-y-3"
-            >
-              {sectionsToRender.map(section => (
-                <SectionRenderer
-                  key={section.key}
-                  title={section.title}
-                  sectionKey={section.key}
-                  data={section.data}
-                  isTopLevel={section.key === "request"}
-                  isFlagsSection={section.isFlags}
-                />
-              ))}
+        <div
+          className={
+            showLiveCode
+              ? "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4 items-start"
+              : undefined
+          }
+        >
+          <Card className="max-sm:rounded-none max-sm:border-x-0 max-sm:bg-transparent max-sm:shadow-none sm:shadow-md">
+            <CardHeader className="max-sm:px-0">
+              {/* The page title: an <h1> (the batch route renders its own, so there it is an <h2>). */}
+              <CardTitle as={headingLevel} className="text-xl sm:text-2xl text-primary">Edit Parsed Request</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Edit values, manage sections, and generate code
+              </p>
+            </CardHeader>
+            <CardContent className="max-sm:px-0">
+              <Accordion
+                type="multiple"
+                value={openSections}
+                onValueChange={setOpenSections}
+                className="space-y-3"
+              >
+                {sectionsToRender.map(section => (
+                  <SectionRenderer
+                    key={section.key}
+                    title={section.title}
+                    sectionKey={section.key}
+                    data={section.data}
+                    isTopLevel={section.key === "request"}
+                    isFlagsSection={section.isFlags}
+                  />
+                ))}
 
-              {/* Request Body */}
-              {parsed.data &&
-                (typeof parsed.data === "object"
-                  ? Array.isArray(parsed.data)
-                    ? parsed.data.length > 0
-                    : Object.keys(parsed.data).length > 0
-                  : parsed.data) && (
-                  <AccordionItem value="data" className="border-l-2 border-l-indigo-500 pl-2">
-                    <AccordionTrigger
-                      headingLevel={sectionLevel}
-                      actions={
-                        showRawBody ? undefined : (
-                        <button
-                          type="button"
-                          className="h-7 px-3 inline-flex items-center justify-center rounded-md text-xs font-medium hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          aria-label={allExpanded ? "Collapse all body nodes" : "Expand all body nodes"}
-                          onClick={handleBodyExpandCollapseAll}
-                        >
-                          {allExpanded ? (
+                {/* Request Body */}
+                {parsed.data &&
+                  (typeof parsed.data === "object"
+                    ? Array.isArray(parsed.data)
+                      ? parsed.data.length > 0
+                      : Object.keys(parsed.data).length > 0
+                    : parsed.data) && (
+                    <AccordionItem value="data" className="border-l-2 border-l-indigo-500 pl-2">
+                      <AccordionTrigger
+                        headingLevel={sectionLevel}
+                        actions={
+                          showRawBody ? undefined : (
+                          <button
+                            type="button"
+                            className="h-7 px-3 inline-flex items-center justify-center rounded-md text-xs font-medium hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label={allExpanded ? "Collapse all body nodes" : "Expand all body nodes"}
+                            onClick={handleBodyExpandCollapseAll}
+                          >
+                            {allExpanded ? (
+                              <>
+                                <Minimize2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                                Collapse All
+                              </>
+                            ) : (
+                              <>
+                                <Maximize2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                                Expand All
+                              </>
+                            )}
+                          </button>
+                          )
+                        }
+                      >
+                        <span className="flex items-center gap-2">
+                          <FileText className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                          Request Body
+                          {/* Decorative count: kept out of the trigger's accessible name (QU-3). */}
+            <Badge variant="secondary" aria-hidden="true" aria-label={`${bodyCount} ${bodyCount === 1 ? "entry" : "entries"}`}>
+                            {bodyCount}
+                          </Badge>
+                        </span>
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        <div className="bg-muted/30 rounded-md p-3 font-mono text-sm overflow-x-auto">
+                          {showRawBody ? (
+                            <RawBodyView data={parsed.data} onApply={replaceBody} onShowTree={() => setBodyView("tree")} />
+                          ) : typeof parsed.data === "object" && parsed.data !== null ? (
                             <>
-                              <Minimize2 className="h-3 w-3 mr-1" aria-hidden="true" />
-                              Collapse All
+                              {bodyIsHuge && (
+                                <div className="mb-2 flex justify-end font-sans">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-7 text-xs"
+                                    onClick={() => setBodyView("raw")}
+                                  >
+                                    Show as raw JSON
+                                  </Button>
+                                </div>
+                              )}
+                              <BodyChildList
+                                value={parsed.data as Record<string, unknown> | unknown[]}
+                                path="data"
+                                level={0}
+                                bracketIndices={false}
+                              />
                             </>
                           ) : (
-                            <>
-                              <Maximize2 className="h-3 w-3 mr-1" aria-hidden="true" />
-                              Expand All
-                            </>
-                          )}
-                        </button>
-                        )
-                      }
-                    >
-                      <span className="flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                        Request Body
-                        {/* Decorative count: kept out of the trigger's accessible name (QU-3). */}
-          <Badge variant="secondary" aria-hidden="true" aria-label={`${bodyCount} ${bodyCount === 1 ? "entry" : "entries"}`}>
-                          {bodyCount}
-                        </Badge>
-                      </span>
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <div className="bg-muted/30 rounded-md p-3 font-mono text-sm overflow-x-auto">
-                        {showRawBody ? (
-                          <RawBodyView data={parsed.data} onApply={replaceBody} onShowTree={() => setBodyView("tree")} />
-                        ) : typeof parsed.data === "object" && parsed.data !== null ? (
-                          <>
-                            {bodyIsHuge && (
-                              <div className="mb-2 flex justify-end font-sans">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-7 text-xs"
-                                  onClick={() => setBodyView("raw")}
-                                >
-                                  Show as raw JSON
-                                </Button>
-                              </div>
-                            )}
-                            <BodyChildList
-                              value={parsed.data as Record<string, unknown> | unknown[]}
-                              path="data"
-                              level={0}
-                              bracketIndices={false}
-                            />
-                          </>
-                        ) : (
-                          <div className="group">
-                            {editing["data"] ? (
-                              <div className="space-y-2">
-                                <Textarea
-                                  value={String(editedValues["data"] ?? parsed.data ?? "")}
-                                  onChange={e => handleEditChange("data", e.target.value)}
-                                  className="font-mono text-xs min-h-[120px] resize-y"
-                                />
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => toggleEdit("data", parsed.data)}
-                                >
-                                  <Save className="h-3 w-3 mr-1" />
-                                  Save
-                                </Button>
-                              </div>
-                            ) : (
-                              <div className="flex items-start gap-2">
-                                <div className="flex-1 min-w-0">
-                                  <MaskedText
-                                    label="request body"
-                                    text={typeof parsed.data === "string" ? parsed.data : JSON.stringify(parsed.data, null, 2)}
-                                    maskedText={
-                                      typeof parsed.data === "string"
-                                        ? redactBodyString(parsed.data, { placeholder: MASK })
-                                        : JSON.stringify(parsed.data, null, 2)
-                                    }
-                                    className="text-xs whitespace-pre-wrap break-all"
+                            <div className="group">
+                              {editing["data"] ? (
+                                <div className="space-y-2">
+                                  <Textarea
+                                    value={String(editedValues["data"] ?? parsed.data ?? "")}
+                                    onChange={e => handleEditChange("data", e.target.value)}
+                                    className="font-mono text-xs min-h-[120px] resize-y"
                                   />
-                                </div>
-                                <div className={`flex gap-1 ${ROW_ACTIONS_VISIBILITY}`}>
                                   <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7"
+                                    variant="outline"
+                                    size="sm"
                                     onClick={() => toggleEdit("data", parsed.data)}
-                                    aria-label="Edit body"
                                   >
-                                    <Edit2 className="h-3 w-3" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    onClick={() => deleteSingle("data")}
-                                    aria-label="Delete body"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
+                                    <Save className="h-3 w-3 mr-1" />
+                                    Save
                                   </Button>
                                 </div>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </AccordionContent>
-                  </AccordionItem>
-                )}
+                              ) : (
+                                <div className="flex items-start gap-2">
+                                  <div className="flex-1 min-w-0">
+                                    <MaskedText
+                                      label="request body"
+                                      text={typeof parsed.data === "string" ? parsed.data : JSON.stringify(parsed.data, null, 2)}
+                                      maskedText={
+                                        typeof parsed.data === "string"
+                                          ? redactBodyString(parsed.data, { placeholder: MASK })
+                                          : JSON.stringify(parsed.data, null, 2)
+                                      }
+                                      className="text-xs whitespace-pre-wrap break-all"
+                                    />
+                                  </div>
+                                  <div className={`flex gap-1 ${ROW_ACTIONS_VISIBILITY}`}>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7"
+                                      onClick={() => toggleEdit("data", parsed.data)}
+                                      aria-label="Edit body"
+                                    >
+                                      <Edit2 className="h-3 w-3" />
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                      onClick={() => deleteSingle("data")}
+                                      aria-label="Delete body"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </Button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </AccordionContent>
+                    </AccordionItem>
+                  )}
 
-              {/* Client Context */}
-              {((parsed.user_agent && parsed.user_agent.trim() !== "") ||
-                (parsed.referer && parsed.referer.trim() !== "") ||
-                parsed.proxy) && (
-                <SectionRenderer
-                  title="Client Context"
-                  sectionKey="context"
-                  isTopLevel
-                  data={{
-                    ...(parsed.user_agent &&
-                      parsed.user_agent.trim() !== "" && { user_agent: parsed.user_agent }),
-                    ...(parsed.referer &&
-                      parsed.referer.trim() !== "" && { referer: parsed.referer }),
-                    ...(parsed.proxy && { proxy: parsed.proxy }),
-                  }}
-                />
-              )}
-            </Accordion>
-          </CardContent>
-        </Card>
+                {/* Client Context */}
+                {((parsed.user_agent && parsed.user_agent.trim() !== "") ||
+                  (parsed.referer && parsed.referer.trim() !== "") ||
+                  parsed.proxy) && (
+                  <SectionRenderer
+                    title="Client Context"
+                    sectionKey="context"
+                    isTopLevel
+                    data={{
+                      ...(parsed.user_agent &&
+                        parsed.user_agent.trim() !== "" && { user_agent: parsed.user_agent }),
+                      ...(parsed.referer &&
+                        parsed.referer.trim() !== "" && { referer: parsed.referer }),
+                      ...(parsed.proxy && { proxy: parsed.proxy }),
+                    }}
+                  />
+                )}
+              </Accordion>
+            </CardContent>
+          </Card>
+          {showLiveCode && (
+            <Suspense fallback={null}>
+              <LiveCodePreview
+                parsed={parsed}
+                blockedReason={
+                  redactedCount > 0
+                    ? `Re-enter ${redactedCount} redacted value${redactedCount === 1 ? "" : "s"} to see the code.`
+                    : undefined
+                }
+                onHide={() => livePreview?.onOpenChange(false)}
+                onMoreOptions={() => setShowCodeDialog(true)}
+              />
+            </Suspense>
+          )}
+        </div>
       </div>
     </EditorContext.Provider>
   );

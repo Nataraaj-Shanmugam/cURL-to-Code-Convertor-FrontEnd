@@ -102,10 +102,12 @@ jobs:
     name: Generated code compiles and runs against a mock server
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      OUT: ${{ runner.temp }}/generated
     steps:
       - uses: actions/checkout@v7
+
+      # The runner context is not available in a job's env, so the output folder is set here.
+      - name: Choose the output folder
+        run: echo "OUT=$RUNNER_TEMP/generated" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v7
         with:
