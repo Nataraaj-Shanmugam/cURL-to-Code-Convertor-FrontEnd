@@ -61,6 +61,34 @@ function resolve(text: string, vars: Vars, depth = 0): string {
   });
 }
 
+/** Substitutes variables inside every string of a JSON value, so a value with a quote or newline stays valid JSON. */
+function resolveDeep(value: unknown, vars: Vars): unknown {
+  if (typeof value === "string") return resolve(value, vars);
+  if (Array.isArray(value)) return value.map((item) => resolveDeep(item, vars));
+  if (value !== null && typeof value === "object") {
+    // No prototype, so a "__proto__" key stays an ordinary key.
+    const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, item] of Object.entries(value)) out[resolve(key, vars)] = resolveDeep(item, vars);
+    return out;
+  }
+  return value;
+}
+
+function resolveGraphqlVariables(rawVars: unknown, vars: Vars): unknown {
+  if (typeof rawVars !== "string") return resolveDeep(rawVars, vars);
+  try {
+    return resolveDeep(JSON.parse(rawVars), vars);
+  } catch {
+    // Not JSON as written, for example an unquoted {{id}}: substitute first, then try again.
+    const text = resolve(rawVars, vars);
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text; // keep what the user wrote rather than drop it
+    }
+  }
+}
+
 // ── auth ─────────────────────────────────────────────────────────────────────
 
 function authParams(auth: PostmanAuth, type: string): Record<string, string> {
@@ -278,16 +306,7 @@ function mapBody(body: PostmanBody | undefined, vars: Vars): BodyResult {
       const payload: Record<string, unknown> = { query };
       const rawVars = body.graphql?.variables;
       if (rawVars !== undefined && rawVars !== "") {
-        if (typeof rawVars === "string") {
-          const text = resolve(rawVars, vars);
-          try {
-            payload.variables = JSON.parse(text);
-          } catch {
-            payload.variables = text; // keep what the user wrote rather than drop it
-          }
-        } else {
-          payload.variables = JSON.parse(resolve(JSON.stringify(rawVars), vars));
-        }
+        payload.variables = resolveGraphqlVariables(rawVars, vars);
       }
       result.data = JSON.stringify(payload, null, 2);
       result.contentType = "application/json";

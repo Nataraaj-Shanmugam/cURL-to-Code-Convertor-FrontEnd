@@ -203,26 +203,42 @@ function expandServer(server: unknown): string | undefined {
   });
 }
 
-/** Servers may be relative ("/api/v3") because they resolve against wherever the spec was served from. */
-function absoluteBase(url: string): string {
-  if (SCHEME.test(url)) return url;
-  if (url.startsWith("//")) return `https:${url}`;
-  return DEFAULT_BASE_URL + (url.startsWith("/") ? "" : "/") + url.replace(/^\.\//, "");
+interface BaseUrl {
+  url: string;
+  /** Set when the spec gives no absolute host and the placeholder host was used, saying why. */
+  hostNote?: string;
 }
 
-function resolveBaseUrl(spec: OpenApiSpec, scope: Obj[]): string {
+/** Servers may be relative ("/api/v3") because they resolve against wherever the spec was served from. */
+function absoluteBase(url: string): BaseUrl {
+  if (SCHEME.test(url)) return { url };
+  if (url.startsWith("//")) return { url: `https:${url}` };
+  return {
+    url: DEFAULT_BASE_URL + (url.startsWith("/") ? "" : "/") + url.replace(/^\.\//, ""),
+    hostNote: `The spec's server "${url}" has no host, so ${DEFAULT_BASE_URL} stands in for it. Replace it with your API's host after import.`,
+  };
+}
+
+function trimmed(base: BaseUrl): BaseUrl {
+  return { ...base, url: base.url.replace(/\/+$/, "") };
+}
+
+function resolveBaseUrl(spec: OpenApiSpec, scope: Obj[]): BaseUrl {
   for (const holder of scope) {
     const server = Array.isArray(holder.servers) ? holder.servers[0] : undefined;
     const url = expandServer(server);
-    if (url !== undefined) return absoluteBase(url).replace(/\/+$/, "");
+    if (url !== undefined) return trimmed(absoluteBase(url));
   }
   if (spec.host) {
     const schemes = Array.isArray((spec as Obj).schemes) ? ((spec as Obj).schemes as string[]) : [];
     const scheme = schemes.includes("https") || schemes.length === 0 ? "https" : schemes[0];
-    return `${scheme}://${spec.host}${spec.basePath || ""}`.replace(/\/+$/, "");
+    return { url: `${scheme}://${spec.host}${spec.basePath || ""}`.replace(/\/+$/, "") };
   }
-  if (spec.basePath) return absoluteBase(spec.basePath).replace(/\/+$/, "");
-  return DEFAULT_BASE_URL;
+  if (spec.basePath) return trimmed(absoluteBase(spec.basePath));
+  return {
+    url: DEFAULT_BASE_URL,
+    hostNote: `The spec names no server, so ${DEFAULT_BASE_URL} stands in for the host. Replace it with your API's host after import.`,
+  };
 }
 
 // ── security ─────────────────────────────────────────────────────────────────
@@ -472,7 +488,7 @@ export function parseOpenApiSpec(spec: OpenApiSpec): ImportedRequest[] {
     HTTP_METHODS.forEach((method) => {
       const operation = pathItem[method];
       if (!isObj(operation)) return;
-      const baseUrl = resolveBaseUrl(spec, [operation, pathItem, root]);
+      const { url: baseUrl, hostNote } = resolveBaseUrl(spec, [operation, pathItem, root]);
       const name =
         (typeof operation.summary === "string" && operation.summary) ||
         (typeof operation.operationId === "string" && operation.operationId) ||
@@ -483,6 +499,7 @@ export function parseOpenApiSpec(spec: OpenApiSpec): ImportedRequest[] {
         method: method.toUpperCase(),
         url: baseUrl + path,
         curlCommand: operationToCurl(spec, method, path, baseUrl, pathItem, operation),
+        ...(hostNote ? { hostNote } : {}),
       });
     });
   });
