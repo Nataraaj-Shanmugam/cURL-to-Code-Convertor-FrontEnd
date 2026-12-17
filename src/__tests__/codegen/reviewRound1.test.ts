@@ -298,3 +298,36 @@ describe("eleventh review of 3.1 (PR 11)", () => {
     expect(code).toContain('new java.math.BigDecimal("12345678901234567890123")');
   });
 });
+
+describe("twelfth review of 3.1 (PR 11)", () => {
+  const pojoCode = (curl: string) => {
+    const result = restAssured(curl, {
+      needPojo: true,
+      dataFormat: "xml",
+    } as Partial<CodeGenerationConfig>);
+    return [
+      result.generated_code,
+      result.pojo_code,
+      ...Object.values(result.pojo_classes ?? {}),
+    ].join("\n");
+  };
+
+  it("an element repeated inside a wrapper in only some records is a list in every record", () => {
+    const code = pojoCode(
+      `curl -X POST https://api.example.com/orders -H 'Content-Type: application/xml' -d '<orders><order><items><item><sku>A</sku></item></items></order><order><items><item><sku>B</sku></item><item><sku>C</sku></item></items></order></orders>'`
+    );
+    expect(code).toMatch(/private List<Item> item;/);
+    expect(code).not.toMatch(/private Object item;/);
+  });
+
+  it.each([
+    "<orders><order><tags><tag>a</tag></tags></order><order><tags><tag>b</tag><tag>c</tag></tags></order></orders>",
+    "<r><a><b><c>1</c></b></a><a><b><c>2</c><c>3</c></b></a></r>",
+  ])("a scalar repeated in only some wrappers is a list everywhere: %s", (xml) => {
+    const code = pojoCode(
+      `curl -X POST https://api.example.com/x -H 'Content-Type: application/xml' -d '${xml}'`
+    );
+    expect(code).toMatch(/private List<(?:String|Integer)> (?:tag|c);/);
+    expect(code).not.toMatch(/private Object (?:tag|c);/);
+  });
+});

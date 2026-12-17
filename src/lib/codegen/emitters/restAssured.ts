@@ -970,30 +970,37 @@ function pojoInput(
 
 /**
  * XML has no difference between one child element and a list of one, but the XML tree makes a single child a
- * value and a repeated one a list. Where records of one list disagree (one <note> in this <line>, two in that
- * one), every record's value for that key becomes a list, so the POJO field is a List that JAXB writes as the
- * same elements.
+ * value and a repeated one a list. Where an element is repeated anywhere (two <item>s in one order's <items>,
+ * one in another's), that element becomes a list everywhere it appears at the same path, so the POJO field is
+ * a List that JAXB writes as the same elements.
  */
 function repeatedAsLists(value: BodyValue): BodyValue {
-  if (Array.isArray(value)) {
-    const items = value.map(repeatedAsLists);
-    const records = items.filter((v): v is BodyObject => v instanceof BodyObject);
-    const listKeys = new Set<string>();
-    for (const record of records)
-      for (const [key, v] of record.entries) if (Array.isArray(v)) listKeys.add(key);
-    for (const record of records)
-      for (const key of listKeys) {
-        const v = record.entries.get(key);
-        if (v !== undefined && v !== null && !Array.isArray(v)) record.set(key, [v]);
+  const repeated = new Set<string>();
+  const find = (v: BodyValue, path: string) => {
+    if (Array.isArray(v)) v.forEach((item) => find(item, path));
+    else if (v instanceof BodyObject)
+      for (const [key, child] of v.entries) {
+        const childPath = `${path}/${key}`;
+        if (Array.isArray(child)) repeated.add(childPath);
+        find(child, childPath);
       }
-    return items;
-  }
-  if (value instanceof BodyObject) {
+  };
+  const rebuild = (v: BodyValue, path: string): BodyValue => {
+    if (Array.isArray(v)) return v.map((item) => rebuild(item, path));
+    if (!(v instanceof BodyObject)) return v;
     const out = new BodyObject();
-    for (const [key, v] of value.entries) out.set(key, repeatedAsLists(v));
+    for (const [key, child] of v.entries) {
+      const childPath = `${path}/${key}`;
+      const next = rebuild(child, childPath);
+      out.set(
+        key,
+        repeated.has(childPath) && next !== null && !Array.isArray(next) ? [next] : next
+      );
+    }
     return out;
-  }
-  return value;
+  };
+  find(value, "");
+  return repeated.size ? rebuild(value, "") : value;
 }
 
 /**
