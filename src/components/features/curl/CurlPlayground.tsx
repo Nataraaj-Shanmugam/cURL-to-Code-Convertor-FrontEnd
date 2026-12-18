@@ -3,12 +3,11 @@ import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
 import { EXAMPLE_CURLS } from "@/constants/curl";
 import { Alert } from "@/components/ui/alert";
-import { MethodBadge } from "@/components/ui/method-badge";
+import ExamplesPicker from "@/components/features/curl/ExamplesPicker";
 import {
   Terminal,
   Play,
   RotateCcw,
-  ChevronRight,
   Upload,
   Plus,
   X,
@@ -434,30 +433,12 @@ function CurlPlayground() {
       {(examplesAlwaysShown || showExamples) && (
         <div className="space-y-3" id="playground-examples">
           <p className="text-sm font-medium text-muted-foreground">Try an example:</p>
-          <div className="grid grid-cols-2 gap-3">
-            {EXAMPLE_CURLS.map((example) => (
-              <button
-                key={example.label}
-                onClick={() => {
-                  setEntries((prev) => placeExample(prev, example.curl));
-                  setShowExamples(false);
-                }}
-                className="group flex flex-col gap-2.5 p-4 rounded-lg border border-border bg-card hover:border-primary/40 hover:shadow-md transition-all text-left"
-              >
-                <div className="flex items-center gap-2">
-                  <MethodBadge method={example.method} />
-                  <span className="text-sm font-semibold text-foreground">{example.label}</span>
-                </div>
-                <p className="text-[11px] text-muted-foreground font-mono truncate w-full">
-                  {example.curl}
-                </p>
-                <div className="flex items-center gap-1 text-[11px] text-primary opacity-0 group-hover:opacity-100 transition-opacity">
-                  <ChevronRight className="w-3 h-3" />
-                  <span>Use this example</span>
-                </div>
-              </button>
-            ))}
-          </div>
+          <ExamplesPicker
+            onUse={(curl) => {
+              setEntries((prev) => placeExample(prev, curl));
+              setShowExamples(false);
+            }}
+          />
         </div>
       )}
     </div>
