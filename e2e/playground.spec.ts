@@ -45,8 +45,9 @@ test.describe("Playground Page", () => {
     await expect(page.getByText("Try an example:")).not.toBeVisible();
   });
 
-  test("clicking example populates textarea", async ({ mockPage: page }) => {
+  test("choosing an example and pressing Use populates textarea", async ({ mockPage: page }) => {
     await page.getByText("GET Request").click();
+    await page.getByRole("button", { name: "Use this example" }).click();
 
     const textarea = page.locator("textarea");
     await expect(textarea).not.toHaveValue("");
