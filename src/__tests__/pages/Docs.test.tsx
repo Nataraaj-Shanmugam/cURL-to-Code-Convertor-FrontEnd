@@ -27,6 +27,15 @@ describe("Docs page (/docs)", () => {
     }
   });
 
+  it("marks one contents link as the section being read", () => {
+    renderDocs();
+    const contents = within(screen.getByRole("navigation", { name: /On this page/i }));
+    const current = contents
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("aria-current") === "location");
+    expect(current).toHaveLength(1);
+  });
+
   it("lists every target with how to run it", () => {
     renderDocs();
     const table = screen.getByRole("table");
