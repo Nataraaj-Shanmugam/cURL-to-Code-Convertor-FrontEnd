@@ -17,7 +17,7 @@ vi.mock("react-router-dom", async () => {
 /** Examples are a list with a preview: choose one in the list, then press "Use this example". */
 async function useExample(user: ReturnType<typeof userEvent.setup>, label: string) {
   await user.click(screen.getByText(label));
-  await user.click(screen.getByRole("button", { name: "Use this example" }));
+  await user.click(screen.getByRole("button", { name: /^(Use|Swap in) this example$/ }));
 }
 
 describe("CurlPlayground", () => {
@@ -336,17 +336,20 @@ describe("CurlPlayground", () => {
       expect(screen.getByText("Try an example:")).toBeInTheDocument();
     });
 
-    it("should hide templates in single-mode after selecting an example (regression)", async () => {
+    it("keeps the examples open after one is used, marks it, and hides them once it is edited", async () => {
       renderWithProviders(<CurlPlayground />);
-
-      // Single mode: one entry
       expect(screen.getAllByRole("textbox")).toHaveLength(1);
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
 
-      // Click example
       await useExample(user, "GET Request");
 
-      // In single mode, templates should disappear (only 1 entry, it's filled)
+      // Still open so a wrong pick can be swapped; the loaded one is marked and can't be used twice.
+      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("In editor")).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("This example is in the editor");
+      expect(screen.queryByRole("button", { name: /this example$/ })).not.toBeInTheDocument();
+
+      // Once the user edits it, it is their command: the list closes.
+      await user.type(screen.getByRole("textbox"), " -v");
       expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
     });
 
@@ -663,14 +666,18 @@ describe("CurlPlayground", () => {
       expect((boxes[1] as HTMLTextAreaElement).value).toContain(
         "jsonplaceholder.typicode.com/posts/1"
       );
+      // The list stays open after use; the Examples button closes it.
+      const toggle = screen.getByRole("button", { name: "Examples" });
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await user.click(toggle);
       expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
     });
 
-    it("swaps one untouched example for another", async () => {
+    it("swaps one untouched example for another without reopening the list", async () => {
       renderWithProviders(<CurlPlayground />);
       await useExample(user, "GET Request");
-      await user.click(screen.getByRole("button", { name: "Examples" }));
-      await useExample(user, "DELETE Request");
+      await user.click(screen.getByText("DELETE Request"));
+      await user.click(screen.getByRole("button", { name: "Swap in this example" }));
       const boxes = screen.getAllByRole("textbox");
       expect(boxes).toHaveLength(1);
       expect((boxes[0] as HTMLTextAreaElement).value).toContain("curl -X DELETE");

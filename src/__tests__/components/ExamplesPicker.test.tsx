@@ -49,3 +49,21 @@ describe("ExamplesPicker", () => {
     expect(onUse).toHaveBeenCalledWith(form.curl);
   });
 });
+
+describe("ExamplesPicker with an example already loaded", () => {
+  const user = userEvent.setup();
+
+  it("marks the loaded example and offers to swap in another", async () => {
+    const onUse = vi.fn();
+    const loaded = EXAMPLE_CURLS[0].curl;
+    render(<ExamplesPicker onUse={onUse} loadedCurl={loaded} />);
+    expect(screen.getByText("In editor")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("This example is in the editor");
+
+    await user.click(screen.getByText("DELETE Request"));
+    await user.click(screen.getByRole("button", { name: "Swap in this example" }));
+    expect(onUse).toHaveBeenCalledWith(
+      EXAMPLE_CURLS.find((e) => e.label === "DELETE Request")!.curl
+    );
+  });
+});

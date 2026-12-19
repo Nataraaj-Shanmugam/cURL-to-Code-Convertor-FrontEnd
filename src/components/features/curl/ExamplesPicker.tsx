@@ -8,6 +8,8 @@ import { EXAMPLE_CURLS } from "@/constants/curl";
 interface ExamplesPickerProps {
   /** Called with the full cURL text of the example the person chose to use. */
   onUse: (curl: string) => void;
+  /** The example already in the input, untouched; it is marked in the list and can't be used twice. */
+  loadedCurl?: string | null;
 }
 
 /** Splits an example's URL into host and path, so the preview can show both on their own lines. */
@@ -31,7 +33,7 @@ function formatForDisplay(curl: string): string {
  * Examples as a list with a preview: pick a sample on the left (stacked above the preview on small
  * screens), read the full command on the right, then use it.
  */
-export default function ExamplesPicker({ onUse }: ExamplesPickerProps) {
+export default function ExamplesPicker({ onUse, loadedCurl = null }: ExamplesPickerProps) {
   const [selected, setSelected] = useState(0);
   const example = EXAMPLE_CURLS[selected] ?? EXAMPLE_CURLS[0];
   const { host, path } = describeUrl(example.curl);
@@ -54,7 +56,10 @@ export default function ExamplesPicker({ onUse }: ExamplesPickerProps) {
               )}
             >
               <MethodBadge method={item.method} className="w-16 shrink-0" />
-              <span>{item.label}</span>
+              <span className="min-w-0 flex-1">{item.label}</span>
+              {item.curl === loadedCurl && (
+                <span className="shrink-0 text-xs font-medium text-primary">In editor</span>
+              )}
             </button>
           </li>
         ))}
@@ -74,10 +79,16 @@ export default function ExamplesPicker({ onUse }: ExamplesPickerProps) {
         >
           {formatForDisplay(example.curl)}
         </pre>
-        <Button type="button" onClick={() => onUse(example.curl)} className="gap-2">
-          <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          Use this example
-        </Button>
+        {example.curl === loadedCurl ? (
+          <p className="text-sm font-medium text-primary" role="status">
+            This example is in the editor. Pick another to swap it.
+          </p>
+        ) : (
+          <Button type="button" onClick={() => onUse(example.curl)} className="gap-2">
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            {loadedCurl ? "Swap in this example" : "Use this example"}
+          </Button>
+        )}
       </div>
     </div>
   );

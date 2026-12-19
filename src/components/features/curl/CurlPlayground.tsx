@@ -215,7 +215,12 @@ function CurlPlayground() {
 
   const allEmpty = entries.every((e) => !e.value.trim());
   const hasEmpty = entries.some((e) => !e.value.trim());
-  const examplesAlwaysShown = allEmpty || (isMulti && hasEmpty);
+  // A box holding an example nobody has edited keeps the list open, so a wrong pick is one tap to swap.
+  const untouchedExample =
+    entries.length === 1 && EXAMPLE_TEXTS.has(entries[0]!.value.trim())
+      ? entries[0]!.value.trim()
+      : null;
+  const examplesAlwaysShown = allEmpty || (isMulti && hasEmpty) || untouchedExample !== null;
 
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6 bg-grid min-h-[calc(100vh-12rem)]">
@@ -434,10 +439,8 @@ function CurlPlayground() {
         <div className="space-y-3" id="playground-examples">
           <p className="text-sm font-medium text-muted-foreground">Try an example:</p>
           <ExamplesPicker
-            onUse={(curl) => {
-              setEntries((prev) => placeExample(prev, curl));
-              setShowExamples(false);
-            }}
+            loadedCurl={untouchedExample}
+            onUse={(curl) => setEntries((prev) => placeExample(prev, curl))}
           />
         </div>
       )}
