@@ -71,6 +71,26 @@ describe("Home Page", () => {
       expect(screen.getByText(/Automatic POJO creation/)).toBeInTheDocument();
     });
 
+    it("shows the 3D highlights for many APIs, five languages and one-click download", async () => {
+      renderWithProviders(<Home />);
+
+      expect(
+        screen.getByRole("heading", { level: 2, name: "Built for whole API suites" })
+      ).toBeInTheDocument();
+      // The tiles load after the first paint.
+      expect(await screen.findByText("Many APIs at once")).toBeInTheDocument();
+      expect(screen.getByText("Five languages")).toBeInTheDocument();
+      expect(screen.getByText("One-click download")).toBeInTheDocument();
+    });
+
+    it("keeps the 3D pictures away from screen readers", async () => {
+      const { container } = renderWithProviders(<Home />);
+      await screen.findByText("Many APIs at once");
+      const pictures = container.querySelectorAll('[class*="preserve-3d"]');
+      expect(pictures.length).toBeGreaterThan(0);
+      pictures.forEach((el) => expect(el.closest('[aria-hidden="true"]')).not.toBeNull());
+    });
+
     it("should render CTA section", () => {
       renderWithProviders(<Home />);
 
