@@ -72,7 +72,7 @@ describe("Home pictures", () => {
     );
     // Each step has a numbered badge, its line, and one named picture of what that step looks like.
     items.forEach((li, i) => {
-      expect(li.textContent).toContain(String(i + 1));
+      expect(within(li).getByTestId("step-number").textContent).toBe(String(i + 1));
       expect(li.textContent).toContain(HOW_IT_WORKS_STEPS[i]!.detail);
       const pictures = within(li).getAllByRole("img");
       expect(pictures).toHaveLength(1);

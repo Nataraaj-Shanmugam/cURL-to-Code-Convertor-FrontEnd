@@ -22,7 +22,7 @@ function Pane({ title, label, children }: { title: string; label: string; childr
     <div
       role="img"
       aria-label={label}
-      className="mt-4 overflow-hidden rounded-lg border border-border bg-background"
+      className="overflow-hidden rounded-lg border border-border bg-background"
     >
       <div className="flex items-center gap-1.5 border-b border-border bg-muted/50 px-3 py-1.5">
         <span className="h-2 w-2 rounded-full bg-border" />
@@ -64,21 +64,21 @@ function ReviewArtefact() {
   return (
     <Pane
       title="Request"
-      label="Example: the same request split into method, address, header and body"
+      label="Example: the same request split into method, address, headers and body"
     >
       <div className="mb-1.5 flex items-center gap-2">
         <MethodBadge method="POST" />
         <span className={`${CODE} text-foreground`}>/users</span>
       </div>
       <Row k="Host">api.shop.dev</Row>
-      <Row k="Header">Content-Type: application/json</Row>
+      <Row k="Headers">Content-Type, Accept</Row>
       <Row k="Body">{'{ "name": "John" }'}</Row>
     </Pane>
   );
 }
 
 function ConfigureArtefact() {
-  const languages = ["REST Assured", "Playwright", "pytest"];
+  const languages = ["REST Assured", "Playwright TS", "pytest"];
   return (
     <Pane
       title="Options"
@@ -90,7 +90,7 @@ function ConfigureArtefact() {
             key={name}
             className={`rounded-full border px-2 py-0.5 text-[11px] ${
               i === 0
-                ? "border-primary/40 bg-primary/10 font-medium text-primary"
+                ? "border-primary bg-primary font-medium text-primary-foreground"
                 : "border-border text-muted-foreground"
             }`}
           >
@@ -177,18 +177,25 @@ export default function HowItWorks({ labelledBy }: { labelledBy: string }) {
         return (
           <li
             key={step.text}
-            className="relative flex flex-col rounded-xl border border-border bg-card p-5 shadow-sm transition-colors hover:border-primary/40"
+            className="relative flex flex-col rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5"
             style={{ "--i": index } as CSSProperties}
           >
             <div className="flex items-center gap-3">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-xs font-semibold text-primary">
+              <span
+                aria-hidden="true"
+                data-testid="step-number"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-xs font-semibold text-primary"
+              >
                 {index + 1}
               </span>
               <Icon aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
             </div>
             <h3 className="mt-3 text-sm font-semibold">{step.text}</h3>
             <p className="mt-1 text-sm text-muted-foreground">{step.detail}</p>
-            <Picture />
+            {/* Pushed to the bottom so the four pictures line up even when a line wraps differently. */}
+            <div className="mt-auto pt-4">
+              <Picture />
+            </div>
             {index < HOW_IT_WORKS_STEPS.length - 1 && (
               <ChevronRight
                 aria-hidden="true"
