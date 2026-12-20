@@ -13,6 +13,9 @@ const N = HOW_IT_WORKS_STEPS.length;
  * by hand (Left and Right arrow keys too). Every card keeps facing you, so its text stays readable. A smaller ring
  * on phones; with reduced motion it doesn't turn by itself and moves without animation.
  */
+/** How long each step stays at the front while the ring turns by itself; each turn takes 0.7 s. */
+export const RING_MS = 2500;
+
 export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
   const {
     ref,
@@ -27,7 +30,7 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
     hoverProps,
     focusProps,
     holdForKeyboard,
-  } = useStepRotation(N);
+  } = useStepRotation(N, RING_MS);
 
   return (
     <div
