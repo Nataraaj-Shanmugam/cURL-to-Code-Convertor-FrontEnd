@@ -34,7 +34,7 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
       />
       {/* Clipped at the sides so the side cards peek in on small screens instead of widening the page. */}
       {/* The extra height below the cards leaves room for the front card's shadow. */}
-      <div className="relative h-[27rem] overflow-hidden [perspective:1400px] md:h-[30rem]">
+      <div className="relative h-[27rem] overflow-hidden sm:h-[28rem] [perspective:1400px] md:h-[30rem]">
         <ol
           role="list"
           aria-labelledby={labelledBy}
@@ -48,6 +48,7 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
             return (
               <li
                 key={step.text}
+                {...hoverProps(front)}
                 aria-current={front ? "step" : undefined}
                 className="absolute left-1/2 top-16 w-[var(--w)] [margin-left:calc(var(--w)*-0.5)] transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
                 style={
@@ -86,13 +87,7 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
           })}
         </ol>
       </div>
-      {/* Where the front card stands: a mouse resting here pauses the turning (the cards move, this doesn't). */}
-      <div
-        aria-hidden="true"
-        className="absolute left-1/2 top-16 z-10 h-[20rem] w-[var(--w)] [margin-left:calc(var(--w)*-0.5)]"
-        {...hoverProps}
-      />
-      <div className="mt-2" {...hoverProps}>
+      <div className="mt-2" {...hoverProps()}>
         <RingControls
           count={N}
           active={active}

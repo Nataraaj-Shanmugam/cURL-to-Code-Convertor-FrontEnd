@@ -139,33 +139,62 @@ describe("Home pictures", () => {
         tick(8000);
         expect(front(container)).toBe("Review & Edit");
         fireEvent.click(getByRole("button", { name: "Turn the steps automatically" }));
-        // Focus leaves the button it just pressed, so the ring turns again.
-        fireEvent.blur(getByRole("button", { name: "Stop turning the steps" }), { relatedTarget: document.body });
         tick(3900);
         expect(front(container)).toBe("Configure Generation");
 
-        // A mouse resting where the front card stands pauses it; a touch there doesn't.
-        const zone = container.querySelector("div.z-10[aria-hidden='true']") as HTMLElement;
-        fireEvent.pointerEnter(zone, { pointerType: "touch" });
+        // A mouse resting on the front card pauses it; a touch doesn't, nor a mouse on a card behind.
+        const frontCard = () => container.querySelector('li[aria-current="step"]') as HTMLElement;
+        const backCard = () =>
+          [...container.querySelectorAll("li")].find((li) => !li.hasAttribute("aria-current"))!;
+        fireEvent.pointerEnter(frontCard(), { pointerType: "touch" });
         tick(3900);
         expect(front(container)).toBe("Export Code");
-        fireEvent.pointerEnter(zone, { pointerType: "mouse" });
-        tick(8000);
-        expect(front(container)).toBe("Export Code");
-        fireEvent.pointerLeave(zone, { pointerType: "mouse" });
+        fireEvent.pointerEnter(backCard(), { pointerType: "mouse" });
         tick(3900);
         expect(front(container)).toBe("Paste your cURL command");
+        const card = frontCard();
+        fireEvent.pointerEnter(card, { pointerType: "mouse" });
+        tick(8000);
+        expect(front(container)).toBe("Paste your cURL command");
+        fireEvent.pointerLeave(card, { pointerType: "mouse" });
+        tick(3900);
+        expect(front(container)).toBe("Review & Edit");
 
+        // Whether the browser shows focus as keyboard focus (:focus-visible) is up to the test from here on.
+        const matches = Element.prototype.matches;
+        let focusVisible = true;
+        Element.prototype.matches = function (this: Element, sel: string) {
+          return sel === ":focus-visible" ? focusVisible : matches.call(this, sel);
+        };
+        try {
         // Keyboard focus inside pauses it, also while moving between its own buttons.
         const next = getByRole("button", { name: "Next step" });
         const prevBtn = getByRole("button", { name: "Previous step" });
         fireEvent.focus(next);
         fireEvent.blur(next, { relatedTarget: prevBtn });
         tick(8000);
-        expect(front(container)).toBe("Paste your cURL command");
+        expect(front(container)).toBe("Review & Edit");
         fireEvent.blur(prevBtn, { relatedTarget: document.body });
         tick(3900);
-        expect(front(container)).toBe("Review & Edit");
+        expect(front(container)).toBe("Configure Generation");
+
+        // Focus from a mouse click or a tap (not :focus-visible) doesn't pause it.
+        focusVisible = false;
+        fireEvent.focus(next);
+        tick(3900);
+        expect(front(container)).toBe("Export Code");
+        // Keyboard focus pauses it, and pressing Play clears that pause.
+        focusVisible = true;
+        fireEvent.focus(next);
+        tick(8000);
+        expect(front(container)).toBe("Export Code");
+        fireEvent.click(getByRole("button", { name: "Stop turning the steps" }));
+        fireEvent.click(getByRole("button", { name: "Turn the steps automatically" }));
+        tick(3900);
+        expect(front(container)).toBe("Paste your cURL command");
+        } finally {
+          Element.prototype.matches = matches;
+        }
       } finally {
         vi.useRealTimers();
       }

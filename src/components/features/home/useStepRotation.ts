@@ -5,7 +5,8 @@ import { prefersReducedMotion } from "@/components/ui/fade-in-section";
  * A turning position for a ring of `count` steps. `pos` only ever counts up or down, so each step's angle
  * ((i - pos) * 360 / count) changes smoothly and the ring always turns the short way. It turns by itself every
  * `ms` while on screen, unless paused: by the Pause button, a mouse resting on the front card or the controls, or
- * keyboard focus inside the ring (kept apart, so one doesn't cancel the other). With less motion asked for, it
+ * keyboard focus inside the ring (kept apart, so one doesn't cancel the other). A mouse click or a tap also focuses
+ * a button, so only focus the browser shows as keyboard focus (:focus-visible) pauses it. With less motion asked for, it
  * never turns by itself; that setting is followed live.
  */
 export function useStepRotation(count: number, ms = 3800) {
@@ -29,10 +30,15 @@ export function useStepRotation(count: number, ms = 3800) {
 
   useEffect(() => {
     const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!mq?.addEventListener) return;
+    if (!mq) return;
     const onChange = () => setReduced(mq.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
+    if (mq.addEventListener) {
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    }
+    // Safari before 14.
+    mq.addListener?.(onChange);
+    return () => mq.removeListener?.(onChange);
   }, []);
 
   const running = !paused && !hovered && !focused && visible && !reduced;
@@ -59,17 +65,48 @@ export function useStepRotation(count: number, ms = 3800) {
   );
 
   // Hover pauses only for a real mouse: a tap sends a mouse-like enter with no leave until the next tap elsewhere.
-  const hoverProps = {
-    onPointerEnter: (e: { pointerType: string }) => e.pointerType === "mouse" && setHovered(true),
-    onPointerLeave: (e: { pointerType: string }) => e.pointerType === "mouse" && setHovered(false),
-  };
-  // Focus inside the ring pauses it; moving focus between its own buttons doesn't count as leaving.
+  // `when` lets a card pause only while it is the front one; leaving always counts.
+  const hoverProps = (when = true) => ({
+    onPointerEnter: (e: { pointerType: string }) => {
+      if (when && e.pointerType === "mouse") setHovered(true);
+    },
+    onPointerLeave: (e: { pointerType: string }) => {
+      if (e.pointerType === "mouse") setHovered(false);
+    },
+  });
+  // Keyboard focus inside the ring pauses it; moving focus between its own buttons doesn't count as leaving.
   const focusProps = {
-    onFocus: () => setFocused(true),
+    onFocus: (e: { target: EventTarget }) => {
+      let keyboard = true;
+      try {
+        keyboard = (e.target as Element).matches(":focus-visible");
+      } catch {
+        // A browser without :focus-visible: treat focus as keyboard focus.
+      }
+      setFocused(keyboard);
+    },
     onBlur: (e: { currentTarget: Element; relatedTarget: EventTarget | null }) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
     },
   };
 
-  return { ref, pos, active, next, prev, goTo, paused, setPaused, reduced, hoverProps, focusProps };
+  // Play wins: pressing it clears a focus pause, so the ring turns once the mouse moves away.
+  const setPausedAndClear = useCallback((p: boolean) => {
+    setPaused(p);
+    if (!p) setFocused(false);
+  }, []);
+
+  return {
+    ref,
+    pos,
+    active,
+    next,
+    prev,
+    goTo,
+    paused,
+    setPaused: setPausedAndClear,
+    reduced,
+    hoverProps,
+    focusProps,
+  };
 }

@@ -182,7 +182,7 @@ export default function Home() {
               </p>
             </div>
 
-            <Suspense fallback={<div className="h-[30rem] md:h-[33rem]" />}>
+            <Suspense fallback={<div className="h-[30rem] sm:h-[31rem] md:h-[33rem]" />}>
               <HowItWorksRing labelledBy="how-it-works" />
             </Suspense>
           </div>

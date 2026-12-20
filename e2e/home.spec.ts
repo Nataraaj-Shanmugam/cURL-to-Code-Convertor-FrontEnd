@@ -76,9 +76,23 @@ test.describe("Home Page", () => {
     await expect(front).toHaveText("Export Code");
     await page.keyboard.press("ArrowRight");
     await expect(front).toHaveText("Paste your cURL command");
-    // Still there after the turn time: nothing turns by itself.
+    // Mouse away and focus out, so neither would hold it still: nothing turns by itself anyway.
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.waitForTimeout(4500);
     await expect(front).toHaveText("Paste your cURL command");
+  });
+
+  test("How It Works ring keeps turning after a click on its controls", async ({ mockPage: page }) => {
+    await page.goto("/");
+    const list = page.getByRole("list", { name: "How It Works" });
+    await list.scrollIntoViewIfNeeded();
+    const front = list.locator('li[aria-current="step"] h3');
+    await page.getByRole("button", { name: "Next step" }).click();
+    const after = await front.textContent();
+    // The click focused the button; the mouse moves away and the ring turns on by itself.
+    await page.mouse.move(0, 0);
+    await expect(front).not.toHaveText(after ?? "", { timeout: 8000 });
   });
 
   test("renders capabilities checklist", async ({ mockPage: page }) => {

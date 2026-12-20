@@ -40,7 +40,7 @@ export function RingControls({
             className="flex h-10 w-10 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
           >
             <span
-              className={`block h-2 rounded-full transition-all duration-300 ${i === active ? "w-6 bg-primary" : "w-2 bg-muted-foreground/50"}`}
+              className={`block h-2 rounded-full transition-all duration-300 ${i === active ? "w-6 bg-primary" : "w-2 bg-muted-foreground/80"}`}
             />
           </button>
         ))}
