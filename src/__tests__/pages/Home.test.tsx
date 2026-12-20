@@ -1,8 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../test-utils";
 import Home from "@/pages/Home";
+
+// The Powerful Features line on show: every line stays in the panel, only the current one isn't hidden.
+const shownLine = () =>
+  screen.getByRole("tabpanel").querySelector('p:not([aria-hidden="true"])')?.textContent ?? "";
 
 const mockNavigate = vi.fn();
 vi.mock("react-router-dom", async () => {
@@ -42,24 +46,23 @@ describe("Home Page", () => {
       expect(screen.getByText("Get Started")).toBeInTheDocument();
     });
 
-    it("should render all 6 feature cards, one short line each, set to rise in turn", () => {
+    it("shows Powerful Features as seven tabs beside one window, the first picked", async () => {
       renderWithProviders(<Home />);
 
-      const titles = [
+      // The features window loads just after the first paint.
+      const list = await screen.findByRole("tablist", { name: "Powerful Features" });
+      const tabs = within(list).getAllByRole("tab");
+      expect(tabs.map((t) => t.textContent)).toEqual([
         "Smart parsing",
-        "Visual editor",
-        "Ready-to-run tests",
-        "JSON body editor",
         "Secrets kept out",
+        "Visual editor",
+        "JSON body editor",
+        "Ready-to-run tests",
+        "Class or method, with POJOs",
         "Build files included",
-      ];
-      const cards = titles.map((t) => screen.getByText(t).closest("li")!);
-      cards.forEach((card, i) => {
-        expect(card.parentElement).toHaveClass("reveal-stagger");
-        expect(card.style.getPropertyValue("--i")).toBe(String(i));
-        const line = card.querySelector("p")!.textContent!;
-        expect(line.split(" ").length).toBeLessThanOrEqual(8);
-      });
+      ]);
+      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+      expect(shownLine()).toMatch(/get method, URL, headers and body/);
     });
 
     it("drops the static editor block: the hero animation shows the editor step", async () => {
@@ -82,12 +85,17 @@ describe("Home Page", () => {
       expect(screen.getByText("Export Code")).toBeInTheDocument();
     });
 
-    it("should render capabilities checklist", () => {
+    it("drops What You Can Do; its POJO, class or method, and JSON export items live in Powerful Features", async () => {
       renderWithProviders(<Home />);
 
-      expect(screen.getByText("What You Can Do")).toBeInTheDocument();
-      expect(screen.getByText(/All HTTP methods/)).toBeInTheDocument();
-      expect(screen.getByText(/Automatic POJO creation/)).toBeInTheDocument();
+      expect(screen.queryByText("What You Can Do")).not.toBeInTheDocument();
+      expect(screen.queryByText(/All HTTP methods/)).not.toBeInTheDocument();
+      const list = await screen.findByRole("tablist", { name: "Powerful Features" });
+      const pojo = within(list).getByRole("tab", { name: "Class or method, with POJOs" });
+      fireEvent.click(pojo);
+      expect(shownLine()).toMatch(/a full class or just the method, with Lombok POJOs/);
+      fireEvent.click(within(list).getByRole("tab", { name: "Visual editor" }));
+      expect(shownLine()).toMatch(/export it all to JSON/);
     });
 
     it("shows the 3D highlights for many APIs, five languages and one-click download", async () => {
@@ -118,7 +126,11 @@ describe("Home Page", () => {
     it("shows How It Works as a ring of four steps, each step's text readable", async () => {
       renderWithProviders(<Home />);
       const steps = await screen.findByRole("list", { name: "How It Works" });
-      expect(within(steps).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      expect(
+        within(steps)
+          .getAllByRole("heading", { level: 3 })
+          .map((h) => h.textContent)
+      ).toEqual([
         "Paste your cURL command",
         "Review & Edit",
         "Configure Generation",

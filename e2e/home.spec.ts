@@ -13,22 +13,81 @@ test.describe("Home Page", () => {
     await expect(getStartedBtn).toBeVisible();
   });
 
-  test("renders all feature cards", async ({ mockPage: page }) => {
+  test("Powerful Features: a tab per feature, each showing its line", async ({
+    mockPage: page,
+  }) => {
     await page.goto("/");
 
-    const featureTitles = [
+    const list = page.getByRole("tablist", { name: "Powerful Features" });
+    await list.scrollIntoViewIfNeeded();
+    const titles = [
       "Smart parsing",
-      "Visual editor",
-      "Ready-to-run tests",
-      "JSON body editor",
       "Secrets kept out",
+      "Visual editor",
+      "JSON body editor",
+      "Ready-to-run tests",
+      "Class or method, with POJOs",
       "Build files included",
     ];
-
-    for (const title of featureTitles) {
-      await expect(page.getByText(title, { exact: true })).toBeVisible();
-    }
+    await expect(list.getByRole("tab")).toHaveText(titles);
+    await list.getByRole("tab", { name: "Class or method, with POJOs" }).click();
+    await expect(page.getByRole("tabpanel").locator('p:not([aria-hidden="true"])')).toContainText(
+      "Lombok POJOs"
+    );
+    // A pick holds it there.
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(4500);
+    await expect(list.getByRole("tab", { selected: true })).toHaveText(
+      "Class or method, with POJOs"
+    );
   });
+
+  for (const width of [320, 390, 768, 1280]) {
+    test(`Powerful Features window fits its stage, and the page doesn't widen, at ${width}px`, async ({
+      mockPage: page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      const list = page.getByRole("tablist", { name: "Powerful Features" });
+      await list.scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.fonts.ready);
+      const tabs = list.getByRole("tab");
+      for (let i = 0; i < 7; i++) {
+        // Picking a tab also holds the window still while it is measured; the new scene rises in over 0.45s.
+        await tabs.nth(i).click();
+        await page.waitForTimeout(600);
+        const stage = page.getByRole("tabpanel").locator(":scope > div").first();
+        const stageBox = (await stage.boundingBox())!;
+        const card = (await stage.locator(".shadow-2xl").boundingBox())!;
+        expect(card.x, `tab ${i}`).toBeGreaterThanOrEqual(stageBox.x - 0.5);
+        expect(card.x + card.width, `tab ${i}`).toBeLessThanOrEqual(
+          stageBox.x + stageBox.width + 0.5
+        );
+        expect(card.y + card.height, `tab ${i}`).toBeLessThanOrEqual(
+          stageBox.y + stageBox.height + 0.5
+        );
+        // Nothing inside the window runs past its box: code lines, and the layers floating in front.
+        const cardEl = stage.locator(".shadow-2xl");
+        const overflowing = await cardEl.evaluate((el) =>
+          [...el.querySelectorAll("pre, code")]
+            .filter((c) => c.scrollWidth > c.clientWidth + 1)
+            .map((c) => c.textContent)
+        );
+        expect(overflowing, `tab ${i}`).toEqual([]);
+        for (const front of await cardEl.locator(".shadow-xl").all()) {
+          const b = (await front.boundingBox())!;
+          expect(b.x, `tab ${i} front`).toBeGreaterThanOrEqual(card.x - 0.5);
+          expect(b.x + b.width, `tab ${i} front`).toBeLessThanOrEqual(card.x + card.width + 0.5);
+          expect(b.y + b.height, `tab ${i} front`).toBeLessThanOrEqual(card.y + card.height + 0.5);
+        }
+        const tabBox = (await tabs.nth(i).boundingBox())!;
+        expect(tabBox.height, `tab ${i}`).toBeGreaterThanOrEqual(44 - 0.5);
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+      ).toBe(true);
+    });
+  }
 
   test("renders How It Works section", async ({ mockPage: page }) => {
     await page.goto("/");
@@ -61,7 +120,9 @@ test.describe("Home Page", () => {
   }
 
   for (const width of [320, 360, 390]) {
-    test(`How It Works ring controls keep their full size at ${width}px`, async ({ mockPage: page }) => {
+    test(`How It Works ring controls keep their full size at ${width}px`, async ({
+      mockPage: page,
+    }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
       const list = page.getByRole("list", { name: "How It Works" });
@@ -75,7 +136,10 @@ test.describe("Home Page", () => {
       const content = await panel.evaluate((el) => {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
-        return { left: r.left + parseFloat(cs.paddingLeft), right: r.right - parseFloat(cs.paddingRight) };
+        return {
+          left: r.left + parseFloat(cs.paddingLeft),
+          right: r.right - parseFloat(cs.paddingRight),
+        };
       });
       for (const name of ["Previous step", "Next step", "Turn the steps automatically"]) {
         const box = (await page.getByRole("button", { name }).boundingBox())!;
@@ -102,7 +166,9 @@ test.describe("Home Page", () => {
     await list.scrollIntoViewIfNeeded();
     const front = list.locator('li[aria-current="step"] h3');
     await expect(front).toHaveText("Paste your cURL command");
-    await expect(page.getByRole("button", { name: /turning the steps|Turn the steps/ })).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /turning the steps|Turn the steps/ })
+    ).toHaveCount(0);
     await page.getByRole("button", { name: "Next step" }).click();
     await expect(front).toHaveText("Review & Edit");
     await page.getByRole("button", { name: /^Show step 4:/ }).click();
@@ -116,7 +182,9 @@ test.describe("Home Page", () => {
     await expect(front).toHaveText("Paste your cURL command");
   });
 
-  test("How It Works ring keeps turning after a click on its controls", async ({ mockPage: page }) => {
+  test("How It Works ring keeps turning after a click on its controls", async ({
+    mockPage: page,
+  }) => {
     await page.goto("/");
     const list = page.getByRole("list", { name: "How It Works" });
     await list.scrollIntoViewIfNeeded();
@@ -128,12 +196,12 @@ test.describe("Home Page", () => {
     await expect(front).not.toHaveText(after ?? "", { timeout: 8000 });
   });
 
-  test("renders capabilities checklist", async ({ mockPage: page }) => {
+  test("What You Can Do is gone", async ({ mockPage: page }) => {
     await page.goto("/");
 
-    await expect(page.getByRole("heading", { name: /What You Can Do/i })).toBeVisible();
-    await expect(page.getByText(/All HTTP methods/i)).toBeVisible();
-    await expect(page.getByText("Automatic POJO creation with Lombok")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /How It Works/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /What You Can Do/i })).toHaveCount(0);
+    await expect(page.getByText(/All HTTP methods/i)).toHaveCount(0);
   });
 
   test('"Get Started" navigates to /playground', async ({ mockPage: page }) => {
