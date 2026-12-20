@@ -361,3 +361,9 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* SAMPLES: time left on a Powerful Features spotlight item. */
+@keyframes spot-progress {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}

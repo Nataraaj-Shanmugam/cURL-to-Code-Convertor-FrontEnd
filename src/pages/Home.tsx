@@ -3,15 +3,22 @@ import {
   Edit3,
   FileJson,
   Zap,
-  CheckCircle2,
   ArrowRight,
-  Sparkles,
   BookOpen,
   Package,
   ShieldCheck,
 } from "lucide-react";
 import { lazy, Suspense, type CSSProperties } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import FeaturesBento from "@/components/features/home/FeaturesBento";
+import FeaturesSpotlight from "@/components/features/home/FeaturesSpotlight";
+
+// SAMPLES ONLY (not for merge): ?feat=a|b|now shows one of two Powerful Features designs, or today's.
+const FEAT_SAMPLES = {
+  a: "A: feature tiles in 3D",
+  b: "B: spotlight window in 3D",
+  now: "Today's design",
+} as const;
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
 
@@ -25,6 +32,8 @@ const HowItWorksRing = lazy(() => import("@/components/features/home/HowItWorksR
 
 export default function Home() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const feat = (params.get("feat") ?? "a") as keyof typeof FEAT_SAMPLES;
 
   // Short on purpose: one line each, the detail is in the docs.
   const features = [
@@ -46,20 +55,6 @@ export default function Home() {
       title: "Build files included",
       description: "pom.xml, package.json or requirements.txt",
     },
-  ];
-  const capabilities = [
-    "All HTTP methods (GET, POST, PUT, PATCH, DELETE)",
-    "Headers, cookies, and authentication",
-    "Query parameters and path variables",
-    "JSON, form-data, and raw body types",
-    "SSL/TLS and network configurations",
-    "Full test class or method-only generation",
-    "Automatic POJO creation with Lombok",
-    "Complete Maven dependencies (pom.xml)",
-    "Five targets: REST Assured, Java HttpClient, Playwright TS, Playwright Java, pytest",
-    "Live code beside the editor as you type",
-    "Light & dark theme support",
-    "Export to JSON for backup",
   ];
 
   const handleGetStarted = () => navigate("/playground");
@@ -136,36 +131,56 @@ export default function Home() {
       <FadeInSection>
         <section className="container mx-auto px-4 py-16">
           <div className="text-center mb-12">
-            <h2 className="text-3xl md:text-4xl font-bold mb-3">Powerful Features</h2>
+            <h2 id="powerful-features" className="text-3xl md:text-4xl font-bold mb-3">
+              Powerful Features
+            </h2>
             <p className="text-muted-foreground text-lg font-sans">
               Everything you need to turn cURL into API tests
             </p>
           </div>
 
-          <ul className="reveal-stagger grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 max-w-4xl mx-auto">
-            {features.map((feature, index) => {
-              const Icon = feature.icon;
-              return (
-                <li
-                  key={feature.title}
-                  className="group flex flex-col items-start gap-3 rounded-xl border bg-card p-4 sm:p-5 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-lg"
-                  style={{ "--i": index } as CSSProperties}
-                >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 transition-all duration-300 group-hover:scale-110 group-hover:-rotate-6 group-hover:bg-primary group-hover:text-primary-foreground">
-                    <Icon className="h-5 w-5 text-primary transition-colors group-hover:text-primary-foreground" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-semibold font-mono text-foreground">
-                      {feature.title}
-                    </h3>
-                    <p className="mt-1 text-xs text-muted-foreground font-sans">
-                      {feature.description}
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="mb-10 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span className="text-muted-foreground">Sample:</span>
+            {(Object.keys(FEAT_SAMPLES) as (keyof typeof FEAT_SAMPLES)[]).map((k) => (
+              <Link
+                key={k}
+                to={`/?feat=${k}`}
+                className={`rounded-full border px-3 py-1 ${k === feat ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:border-primary/50"}`}
+              >
+                {FEAT_SAMPLES[k]}
+              </Link>
+            ))}
+          </div>
+          {feat === "b" ? (
+            <FeaturesSpotlight />
+          ) : feat === "now" ? (
+            <ul className="reveal-stagger grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 max-w-4xl mx-auto">
+              {features.map((feature, index) => {
+                const Icon = feature.icon;
+                return (
+                  <li
+                    key={feature.title}
+                    className="group flex flex-col items-start gap-3 rounded-xl border bg-card p-4 sm:p-5 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-lg"
+                    style={{ "--i": index } as CSSProperties}
+                  >
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 transition-all duration-300 group-hover:scale-110 group-hover:-rotate-6 group-hover:bg-primary group-hover:text-primary-foreground">
+                      <Icon className="h-5 w-5 text-primary transition-colors group-hover:text-primary-foreground" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-semibold font-mono text-foreground">
+                        {feature.title}
+                      </h3>
+                      <p className="mt-1 text-xs text-muted-foreground font-sans">
+                        {feature.description}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <FeaturesBento />
+          )}
         </section>
       </FadeInSection>
 
@@ -190,30 +205,6 @@ export default function Home() {
             <Suspense fallback={<div className="h-[31rem] md:h-[33rem]" />}>
               <HowItWorksRing labelledBy="how-it-works" />
             </Suspense>
-          </div>
-        </section>
-      </FadeInSection>
-
-      {/* Capabilities */}
-      <FadeInSection>
-        <section className="container mx-auto px-4 py-16">
-          <div className="max-w-4xl mx-auto">
-            <div className="rounded-xl border bg-card text-card-foreground shadow-sm">
-              <div className="p-8">
-                <div className="flex items-center gap-3 mb-6">
-                  <Sparkles className="w-6 h-6 text-primary" />
-                  <h2 className="text-2xl md:text-3xl font-bold">What You Can Do</h2>
-                </div>
-                <div className="grid md:grid-cols-2 gap-3">
-                  {capabilities.map((capability, index) => (
-                    <div key={index} className="flex items-start gap-3">
-                      <CheckCircle2 className="w-4 h-4 text-primary flex-shrink-0 mt-1" />
-                      <span className="text-sm text-muted-foreground font-sans">{capability}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
           </div>
         </section>
       </FadeInSection>
