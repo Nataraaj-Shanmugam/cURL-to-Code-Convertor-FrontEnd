@@ -17,12 +17,12 @@ test.describe("Home Page", () => {
     await page.goto("/");
 
     const featureTitles = [
-      "Smart cURL Parsing",
-      "Visual Editor",
-      "Code Generation",
-      "Advanced Body Editor",
-      "POJO Generation",
-      "Maven Dependencies",
+      "Smart parsing",
+      "Visual editor",
+      "Ready-to-run tests",
+      "JSON body editor",
+      "Secrets kept out",
+      "Build files included",
     ];
 
     for (const title of featureTitles) {
