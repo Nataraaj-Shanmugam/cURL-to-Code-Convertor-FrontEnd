@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../test-utils";
 import CurlPlayground from "@/components/features/curl/CurlPlayground";
@@ -244,25 +244,19 @@ describe("CurlPlayground", () => {
     it("should keep templates visible after selecting one example in multi-mode (bug fix)", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      // Add a second entry
+      // Add a second entry: it becomes the box being worked in.
       await clickAddEntry();
       expect(screen.getAllByRole("textbox")).toHaveLength(2);
-
-      // Templates should be visible (all empty)
       expect(screen.getByText("Start from an example")).toBeInTheDocument();
+      expect(screen.getByText("Examples go here")).toBeInTheDocument();
 
-      // Click an example
       await useExample(user, "GET Request");
 
-      // First textarea should be filled
+      // The example went into the new (second) box; the first stays empty and the list stays.
       const textareas = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
-      expect(textareas[0].value).toContain("GET");
-
-      // Templates should STILL be visible (second entry is empty)
+      expect(textareas[0].value).toBe("");
+      expect(textareas[1].value).toContain("GET");
       expect(screen.getByText("Start from an example")).toBeInTheDocument();
-
-      // Second textarea should still be empty
-      expect(textareas[1].value).toBe("");
     });
 
     it("should fill the first empty entry, not always the first entry (smart fill)", async () => {
@@ -283,40 +277,142 @@ describe("CurlPlayground", () => {
       expect(updatedTextareas[1].value).toContain("POST");
     });
 
-    it("keeps the examples after every box is filled with examples, as with one box (bug fix)", async () => {
+    it("updates the box being worked in from the second box on, as with one box (reported bug)", async () => {
       renderWithProviders(<CurlPlayground />);
-      await clickAddEntry();
-
+      // His flow: an example in command 1, Add another cURL, pick "With Auth Header", then change it to PUT.
       await useExample(user, "GET Request");
-      await useExample(user, "POST with JSON Body");
+      await clickAddEntry();
+      await useExample(user, "With Auth Header");
+      await useExample(user, "PUT Update Resource");
 
-      // Both boxes hold untouched examples: the list stays, with both chips marked.
-      expect(screen.getByText("Start from an example")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /GET Request$/ })).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      );
-      expect(screen.getByRole("button", { name: /POST with JSON Body$/ })).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      );
-
-      // The list was opened by the pick, so the Examples button is back (expanded) and can close it.
-      const toggle = screen.getByRole("button", { name: "Examples" });
-      expect(toggle).toHaveAttribute("aria-expanded", "true");
-
-      // With several boxes a third pick adds a command (building a batch) instead of replacing one.
-      await useExample(user, "DELETE Request");
       const boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
-      expect(boxes).toHaveLength(3);
-      expect(boxes[2]!.value).toContain("curl -X DELETE");
+      expect(boxes).toHaveLength(2);
+      expect(boxes[0]!.value).toContain("posts/1");
+      expect(boxes[1]!.value).toContain("curl -X PUT");
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /PUT Update Resource$/ })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      expect(screen.getByRole("button", { name: /With Auth Header$/ })).toHaveAttribute(
+        "aria-pressed",
+        "false"
+      );
+
+      // Clicking into command 1 makes it the one being worked in: the next pick replaces its example.
+      await user.click(boxes[0]!);
+      await useExample(user, "DELETE Request");
+      const after = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(after).toHaveLength(2);
+      expect(after[0]!.value).toContain("curl -X DELETE");
+      expect(after[1]!.value).toContain("curl -X PUT");
 
       // Picking an example that is already in a box changes nothing.
-      await useExample(user, "GET Request");
-      expect(screen.getAllByRole("textbox")).toHaveLength(3);
+      await useExample(user, "PUT Update Resource");
+      expect(screen.getAllByRole("textbox")).toHaveLength(2);
 
+      // The Examples button can close the list.
       await user.click(screen.getByRole("button", { name: "Examples" }));
       expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
+    });
+
+    it("lets keyboard users target an earlier box: tabbing through later boxes doesn't move the target", async () => {
+      renderWithProviders(<CurlPlayground />);
+      await useExample(user, "GET Request");
+      await clickAddEntry();
+      await useExample(user, "PUT Update Resource");
+      const boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      const header = (box: HTMLElement) => box.closest(".rounded-lg")!;
+      expect(within(header(boxes[1]!) as HTMLElement).getByText("Examples go here")).toBeInTheDocument();
+
+      // Into command 1 from the keyboard; an editing key there (an arrow) makes it the box being worked in.
+      boxes[0]!.focus();
+      await user.keyboard("{ArrowRight}");
+      expect(within(header(boxes[0]!) as HTMLElement).getByText("Examples go here")).toBeInTheDocument();
+      // Tab on through command 2 to the DELETE example: the target stays on command 1.
+      const deleteChip = screen.getByRole("button", { name: /DELETE Request$/ });
+      for (let i = 0; i < 20 && document.activeElement !== deleteChip; i++) {
+        await user.tab();
+      }
+      expect(document.activeElement).toBe(deleteChip);
+      expect(within(header(boxes[0]!) as HTMLElement).getByText("Examples go here")).toBeInTheDocument();
+      await user.keyboard("{Enter}");
+      const after = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(after).toHaveLength(2);
+      expect(after[1]!.value).toContain("curl -X PUT");
+      expect(after[0]!.value).toContain("curl -X DELETE");
+      expect(screen.getByTestId("pick-note").textContent).toMatch(/put in cURL command 1\s*$/);
+    });
+
+    it("keeps the target after a tap on a chosen example, survives removing the target box, and says when a pick adds a box", async () => {
+      renderWithProviders(<CurlPlayground />);
+      await useExample(user, "GET Request");
+      await clickAddEntry();
+      // A stray tap on the chosen GET leaves the empty command 2 as the target.
+      await useExample(user, "GET Request");
+      await useExample(user, "PUT Update Resource");
+      let boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(boxes[0]!.value).toContain("posts/1");
+      expect(boxes[1]!.value).toContain("curl -X PUT");
+
+      // Remove the target box: the next pick falls back to command 1's untouched example and swaps it.
+      await user.click(screen.getByRole("button", { name: "Remove cURL command 2" }));
+      expect(screen.getAllByRole("textbox")).toHaveLength(1);
+      await useExample(user, "With Auth Header");
+      boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(boxes).toHaveLength(1);
+      expect(boxes[0]!.value).toContain("Authorization");
+
+      // Both boxes typed in: no box is marked, and the list says the next pick adds a command.
+      await clickAddEntry();
+      boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      await user.type(boxes[0]!, " -v");
+      await user.type(boxes[1]!, "curl https://a.test");
+      // The list is still open from the earlier picks.
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
+      expect(screen.queryByText("Examples go here")).not.toBeInTheDocument();
+      expect(screen.getByText(/the next one adds a new command/)).toBeInTheDocument();
+      await useExample(user, "DELETE Request");
+      expect(screen.getAllByRole("textbox")).toHaveLength(3);
+      expect(screen.getByTestId("pick-note").textContent).toMatch(/added as cURL command 3\s*$/);
+    });
+
+    it("clicking into a typed box to read it doesn't make the next pick add a box while an example box is left", async () => {
+      renderWithProviders(<CurlPlayground />);
+      const first = screen.getAllByRole("textbox")[0]!;
+      await user.type(first, "curl https://mine.test");
+      await clickAddEntry();
+      await useExample(user, "With Auth Header");
+      // Back into command 1 to read it, with a click and an arrow key.
+      await user.click(screen.getAllByRole("textbox")[0]!);
+      await user.keyboard("{ArrowDown}");
+      expect(screen.queryByText(/the next one adds a new command/)).not.toBeInTheDocument();
+      await useExample(user, "PUT Update Resource");
+      const boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(boxes).toHaveLength(2);
+      expect(boxes[0]!.value).toBe("curl https://mine.test");
+      expect(boxes[1]!.value).toContain("curl -X PUT");
+      expect(screen.getByTestId("pick-note").textContent).toMatch(/^PUT Update Resource put in cURL command 2/);
+      // A pick that's already in a box says so, and saying it twice is a new text each time.
+      await useExample(user, "PUT Update Resource");
+      const once = screen.getByTestId("pick-note").textContent;
+      expect(once).toMatch(/is already in cURL command 2/);
+      await useExample(user, "PUT Update Resource");
+      expect(screen.getByTestId("pick-note").textContent).not.toBe(once);
+      // Reset clears it.
+      await user.click(screen.getByRole("button", { name: /reset/i }));
+      expect(screen.getByTestId("pick-note").textContent).toBe("");
+    });
+
+    it("shows no target mark with one box, or once the list is closed", async () => {
+      renderWithProviders(<CurlPlayground />);
+      await useExample(user, "GET Request");
+      expect(screen.queryByText("Examples go here")).not.toBeInTheDocument();
+      await clickAddEntry();
+      await user.type(screen.getAllByRole("textbox")[1]!, "curl https://a.test");
+      // No box is empty and no pick opened the list in multi-mode, so the list is closed.
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
+      expect(screen.queryByText("Examples go here")).not.toBeInTheDocument();
     });
 
     it("lets the Examples button close the list once every box is filled, and shows it again for an empty box", async () => {
@@ -360,33 +456,28 @@ describe("CurlPlayground", () => {
       expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
     });
 
-    it("should skip filled entries in the middle when smart-filling", async () => {
+    it("never overwrites a typed command: the pick goes to the first empty box instead", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      // Create 3 entries
+      // Create 3 entries and type into the middle one, which becomes the box being worked in.
       await clickAddEntry();
       await clickAddEntry();
-      expect(screen.getAllByRole("textbox")).toHaveLength(3);
-
-      // Fill the second (middle) entry manually
       const textareas = screen.getAllByRole("textbox");
       await user.type(textareas[1], "curl https://middle.com");
 
-      // Click example — should fill the first entry (first empty one)
+      // The middle box holds the user's own command, so the example goes to the first empty box.
       await useExample(user, "GET Request");
-
       let updated = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
       expect(updated[0].value).toContain("GET");
       expect(updated[1].value).toBe("curl https://middle.com");
       expect(updated[2].value).toBe("");
 
-      // Click another example — should fill the third entry (next empty one)
+      // That box is now the one being worked in, so another pick replaces its example.
       await useExample(user, "DELETE Request");
-
       updated = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
-      expect(updated[0].value).toContain("GET");
+      expect(updated[0].value).toContain("DELETE");
       expect(updated[1].value).toBe("curl https://middle.com");
-      expect(updated[2].value).toContain("DELETE");
+      expect(updated[2].value).toBe("");
     });
 
     it("should collapse to single empty entry with templates visible on reset", async () => {
@@ -673,10 +764,13 @@ describe("CurlPlayground", () => {
       expect((boxes[1] as HTMLTextAreaElement).value).toContain(
         "jsonplaceholder.typicode.com/posts/1"
       );
-      // The list stays open after the pick, and a second pick adds another command next to the user's.
+      // The new box is the one being worked in: a second pick replaces its example, not the typed command.
       expect(screen.getByText("Start from an example")).toBeInTheDocument();
       await useExample(user, "DELETE Request");
-      expect(screen.getAllByRole("textbox")).toHaveLength(3);
+      const after = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(after).toHaveLength(2);
+      expect(after[0]).toHaveValue("curl https://api.com");
+      expect(after[1]!.value).toContain("curl -X DELETE");
       const toggle = screen.getByRole("button", { name: "Examples" });
       expect(toggle).toHaveAttribute("aria-expanded", "true");
       await user.click(toggle);
