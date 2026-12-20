@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { BookOpen, Code2, FileInput, Lock, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
+import { modifierKey } from "@/lib/utils/platform";
 import { cn } from "@/lib/utils";
 import { GITHUB_URL } from "@/constants/links";
 import { TARGETS, type TargetId } from "@/lib/codegen/targets/info";
@@ -19,6 +20,9 @@ const SECTIONS = [
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
+
+/** Ctrl or ⌘, for the shortcuts table. */
+const MOD = modifierKey();
 
 function Section({ id, children }: { id: SectionId; children: ReactNode }) {
   const title = SECTIONS.find((s) => s.id === id)!.title;
@@ -83,12 +87,6 @@ function useActiveSection(): SectionId {
   return active;
 }
 
-const HIGHLIGHTS = [
-  { icon: FileInput, text: "cURL, Postman and OpenAPI in" },
-  { icon: Code2, text: "5 test targets out" },
-  { icon: Lock, text: "Runs in your browser" },
-] as const;
-
 const STEP_CLASS = "rounded-lg border border-border bg-card p-4 flex gap-3";
 const StepNumber = ({ n }: { n: number }) => (
   <span
@@ -103,30 +101,13 @@ export default function Docs() {
   const active = useActiveSection();
   return (
     <div className="max-w-6xl mx-auto px-1 py-6 text-sm leading-relaxed">
-      <header className="mb-8 rounded-xl border border-border bg-card p-6 sm:p-8">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 shrink-0 rounded-lg bg-primary/10 flex items-center justify-center">
-            <BookOpen className="w-5 h-5 text-primary" aria-hidden="true" />
-          </div>
-          <div className="space-y-1">
-            <h1 className="text-2xl font-bold font-mono">Documentation</h1>
-            <p className="text-muted-foreground max-w-2xl">
-              Curl Craft Assured turns cURL commands into API tests you can run. Paste a command,
-              check it in a visual editor, and copy or download the test code with its build files.
-            </p>
-          </div>
-        </div>
-        <ul className="mt-5 flex flex-wrap gap-2" aria-label="At a glance">
-          {HIGHLIGHTS.map(({ icon: Icon, text }) => (
-            <li
-              key={text}
-              className="flex items-center gap-2 rounded-full border border-border bg-muted/50 px-3 py-1.5 text-xs font-medium"
-            >
-              <Icon className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-              {text}
-            </li>
-          ))}
-        </ul>
+      <header className="mb-8 max-w-3xl space-y-2 border-b border-border pb-6 lg:ml-[16rem]">
+        <h1 className="text-3xl font-bold tracking-tight font-mono">Documentation</h1>
+        <p className="text-base text-muted-foreground">
+          Curl Craft Assured turns cURL commands into API tests you can run. Paste a command, check
+          it in a visual editor, and copy or download the test code with its build files. Everything
+          runs in your browser.
+        </p>
       </header>
 
       <div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-12">
@@ -211,8 +192,8 @@ export default function Docs() {
               </li>
             </ul>
             <p className="text-muted-foreground">
-              The <strong>Examples</strong> menu fills in ready-made commands if you want to try it
-              first.
+              To try it first, pick one of the examples under the input; it fills in a ready-made
+              command.
             </p>
           </Section>
 
@@ -308,23 +289,26 @@ export default function Docs() {
           </Section>
 
           <Section id="shortcuts">
-            <p>Use Ctrl on Windows and Linux, and ⌘ (Command) on a Mac.</p>
+            <p>
+              The keys below match your keyboard. Use Ctrl on Windows and Linux, and ⌘ (Command) on
+              a Mac.
+            </p>
             <dl className="divide-y divide-border rounded-lg border border-border">
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
                 <dt>
-                  <Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd>
+                  <Kbd>{MOD.label}</Kbd> + <Kbd>Enter</Kbd>
                 </dt>
                 <dd className="text-muted-foreground">Parse, in the Playground</dd>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
                 <dt>
-                  <Kbd>Ctrl</Kbd> + <Kbd>G</Kbd>
+                  <Kbd>{MOD.label}</Kbd> + <Kbd>G</Kbd>
                 </dt>
                 <dd className="text-muted-foreground">Open Generate, in the editor</dd>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
                 <dt>
-                  <Kbd>Ctrl</Kbd> + <Kbd>Z</Kbd> / <Kbd>Ctrl</Kbd> + <Kbd>Y</Kbd>
+                  <Kbd>{MOD.label}</Kbd> + <Kbd>Z</Kbd> / <Kbd>{MOD.label}</Kbd> + <Kbd>Y</Kbd>
                 </dt>
                 <dd className="text-muted-foreground">
                   Undo and redo, in the editor outside a text field

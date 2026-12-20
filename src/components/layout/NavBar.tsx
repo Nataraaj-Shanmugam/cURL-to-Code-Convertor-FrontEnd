@@ -3,6 +3,7 @@ import { useTheme } from "@/components/ui/theme-provider";
 import { Moon, Sun, Code2, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
+import DeveloperMenu, { DEVELOPER_LINKS } from "@/components/layout/DeveloperMenu";
 
 const navLinks = [
   { path: "/", label: "Home" },
@@ -59,6 +60,8 @@ export default function NavBar() {
             </Link>
           ))}
 
+          <DeveloperMenu />
+
           {mounted && (
             <Button
               variant="ghost"
@@ -107,6 +110,21 @@ export default function NavBar() {
             >
               {label}
             </Link>
+          ))}
+          <p className="px-3 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Developer
+          </p>
+          {DEVELOPER_LINKS.map(({ href, label }) => (
+            <a
+              key={label}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50"
+            >
+              {label}
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
           ))}
         </nav>
       )}

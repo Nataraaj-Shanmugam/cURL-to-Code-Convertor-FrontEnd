@@ -22,6 +22,7 @@ import type { BatchParseFailure } from "@/types/batch";
 import { isBlockedByModal } from "@/lib/utils/shortcuts";
 import { redactCurlString } from "@/lib/utils/redaction";
 import { copyToClipboard } from "@/lib/utils/notify";
+import { modifierKey } from "@/lib/utils/platform";
 import type { FeedbackLocationState } from "@/constants/feedback";
 
 let nextId = 1;
@@ -35,10 +36,9 @@ const lineCount = (text: string) => text.split("\n").length;
 
 const EXAMPLE_TEXTS = new Set<string>(EXAMPLE_CURLS.map((e) => e.curl));
 
-/** Mac keyboards say ⌘; everyone else presses Ctrl. */
-const IS_MAC =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+/** Mac keyboards say ⌘; Windows, Linux and the rest press Ctrl. */
+const MOD = modifierKey();
+const KBD_CLASS = "font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border";
 
 /**
  * Where an example goes: the first empty box; else it replaces an untouched example in a single box; else it
@@ -393,17 +393,15 @@ function CurlPlayground() {
           </Button>
         )}
 
+        {/* Only where there is a keyboard: hidden on touch screens and small widths. */}
         <span
-          className="text-xs text-muted-foreground hidden sm:inline"
-          aria-label={`Keyboard shortcut: ${IS_MAC ? "Command" : "Control"} plus Enter`}
+          className="hidden text-xs text-muted-foreground sm:inline pointer-coarse:hidden"
+          aria-label={`Keyboard shortcut: ${MOD.name} plus Enter`}
         >
-          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">
-            {IS_MAC ? "\u2318" : "Ctrl"}
-          </kbd>
+          <kbd className={KBD_CLASS}>{MOD.label}</kbd>
           {" + "}
-          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">
-            {"\u21B5"}
-          </kbd>
+          <kbd className={KBD_CLASS}>Enter</kbd>
+          <span aria-hidden="true"> to parse</span>
         </span>
       </div>
 
@@ -436,8 +434,8 @@ function CurlPlayground() {
 
       {/* Example commands: shown while a box is empty, and from the Examples button once all are filled */}
       {(examplesAlwaysShown || showExamples) && (
-        <div className="space-y-3" id="playground-examples">
-          <p className="text-sm font-medium text-muted-foreground">Try an example:</p>
+        <div className="space-y-2" id="playground-examples">
+          <p className="text-xs font-medium text-muted-foreground">Start from an example</p>
           <ExamplesPicker
             loadedCurl={untouchedExample}
             onUse={(curl) => setEntries((prev) => placeExample(prev, curl))}

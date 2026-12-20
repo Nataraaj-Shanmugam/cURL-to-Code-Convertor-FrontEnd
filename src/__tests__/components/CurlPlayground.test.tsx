@@ -14,10 +14,9 @@ vi.mock("react-router-dom", async () => {
   };
 });
 
-/** Examples are a list with a preview: choose one in the list, then press "Use this example". */
+/** Examples are chips: one tap puts the command in the input. */
 async function useExample(user: ReturnType<typeof userEvent.setup>, label: string) {
-  await user.click(screen.getByText(label));
-  await user.click(screen.getByRole("button", { name: /^(Use|Swap in) this example$/ }));
+  await user.click(screen.getByRole("button", { name: new RegExp(`${label}$`) }));
 }
 
 describe("CurlPlayground", () => {
@@ -153,7 +152,7 @@ describe("CurlPlayground", () => {
     it("should render example cURL commands when textarea is empty", () => {
       renderWithProviders(<CurlPlayground />);
 
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
       expect(screen.getByText("GET Request")).toBeInTheDocument();
       expect(screen.getByText("POST with JSON Body")).toBeInTheDocument();
       expect(screen.getByText("With Auth Header")).toBeInTheDocument();
@@ -185,7 +184,7 @@ describe("CurlPlayground", () => {
       const textarea = screen.getByRole("textbox");
       await user.type(textarea, "curl https://api.com");
 
-      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
     });
 
     it("should populate textarea when clicking an example", async () => {
@@ -250,7 +249,7 @@ describe("CurlPlayground", () => {
       expect(screen.getAllByRole("textbox")).toHaveLength(2);
 
       // Templates should be visible (all empty)
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
 
       // Click an example
       await useExample(user, "GET Request");
@@ -260,7 +259,7 @@ describe("CurlPlayground", () => {
       expect(textareas[0].value).toContain("GET");
 
       // Templates should STILL be visible (second entry is empty)
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
 
       // Second textarea should still be empty
       expect(textareas[1].value).toBe("");
@@ -292,13 +291,13 @@ describe("CurlPlayground", () => {
 
       // Fill first via example
       await useExample(user, "GET Request");
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
 
       // Fill second via example
       await useExample(user, "POST with JSON Body");
 
       // Now all entries are filled — templates should be hidden
-      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
     });
 
     it("should show templates again when a filled entry is cleared in multi-mode", async () => {
@@ -309,14 +308,14 @@ describe("CurlPlayground", () => {
       // Fill both entries
       await useExample(user, "GET Request");
       await useExample(user, "POST with JSON Body");
-      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
 
       // Clear first textarea
       const textareas = screen.getAllByRole("textbox");
       await user.clear(textareas[0]);
 
       // Templates should reappear
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
     });
 
     it("should show templates when a new empty entry is added after all are filled", async () => {
@@ -327,13 +326,13 @@ describe("CurlPlayground", () => {
       // Fill both entries
       await useExample(user, "GET Request");
       await useExample(user, "DELETE Request");
-      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
 
       // Add a new empty entry
       await clickAddEntry();
 
       // Templates should reappear (new entry is empty)
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
     });
 
     it("keeps the examples open after one is used, marks it, and hides them once it is edited", async () => {
@@ -343,14 +342,15 @@ describe("CurlPlayground", () => {
       await useExample(user, "GET Request");
 
       // Still open so a wrong pick can be swapped; the loaded one is marked and can't be used twice.
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
-      expect(screen.getByText("In editor")).toBeInTheDocument();
-      expect(screen.getByRole("status")).toHaveTextContent("This example is in the editor");
-      expect(screen.queryByRole("button", { name: /this example$/ })).not.toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /GET Request$/ })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
 
       // Once the user edits it, it is their command: the list closes.
       await user.type(screen.getByRole("textbox"), " -v");
-      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
     });
 
     it("should skip filled entries in the middle when smart-filling", async () => {
@@ -401,7 +401,7 @@ describe("CurlPlayground", () => {
       expect(textareas[0]).toHaveValue("");
 
       // Templates should be visible
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
     });
 
     it("should parse every entry and navigate to batch-editor with the parsed items", async () => {
@@ -474,13 +474,13 @@ describe("CurlPlayground", () => {
     it("should keep templates visible when adding entries while all are empty", async () => {
       renderWithProviders(<CurlPlayground />);
 
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
 
       await clickAddEntry();
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
 
       await clickAddEntry();
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
 
       expect(screen.getAllByRole("textbox")).toHaveLength(3);
     });
@@ -650,9 +650,9 @@ describe("CurlPlayground", () => {
       expect(menu).toHaveAttribute("aria-expanded", "false");
       await user.click(menu);
       expect(menu).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByText("Try an example:")).toBeInTheDocument();
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
       await user.click(menu);
-      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
     });
 
     it("adds an example as another command instead of replacing what was typed", async () => {
@@ -670,14 +670,13 @@ describe("CurlPlayground", () => {
       const toggle = screen.getByRole("button", { name: "Examples" });
       expect(toggle).toHaveAttribute("aria-expanded", "true");
       await user.click(toggle);
-      expect(screen.queryByText("Try an example:")).not.toBeInTheDocument();
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
     });
 
     it("swaps one untouched example for another without reopening the list", async () => {
       renderWithProviders(<CurlPlayground />);
       await useExample(user, "GET Request");
-      await user.click(screen.getByText("DELETE Request"));
-      await user.click(screen.getByRole("button", { name: "Swap in this example" }));
+      await useExample(user, "DELETE Request");
       const boxes = screen.getAllByRole("textbox");
       expect(boxes).toHaveLength(1);
       expect((boxes[0] as HTMLTextAreaElement).value).toContain("curl -X DELETE");

@@ -9,9 +9,6 @@ const LANGUAGES = [
   "pytest",
 ] as const;
 
-/** Five faces 140px wide meet at 72°, so each sits 140 / (2 · tan 36°) ≈ 96px from the axis. */
-const PRISM_RADIUS = 96;
-
 /** Many requests: three request cards stacked in depth, fanning out on hover. */
 function RequestStack() {
   const cards = [
@@ -38,20 +35,29 @@ function RequestStack() {
   );
 }
 
-/** Five targets on the faces of a slowly turning prism. */
-function LanguagePrism() {
+/**
+ * All five targets at once, as a stack of cards in depth; the lit card moves down the stack in turn, so
+ * every name stays readable while the picture still moves. Reduced motion leaves the first card lit.
+ */
+function LanguageStack() {
   return (
-    <div className="relative h-14 w-[140px] [transform-style:preserve-3d] animate-prism-spin">
+    <ol className="relative flex w-48 flex-col gap-1.5 [transform-style:preserve-3d] [transform:rotateX(28deg)_rotateZ(-8deg)] transition-transform duration-500 group-hover:[transform:rotateX(16deg)_rotateZ(-4deg)]">
       {LANGUAGES.map((name, i) => (
-        <div
+        <li
           key={name}
-          className="absolute inset-0 flex items-center justify-center rounded-md border border-primary/40 bg-card/95 px-2 text-center font-mono text-xs font-semibold text-foreground [backface-visibility:hidden]"
-          style={{ transform: `rotateY(${i * 72}deg) translateZ(${PRISM_RADIUS}px)` }}
+          className="relative rounded-md border border-border bg-card px-3 py-1.5 text-center font-mono text-[11px] font-semibold text-foreground shadow-sm"
+          style={{ transform: `translateZ(${i * 6}px)` }}
         >
           {name}
-        </div>
+          <span
+            className={`absolute inset-0 flex items-center justify-center rounded-md bg-primary text-primary-foreground shadow-lg shadow-primary/30 animate-cycle-5 ${i === 0 ? "cycle-first" : ""}`}
+            style={{ "--i": i } as CSSProperties}
+          >
+            {name}
+          </span>
+        </li>
       ))}
-    </div>
+    </ol>
   );
 }
 
@@ -114,7 +120,7 @@ export default function Showcase3D() {
         Paste several cURL commands, or import a Postman collection or an OpenAPI file, then edit
         each request and generate tests for all of them in one run.
       </Tile>
-      <Tile title="Five languages" picture={<LanguagePrism />}>
+      <Tile title="Five languages" picture={<LanguageStack />}>
         REST Assured, Java HttpClient, Playwright in TypeScript or Java, and pytest, each with the
         build file it needs to run.
       </Tile>

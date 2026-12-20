@@ -98,7 +98,7 @@ const STATES: Record<string, (page: Page) => Promise<void>> = {
   "playground-multi-examples": async (page) => {
     await page.goto("/playground");
     await page.getByText("Add another cURL").click();
-    await expect(page.getByText("Try an example:")).toBeVisible();
+    await expect(page.getByText("Start from an example")).toBeVisible();
   },
   "import-dialog": async (page) => {
     await page.goto("/playground");
@@ -281,19 +281,15 @@ test.describe("D-8 / D-15 mobile layout (390px)", () => {
     ).toBe(true);
   });
 
-  test("primary actions and footer links are at least 40px tall", async ({ mockPage: page }) => {
+  test("primary actions and nav links are at least 40px tall", async ({ mockPage: page }) => {
     await page.goto("/playground");
     await page.locator("textarea").first().fill(SAMPLE_CURL);
     for (const name of [/Parse cURL/, /^Reset$/, /Import/]) {
       const box = (await page.getByRole("button", { name }).first().boundingBox())!;
       expect(box.height, String(name)).toBeGreaterThanOrEqual(40);
     }
-    for (const link of await page
-      .getByRole("navigation", { name: "Footer" })
-      .getByRole("link")
-      .all()) {
-      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(40);
-    }
+    // The footer holds only the copyright line now; the developer links moved to the nav bar.
+    await expect(page.getByRole("contentinfo").getByRole("link")).toHaveCount(0);
     await openEditor(page);
     for (const name of [/Generate Code/, /Preview/, /^Reset$/]) {
       const box = (await page.getByRole("button", { name }).first().boundingBox())!;

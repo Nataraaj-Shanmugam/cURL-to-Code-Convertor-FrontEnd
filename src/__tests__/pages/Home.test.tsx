@@ -42,15 +42,33 @@ describe("Home Page", () => {
       expect(screen.getByText("Get Started")).toBeInTheDocument();
     });
 
-    it("should render all 6 feature cards", () => {
+    it("should render all 6 feature cards, one short line each, set to rise in turn", () => {
       renderWithProviders(<Home />);
 
-      expect(screen.getByText("Smart cURL Parsing")).toBeInTheDocument();
-      expect(screen.getByText("Visual Editor")).toBeInTheDocument();
-      expect(screen.getByText("Code Generation")).toBeInTheDocument();
-      expect(screen.getByText("Advanced Body Editor")).toBeInTheDocument();
-      expect(screen.getByText("POJO Generation")).toBeInTheDocument();
-      expect(screen.getByText("Maven Dependencies")).toBeInTheDocument();
+      const titles = [
+        "Smart parsing",
+        "Visual editor",
+        "Ready-to-run tests",
+        "JSON body editor",
+        "Secrets kept out",
+        "Build files included",
+      ];
+      const cards = titles.map((t) => screen.getByText(t).closest("li")!);
+      cards.forEach((card, i) => {
+        expect(card.parentElement).toHaveClass("reveal-stagger");
+        expect(card.style.getPropertyValue("--i")).toBe(String(i));
+        const line = card.querySelector("p")!.textContent!;
+        expect(line.split(" ").length).toBeLessThanOrEqual(8);
+      });
+    });
+
+    it("drops the static editor block: the hero animation shows the editor step", async () => {
+      renderWithProviders(<Home />);
+      expect(screen.queryByText("Curl Craft Assured: editor")).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "What the editor looks like" })).toBeNull();
+      for (const step of ["Paste cURL", "Check it in the editor", "Get the test"]) {
+        expect((await screen.findAllByText(step)).length).toBeGreaterThan(0);
+      }
     });
 
     it("should render How It Works section with 4 steps", () => {

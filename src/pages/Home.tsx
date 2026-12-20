@@ -10,62 +10,45 @@ import {
   Eye,
   Settings,
   Copy,
-  GitBranch,
   BookOpen,
   Package,
+  ShieldCheck,
 } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
-import ProductPreview from "@/components/features/home/ProductPreview";
-import HeroStack3D from "@/components/features/home/HeroStack3D";
 
+// The hero picture is decorative and the five code snippets in it are text-heavy, so it loads just after the
+// first paint (into a box of its final size, so nothing shifts) and stays out of the initial chunk.
+const HeroStack3D = lazy(() => import("@/components/features/home/HeroStack3D"));
 // Below the fold, so it loads after the first paint and stays out of the initial chunk.
 const Showcase3D = lazy(() => import("@/components/features/home/Showcase3D"));
 
 export default function Home() {
   const navigate = useNavigate();
 
+  // Short on purpose: one line each, the detail is in the docs.
   const features = [
-    {
-      icon: Code2,
-      title: "Smart cURL Parsing",
-      description:
-        "Paste any cURL command and instantly parse it into structured, editable components with full support for headers, body, auth, and more.",
-    },
+    { icon: Code2, title: "Smart parsing", description: "Any cURL, from a terminal or DevTools" },
     {
       icon: Edit3,
-      title: "Visual Editor",
-      description:
-        "Edit every aspect of your request through an intuitive accordion-based interface. Modify headers, query params, request body, and configurations inline.",
+      title: "Visual editor",
+      description: "Headers, params and body, edited in place",
     },
+    { icon: Zap, title: "Ready-to-run tests", description: "Assertions and logging built in" },
+    { icon: FileJson, title: "JSON body editor", description: "Browse and edit nested JSON" },
     {
-      icon: Zap,
-      title: "Code Generation",
-      description:
-        "Generate test code for REST Assured, Java HttpClient, Playwright (TypeScript or Java) or pytest, with assertions, logging and secrets read from environment variables.",
-    },
-    {
-      icon: FileJson,
-      title: "Advanced Body Editor",
-      description:
-        "Navigate complex nested JSON structures with expandable/collapsible views, path visualization, and inline editing for all data types.",
-    },
-    {
-      icon: GitBranch,
-      title: "POJO Generation",
-      description:
-        "Automatically create Java POJOs from your request body with Lombok annotations, ready to use in your generated test classes.",
+      icon: ShieldCheck,
+      title: "Secrets kept out",
+      description: "Tokens read from environment variables",
     },
     {
       icon: Package,
-      title: "Maven Dependencies",
-      description:
-        "Get a complete pom.xml with all required REST Assured, Jackson, and Lombok dependencies — copy and paste into your project.",
+      title: "Build files included",
+      description: "pom.xml, package.json or requirements.txt",
     },
   ];
-
   const steps = [
     {
       icon: Copy,
@@ -143,23 +126,15 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Right: the request moving from cURL to editor to test, in 3D */}
-            <div className="hidden md:block animate-hero-right">
-              <HeroStack3D />
+            {/* Right: the request moving from cURL to editor to test, in 3D; it stands in for a screenshot */}
+            <div className="mx-auto w-full max-w-md md:max-w-none animate-hero-right">
+              <Suspense fallback={<div className="h-[384px] sm:h-[464px]" aria-hidden="true" />}>
+                <HeroStack3D />
+              </Suspense>
             </div>
           </div>
         </div>
       </section>
-
-      {/* Product preview */}
-      <FadeInSection>
-        <section className="container mx-auto px-4 pt-4 pb-8" aria-labelledby="preview-heading">
-          <h2 id="preview-heading" className="sr-only">
-            What the editor looks like
-          </h2>
-          <ProductPreview />
-        </section>
-      </FadeInSection>
 
       {/* Highlights in 3D */}
       <FadeInSection>
@@ -188,30 +163,30 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-4xl mx-auto">
+          <ul className="reveal-stagger grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 max-w-4xl mx-auto">
             {features.map((feature, index) => {
               const Icon = feature.icon;
               return (
-                <div
-                  key={index}
-                  className="group rounded-xl border bg-card p-6 hover:border-primary/40 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 flex flex-col gap-4 animate-fade-up"
-                  style={{ animationDelay: `${index * 70}ms` }}
+                <li
+                  key={feature.title}
+                  className="group flex flex-col items-start gap-3 rounded-xl border bg-card p-4 sm:p-5 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-lg"
+                  style={{ "--i": index } as CSSProperties}
                 >
-                  <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center group-hover:bg-primary/20 transition-colors">
-                    <Icon className="w-5 h-5 text-primary" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 transition-all duration-300 group-hover:scale-110 group-hover:-rotate-6 group-hover:bg-primary group-hover:text-primary-foreground">
+                    <Icon className="h-5 w-5 text-primary transition-colors group-hover:text-primary-foreground" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-semibold mb-1.5 font-mono text-foreground">
+                    <h3 className="text-sm font-semibold font-mono text-foreground">
                       {feature.title}
                     </h3>
-                    <p className="text-muted-foreground text-xs font-sans leading-relaxed">
+                    <p className="mt-1 text-xs text-muted-foreground font-sans">
                       {feature.description}
                     </p>
                   </div>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </section>
       </FadeInSection>
 

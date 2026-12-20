@@ -1,3 +1,4 @@
+import plugin from 'tailwindcss/plugin'
 import { type Config } from 'tailwindcss'
 
 export default {
@@ -70,5 +71,8 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // Touch screens: `pointer-coarse:` styles (Tailwind 3 has no built-in pointer variants).
+    plugin(({ addVariant }) => addVariant('pointer-coarse', '@media (pointer: coarse)')),
+  ],
 } satisfies Config

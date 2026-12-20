@@ -99,13 +99,10 @@ test.describe("Feedback (QR-6)", () => {
     return { title: url.searchParams.get("title") ?? "", body: url.searchParams.get("body") ?? "" };
   }
 
-  test("the nav and footer link to /feedback, which previews the GitHub issue before anything is sent", async ({
+  test("the nav links to /feedback, which previews the GitHub issue before anything is sent", async ({
     mockPage: page,
   }) => {
     await page.goto("/");
-    await expect(
-      page.getByRole("contentinfo").getByRole("link", { name: "Feedback" })
-    ).toBeVisible();
     await page.getByRole("banner").getByRole("link", { name: "Feedback" }).click();
     await expect(page).toHaveURL(/\/feedback$/);
     await expect(page.getByRole("heading", { level: 1, name: "Feedback" })).toBeVisible();
@@ -230,26 +227,28 @@ test.describe("Scroll on navigation (T40)", () => {
   });
 });
 
-test.describe("Footer links (T35)", () => {
-  test("Docs, Feedback, GitHub and the portfolio are in the footer on every page", async ({
+test.describe("Footer and Developer menu", () => {
+  test("the footer is only the copyright line; the nav's Developer menu has GitHub and the portfolio on every page", async ({
     mockPage: page,
   }) => {
     for (const path of ["/", "/playground", "/docs", "/feedback", "/no-such-page"]) {
       await page.goto(path);
       const footer = page.getByRole("contentinfo");
-      await expect(footer.getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
-      await expect(footer.getByRole("link", { name: "Feedback" })).toHaveAttribute(
-        "href",
-        "/feedback"
-      );
-      await expect(footer.getByRole("link", { name: /GitHub/ })).toHaveAttribute(
+      await expect(footer).toHaveText(/^© \d{4} Curl Craft Assured$/);
+      await expect(footer.getByRole("link")).toHaveCount(0);
+
+      const banner = page.getByRole("banner");
+      await banner.getByRole("button", { name: "Developer" }).click();
+      await expect(banner.getByRole("link", { name: /GitHub/ })).toHaveAttribute(
         "href",
         /github\.com\/Nataraaj-Shanmugam/
       );
-      await expect(footer.getByRole("link", { name: /Portfolio/ })).toHaveAttribute(
+      await expect(banner.getByRole("link", { name: /Portfolio/ })).toHaveAttribute(
         "href",
         "https://nataraaj-shanmugam.github.io/"
       );
+      await page.keyboard.press("Escape");
+      await expect(banner.getByRole("link", { name: /Portfolio/ })).toHaveCount(0);
     }
   });
 });
