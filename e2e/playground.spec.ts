@@ -14,7 +14,7 @@ test.describe("Playground Page", () => {
   });
 
   test("shows example cURL cards when textarea is empty", async ({ mockPage: page }) => {
-    await expect(page.getByText("Try an example:")).toBeVisible();
+    await expect(page.getByText("Start from an example")).toBeVisible();
     await expect(page.getByText("GET Request")).toBeVisible();
     await expect(page.getByText("POST with JSON Body")).toBeVisible();
   });
@@ -42,11 +42,11 @@ test.describe("Playground Page", () => {
 
   test("hides examples after filling textarea", async ({ mockPage: page }) => {
     await page.locator("textarea").fill(SAMPLE_CURL);
-    await expect(page.getByText("Try an example:")).not.toBeVisible();
+    await expect(page.getByText("Start from an example")).not.toBeVisible();
   });
 
-  test("clicking example populates textarea", async ({ mockPage: page }) => {
-    await page.getByText("GET Request").click();
+  test("tapping an example chip populates textarea", async ({ mockPage: page }) => {
+    await page.getByRole("button", { name: /GET Request$/ }).click();
 
     const textarea = page.locator("textarea");
     await expect(textarea).not.toHaveValue("");

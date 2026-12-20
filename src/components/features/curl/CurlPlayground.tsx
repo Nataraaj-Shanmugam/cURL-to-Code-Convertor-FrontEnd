@@ -3,12 +3,11 @@ import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
 import { EXAMPLE_CURLS } from "@/constants/curl";
 import { Alert } from "@/components/ui/alert";
-import { MethodBadge } from "@/components/ui/method-badge";
+import ExamplesPicker from "@/components/features/curl/ExamplesPicker";
 import {
   Terminal,
   Play,
   RotateCcw,
-  ChevronRight,
   Upload,
   Plus,
   X,
@@ -23,6 +22,7 @@ import type { BatchParseFailure } from "@/types/batch";
 import { isBlockedByModal } from "@/lib/utils/shortcuts";
 import { redactCurlString } from "@/lib/utils/redaction";
 import { copyToClipboard } from "@/lib/utils/notify";
+import { modifierKey } from "@/lib/utils/platform";
 import type { FeedbackLocationState } from "@/constants/feedback";
 
 let nextId = 1;
@@ -36,10 +36,9 @@ const lineCount = (text: string) => text.split("\n").length;
 
 const EXAMPLE_TEXTS = new Set<string>(EXAMPLE_CURLS.map((e) => e.curl));
 
-/** Mac keyboards say ⌘; everyone else presses Ctrl. */
-const IS_MAC =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+/** Mac keyboards say ⌘; Windows, Linux and the rest press Ctrl. */
+const MOD = modifierKey();
+const KBD_CLASS = "font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border";
 
 /**
  * Where an example goes: the first empty box; else it replaces an untouched example in a single box; else it
@@ -216,7 +215,12 @@ function CurlPlayground() {
 
   const allEmpty = entries.every((e) => !e.value.trim());
   const hasEmpty = entries.some((e) => !e.value.trim());
-  const examplesAlwaysShown = allEmpty || (isMulti && hasEmpty);
+  // A box holding an example nobody has edited keeps the list open, so a wrong pick is one tap to swap.
+  const untouchedExample =
+    entries.length === 1 && EXAMPLE_TEXTS.has(entries[0]!.value.trim())
+      ? entries[0]!.value.trim()
+      : null;
+  const examplesAlwaysShown = allEmpty || (isMulti && hasEmpty) || untouchedExample !== null;
 
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6 bg-grid min-h-[calc(100vh-12rem)]">
@@ -292,7 +296,7 @@ function CurlPlayground() {
                 <button
                   type="button"
                   onClick={() => removeEntry(entry.id)}
-                  className="opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity -my-1 -mr-2 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:opacity-100"
+                  className="opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity -my-1 -mr-2 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:opacity-100"
                   title="Remove this cURL"
                   aria-label={`Remove ${commandLabel(idx)}`}
                 >
@@ -389,17 +393,15 @@ function CurlPlayground() {
           </Button>
         )}
 
+        {/* Only where there is a keyboard: hidden on touch screens and small widths. */}
         <span
-          className="text-xs text-muted-foreground hidden sm:inline"
-          aria-label={`Keyboard shortcut: ${IS_MAC ? "Command" : "Control"} plus Enter`}
+          className="hidden text-xs text-muted-foreground sm:inline [@media(pointer:coarse)]:hidden"
+          aria-label={`Keyboard shortcut: ${MOD.name} plus Enter`}
         >
-          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">
-            {IS_MAC ? "\u2318" : "Ctrl"}
-          </kbd>
+          <kbd className={KBD_CLASS}>{MOD.label}</kbd>
           {" + "}
-          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">
-            {"\u21B5"}
-          </kbd>
+          <kbd className={KBD_CLASS}>Enter</kbd>
+          <span aria-hidden="true"> to parse</span>
         </span>
       </div>
 
@@ -432,32 +434,12 @@ function CurlPlayground() {
 
       {/* Example commands: shown while a box is empty, and from the Examples button once all are filled */}
       {(examplesAlwaysShown || showExamples) && (
-        <div className="space-y-3" id="playground-examples">
-          <p className="text-sm font-medium text-muted-foreground">Try an example:</p>
-          <div className="grid grid-cols-2 gap-3">
-            {EXAMPLE_CURLS.map((example) => (
-              <button
-                key={example.label}
-                onClick={() => {
-                  setEntries((prev) => placeExample(prev, example.curl));
-                  setShowExamples(false);
-                }}
-                className="group flex flex-col gap-2.5 p-4 rounded-lg border border-border bg-card hover:border-primary/40 hover:shadow-md transition-all text-left"
-              >
-                <div className="flex items-center gap-2">
-                  <MethodBadge method={example.method} />
-                  <span className="text-sm font-semibold text-foreground">{example.label}</span>
-                </div>
-                <p className="text-[11px] text-muted-foreground font-mono truncate w-full">
-                  {example.curl}
-                </p>
-                <div className="flex items-center gap-1 text-[11px] text-primary opacity-0 group-hover:opacity-100 transition-opacity">
-                  <ChevronRight className="w-3 h-3" />
-                  <span>Use this example</span>
-                </div>
-              </button>
-            ))}
-          </div>
+        <div className="space-y-2" id="playground-examples">
+          <p className="text-xs font-medium text-muted-foreground">Start from an example</p>
+          <ExamplesPicker
+            loadedCurl={untouchedExample}
+            onUse={(curl) => setEntries((prev) => placeExample(prev, curl))}
+          />
         </div>
       )}
     </div>

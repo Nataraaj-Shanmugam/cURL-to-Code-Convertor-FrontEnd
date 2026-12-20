@@ -57,7 +57,7 @@ export function RevealToggle({
       type="button"
       variant="ghost"
       size="icon"
-      className={cn("h-7 w-7 shrink-0 pointer-coarse:h-10 pointer-coarse:w-10", className)}
+      className={cn("h-7 w-7 shrink-0 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10", className)}
       aria-label={`Reveal value of ${label}`}
       aria-pressed={revealed}
       aria-controls={controls}

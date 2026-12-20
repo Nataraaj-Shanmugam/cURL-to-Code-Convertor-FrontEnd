@@ -42,15 +42,33 @@ describe("Home Page", () => {
       expect(screen.getByText("Get Started")).toBeInTheDocument();
     });
 
-    it("should render all 6 feature cards", () => {
+    it("should render all 6 feature cards, one short line each, set to rise in turn", () => {
       renderWithProviders(<Home />);
 
-      expect(screen.getByText("Smart cURL Parsing")).toBeInTheDocument();
-      expect(screen.getByText("Visual Editor")).toBeInTheDocument();
-      expect(screen.getByText("Code Generation")).toBeInTheDocument();
-      expect(screen.getByText("Advanced Body Editor")).toBeInTheDocument();
-      expect(screen.getByText("POJO Generation")).toBeInTheDocument();
-      expect(screen.getByText("Maven Dependencies")).toBeInTheDocument();
+      const titles = [
+        "Smart parsing",
+        "Visual editor",
+        "Ready-to-run tests",
+        "JSON body editor",
+        "Secrets kept out",
+        "Build files included",
+      ];
+      const cards = titles.map((t) => screen.getByText(t).closest("li")!);
+      cards.forEach((card, i) => {
+        expect(card.parentElement).toHaveClass("reveal-stagger");
+        expect(card.style.getPropertyValue("--i")).toBe(String(i));
+        const line = card.querySelector("p")!.textContent!;
+        expect(line.split(" ").length).toBeLessThanOrEqual(8);
+      });
+    });
+
+    it("drops the static editor block: the hero animation shows the editor step", async () => {
+      renderWithProviders(<Home />);
+      expect(screen.queryByText("Curl Craft Assured: editor")).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "What the editor looks like" })).toBeNull();
+      for (const step of ["Paste cURL", "Edit the request", "Get the test"]) {
+        expect((await screen.findAllByText(step)).length).toBeGreaterThan(0);
+      }
     });
 
     it("should render How It Works section with 4 steps", () => {
@@ -69,6 +87,26 @@ describe("Home Page", () => {
       expect(screen.getByText("What You Can Do")).toBeInTheDocument();
       expect(screen.getByText(/All HTTP methods/)).toBeInTheDocument();
       expect(screen.getByText(/Automatic POJO creation/)).toBeInTheDocument();
+    });
+
+    it("shows the 3D highlights for many APIs, five languages and one-click download", async () => {
+      renderWithProviders(<Home />);
+
+      expect(
+        screen.getByRole("heading", { level: 2, name: "Built for whole API suites" })
+      ).toBeInTheDocument();
+      // The tiles load after the first paint.
+      expect(await screen.findByText("Many APIs at once")).toBeInTheDocument();
+      expect(screen.getByText("Five languages")).toBeInTheDocument();
+      expect(screen.getByText("One-click download")).toBeInTheDocument();
+    });
+
+    it("keeps the 3D pictures away from screen readers", async () => {
+      const { container } = renderWithProviders(<Home />);
+      await screen.findByText("Many APIs at once");
+      const pictures = container.querySelectorAll('[class*="preserve-3d"]');
+      expect(pictures.length).toBeGreaterThan(0);
+      pictures.forEach((el) => expect(el.closest('[aria-hidden="true"]')).not.toBeNull());
     });
 
     it("should render CTA section", () => {

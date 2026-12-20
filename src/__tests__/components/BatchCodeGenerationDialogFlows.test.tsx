@@ -381,3 +381,41 @@ describe("BatchCodeGenerationDialog secrets in the result (QU-6, D-3)", () => {
     );
   });
 });
+
+describe("BatchCodeGenerationDialog file layout", () => {
+  it("generates one class per request and offers a .zip of all files", async () => {
+    const user = userEvent.setup();
+    open(ITEMS());
+    const layout = screen.getByRole("combobox", { name: "Files" });
+    expect(layout).toHaveValue("single");
+    expect(screen.getByText("Every request is a method in one file.")).toBeInTheDocument();
+
+    await user.selectOptions(layout, "perRequest");
+    expect(screen.getByRole("option", { name: "One class per request" })).toBeInTheDocument();
+    expect(screen.getByText(/Download All saves them as BatchApiTest\.zip/)).toBeInTheDocument();
+
+    await user.click(generateBtn());
+    const tabs = await screen.findAllByRole("tab");
+    const names = tabs.map((t) => t.textContent);
+    expect(names.filter((n) => n?.endsWith("Test.java"))).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /Download All \(\.zip\)/ })).toBeInTheDocument();
+  });
+
+  it("names the per-request choice after the language", async () => {
+    const user = userEvent.setup();
+    open(ITEMS());
+    await user.selectOptions(screen.getByRole("combobox", { name: /Language/ }), "python-pytest");
+    expect(screen.getByRole("option", { name: "One module per request" })).toBeInTheDocument();
+    expect(screen.getByText("Every request is a test in one file.")).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: /Language/ }), "playwright-ts");
+    expect(screen.getByRole("option", { name: "One spec file per request" })).toBeInTheDocument();
+  });
+
+  it("keeps Download All as separate files in the one-file layout", async () => {
+    const user = userEvent.setup();
+    open(ITEMS());
+    await user.click(generateBtn());
+    await screen.findAllByRole("tab");
+    expect(screen.queryByRole("button", { name: /\.zip/ })).not.toBeInTheDocument();
+  });
+});

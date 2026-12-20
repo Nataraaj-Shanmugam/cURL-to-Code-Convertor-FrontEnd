@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useId } from "react";
+import { downloadZip } from "@/lib/utils/zip";
 import { CheckCircle2, Copy, Download, DownloadCloud, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,6 +28,8 @@ interface ResultPanelProps {
   secretValues: readonly string[];
   /** Label of the test-code tab (the batch dialog shows one combined class). */
   testTabLabel?: string;
+  /** When set, "Download All" saves one .zip with this name instead of one download per file. */
+  zipName?: string;
 }
 
 /**
@@ -38,6 +41,7 @@ export default function ResultPanel({
   result,
   secretValues,
   testTabLabel = "Test Code",
+  zipName,
 }: ResultPanelProps) {
   // The live code and the Generate Code dialog can both show a result, so tab ids are made unique.
   const uid = useId();
@@ -92,6 +96,13 @@ export default function ResultPanel({
   const forDownload = (content: string) => (redactDownload ? redact(content) : content);
   const downloadOne = () => file && downloadTextFile(file.name, forDownload(file.content));
   const downloadAll = () => {
+    if (zipName) {
+      downloadZip(
+        zipName,
+        downloadAllFiles(result).map((f) => ({ name: f.name, content: forDownload(f.content) }))
+      );
+      return;
+    }
     downloadAllFiles(result).forEach((f, i) => {
       // Browsers drop a burst of programmatic downloads, so space them out.
       setTimeout(() => downloadTextFile(f.name, forDownload(f.content)), i * 200);
@@ -208,7 +219,7 @@ export default function ResultPanel({
           {downloadAllFiles(result).length > 1 && (
             <Button variant="outline" size="sm" onClick={downloadAll}>
               <DownloadCloud className="w-4 h-4 mr-2" />
-              Download All
+              {zipName ? "Download All (.zip)" : "Download All"}
             </Button>
           )}
         </div>

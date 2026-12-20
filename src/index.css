@@ -184,6 +184,26 @@
   to   { opacity: 1; transform: none; }
 }
 
+/* Home page 3D pictures: a slow bob for the hero stack. */
+@keyframes float-3d {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-10px); }
+}
+
+/* One item of a set lit at a time. Each item runs the same loop, started `--i` slots later:
+   cycle-3 is three 3s slots (the hero's cURL → editor → test), cycle-5 five 2.4s slots (the five targets).
+   Items rest at opacity 0, so without animation (reduced motion) nothing is lit; .cycle-first marks the
+   item that stays lit then. */
+@keyframes cycle-3 {
+  0%, 30%   { opacity: 1; }
+  33%, 100% { opacity: 0; }
+}
+
+@keyframes cycle-5 {
+  0%, 18%   { opacity: 1; }
+  20%, 100% { opacity: 0; }
+}
+
 /* ===========================
    Custom Utilities
 =========================== */
@@ -202,6 +222,31 @@
 
   .animate-fade-up {
     animation: fade-up 0.4s ease-out both;
+  }
+
+  .animate-float-3d {
+    animation: float-3d 7s ease-in-out infinite;
+  }
+
+  .animate-cycle-3 {
+    opacity: 0;
+    animation: cycle-3 9s linear infinite;
+    animation-delay: calc(var(--i, 0) * 3s);
+  }
+
+  .animate-cycle-5 {
+    opacity: 0;
+    animation: cycle-5 12s linear infinite;
+    animation-delay: calc(var(--i, 0) * 2.4s);
+  }
+
+  /* Cards that rise into place one after another once their section is revealed. */
+  [data-reveal="pending"] .reveal-stagger > * {
+    opacity: 0;
+  }
+  [data-reveal="done"] .reveal-stagger > * {
+    animation: fade-up 0.5s ease-out both;
+    animation-delay: calc(var(--i, 0) * 90ms);
   }
 
   .text-balance {
@@ -247,6 +292,11 @@
    state changes still happen, just instantly (animation fill modes keep end states visible).
 =========================== */
 @media (prefers-reduced-motion: reduce) {
+  .animate-cycle-3.cycle-first,
+  .animate-cycle-5.cycle-first {
+    opacity: 1;
+  }
+
   *,
   ::before,
   ::after {

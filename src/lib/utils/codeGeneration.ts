@@ -499,8 +499,11 @@ export function resultFiles(result: GeneratedResult): ResultFile[] {
 
 /** Files that "Download All" saves: a dependency list is a fragment, not a project file, so it is left out. */
 export function downloadAllFiles(result: GeneratedResult): ResultFile[] {
-  if (result.files) return result.files;
-  return resultFiles(result).filter((f) => f.tab !== "pom" || result.pomIsFull);
+  // A dependencies-only pom (pom-dependencies.xml) is a fragment to paste, not a file to save, in either layout.
+  // Judged by the file itself: a per-request result carries its full pom.xml in `files` without pomIsFull.
+  return (result.files ?? resultFiles(result)).filter(
+    (f) => f.tab !== "pom" || f.name === "pom.xml"
+  );
 }
 
 export function downloadTextFile(name: string, content: string): void {

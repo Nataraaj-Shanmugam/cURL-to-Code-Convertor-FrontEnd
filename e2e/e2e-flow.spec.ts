@@ -71,7 +71,7 @@ test.describe("E2E: Complete User Journeys", () => {
     await page.goto("/playground");
 
     // Step 2: Click an example cURL
-    await page.getByText("POST with JSON Body").click();
+    await page.getByRole("button", { name: /POST with JSON Body$/ }).click();
     const textarea = page.locator("textarea");
     await expect(textarea).not.toHaveValue("");
 
