@@ -15,7 +15,7 @@ import { ThemeProvider } from "@/components/ui/theme-provider";
 import AppLayout from "@/components/layout/AppLayout";
 import Home from "@/pages/Home";
 
-const keyFromHash = () => (["a", "b", "c"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "a");
+const keyFromHash = () => (["a", "b", "c", "d", "e"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "d");
 
 function Samples() {
   const [key, setKey] = useState(keyFromHash);

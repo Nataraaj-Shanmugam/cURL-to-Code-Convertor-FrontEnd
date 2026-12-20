@@ -18,12 +18,16 @@ import HowItWorks from "@/components/features/home/HowItWorks";
 import HowItWorksLayered from "@/components/features/home/HowItWorksLayered";
 import HowItWorksPipeline from "@/components/features/home/HowItWorksPipeline";
 import HowItWorksStage from "@/components/features/home/HowItWorksStage";
+import HowItWorksRing from "@/components/features/home/HowItWorksRing";
+import HowItWorksOrbit from "@/components/features/home/HowItWorksOrbit";
 
 // SAMPLES ONLY (not for merge): ?hiw=a|b|c shows one of three How It Works designs for the owner to choose from.
 const HIW_SAMPLES = {
   a: { name: "A: layered windows", Component: HowItWorksLayered },
   b: { name: "B: connected pipeline", Component: HowItWorksPipeline },
   c: { name: "C: one stage, changes as you scroll", Component: HowItWorksStage },
+  d: { name: "D: 3D ring", Component: HowItWorksRing },
+  e: { name: "E: 3D orbit", Component: HowItWorksOrbit },
 } as const;
 
 // The hero picture is decorative and the five code snippets in it are text-heavy, so it loads just after the
