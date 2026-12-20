@@ -21,9 +21,13 @@ export function useStepRotation(count: number, ms = 3800) {
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(([entry]) => setVisible(entry?.isIntersecting ?? false), {
-      threshold: 0.35,
-    });
+    const io = new IntersectionObserver(
+      ([entry]) =>
+        setVisible(!!entry && entry.isIntersecting && (entry.intersectionRatio ?? 1) >= 0.35),
+      {
+        threshold: 0.35,
+      }
+    );
     io.observe(el);
     return () => io.disconnect();
   }, []);
@@ -31,7 +35,11 @@ export function useStepRotation(count: number, ms = 3800) {
   useEffect(() => {
     const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     if (!mq) return;
-    const onChange = () => setReduced(mq.matches);
+    const onChange = () => {
+      setReduced(mq.matches);
+      // The Pause button may have had focus and is gone now.
+      setFocused(false);
+    };
     if (mq.addEventListener) {
       mq.addEventListener("change", onChange);
       return () => mq.removeEventListener("change", onChange);
@@ -70,6 +78,10 @@ export function useStepRotation(count: number, ms = 3800) {
     onPointerEnter: (e: { pointerType: string }) => {
       if (when && e.pointerType === "mouse") setHovered(true);
     },
+    // A card that turned to the front under a resting cursor counts as soon as the mouse moves.
+    onPointerMove: (e: { pointerType: string }) => {
+      if (when && e.pointerType === "mouse") setHovered(true);
+    },
     onPointerLeave: (e: { pointerType: string }) => {
       if (e.pointerType === "mouse") setHovered(false);
     },
@@ -96,7 +108,11 @@ export function useStepRotation(count: number, ms = 3800) {
     if (!p) setFocused(false);
   }, []);
 
+  // Stepping with the arrow keys is reading with the keyboard: hold still, even if the focus came from a click.
+  const holdForKeyboard = useCallback(() => setFocused(true), []);
+
   return {
+    holdForKeyboard,
     ref,
     pos,
     active,

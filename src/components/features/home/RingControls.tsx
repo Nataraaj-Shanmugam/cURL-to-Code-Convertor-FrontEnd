@@ -23,13 +23,14 @@ export function RingControls({
   canAuto: boolean;
 }) {
   const btn =
-    "flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-sm hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+    "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-sm hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   return (
-    <div className="flex items-center justify-center gap-3">
+    // Fits 256px (a 320px phone): narrower dots and gaps below 640px.
+    <div className="flex items-center justify-center gap-1.5 sm:gap-3">
       <button type="button" className={btn} onClick={onPrev} aria-label="Previous step">
         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
       </button>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center sm:gap-2">
         {Array.from({ length: count }, (_, i) => (
           <button
             key={i}
@@ -37,7 +38,7 @@ export function RingControls({
             onClick={() => onGo(i)}
             aria-label={`Show step ${i + 1}: ${labels[i]}`}
             aria-current={i === active ? "step" : undefined}
-            className="flex h-10 w-10 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
+            className="flex h-10 w-7 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-10"
           >
             <span
               className={`block h-2 rounded-full transition-all duration-300 ${i === active ? "w-6 bg-primary" : "w-2 bg-muted-foreground/80"}`}

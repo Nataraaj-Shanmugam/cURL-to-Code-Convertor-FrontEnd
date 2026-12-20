@@ -14,8 +14,20 @@ const N = HOW_IT_WORKS_STEPS.length;
  * on phones; with reduced motion it doesn't turn by itself and moves without animation.
  */
 export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
-  const { ref, pos, active, next, prev, goTo, paused, setPaused, reduced, hoverProps, focusProps } =
-    useStepRotation(N);
+  const {
+    ref,
+    pos,
+    active,
+    next,
+    prev,
+    goTo,
+    paused,
+    setPaused,
+    reduced,
+    hoverProps,
+    focusProps,
+    holdForKeyboard,
+  } = useStepRotation(N);
 
   return (
     <div
@@ -23,8 +35,11 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
       className="relative [--r:6.5rem] [--w:15rem] sm:[--w:17rem] md:[--r:10rem] md:[--w:18rem] lg:[--r:16rem] lg:[--w:18rem] xl:[--r:19rem] xl:[--w:18.5rem]"
       {...focusProps}
       onKeyDown={(e) => {
-        if (e.key === "ArrowRight") next();
-        if (e.key === "ArrowLeft") prev();
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          holdForKeyboard();
+          if (e.key === "ArrowRight") next();
+          else prev();
+        }
       }}
     >
       {/* Floor: a soft ellipse under the ring, so it reads as standing on something. */}
@@ -38,7 +53,7 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
         <ol
           role="list"
           aria-labelledby={labelledBy}
-          className="absolute inset-0 [transform-style:preserve-3d] [transform:translateZ(calc(var(--r)*-0.978))_rotateX(-12deg)]"
+          className="absolute inset-0 [transform-style:preserve-3d] [transform:translateZ(calc(var(--r)*-0.9781476))_rotateX(-12deg)]"
         >
           {HOW_IT_WORKS_STEPS.map((step, i) => {
             const Icon = step.icon;
@@ -87,7 +102,7 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
           })}
         </ol>
       </div>
-      <div className="mt-2" {...hoverProps()}>
+      <div className="mx-auto mt-2 w-fit" {...hoverProps()}>
         <RingControls
           count={N}
           active={active}

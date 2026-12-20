@@ -60,6 +60,22 @@ test.describe("Home Page", () => {
     });
   }
 
+  for (const width of [320, 360]) {
+    test(`How It Works ring controls keep their full size at ${width}px`, async ({ mockPage: page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      const list = page.getByRole("list", { name: "How It Works" });
+      await list.scrollIntoViewIfNeeded();
+      for (const name of ["Previous step", "Next step", "Stop turning the steps"]) {
+        const box = (await page.getByRole("button", { name }).boundingBox())!;
+        expect(Math.round(box.width), name).toBe(40);
+        expect(Math.round(box.height), name).toBe(40);
+        expect(box.x, name).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+      }
+    });
+  }
+
   test("How It Works ring turns by hand, and not by itself with reduced motion", async ({
     mockPage: page,
   }) => {
