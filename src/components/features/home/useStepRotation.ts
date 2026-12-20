@@ -9,7 +9,7 @@ import { prefersReducedMotion } from "@/components/ui/fade-in-section";
  * a button, so only focus the browser shows as keyboard focus (:focus-visible) pauses it. With less motion asked for, it
  * never turns by itself; that setting is followed live.
  */
-export function useStepRotation(count: number, ms = 3800) {
+export function useStepRotation(count: number, ms: number) {
   const [pos, setPos] = useState(0);
   const [paused, setPaused] = useState(false);
   const [hovered, setHovered] = useState(false);

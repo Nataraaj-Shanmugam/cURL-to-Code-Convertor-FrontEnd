@@ -5,7 +5,7 @@ import { FEATURE_ITEMS } from "./featureItems";
 import { useStepRotation } from "./useStepRotation";
 
 /** How long each feature stays in the window while it moves on by itself. */
-export const SPOTLIGHT_MS = 3500;
+export const SPOTLIGHT_MS = 2000;
 
 /**
  * Powerful Features: the features as tabs beside one window, tilted in 3D over a pane behind it, that shows the
