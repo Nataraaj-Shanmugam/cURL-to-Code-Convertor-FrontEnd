@@ -20,6 +20,27 @@ import {
 
 export { VALID_SECTIONS, getParsedField };
 
+/**
+ * After a delete, a section left with no entries (the last header, the last query parameter…) is removed rather
+ * than shown empty. The body (`data`) is kept: an empty JSON object can be the body the user wants to send.
+ * Returns the keys removed from `root`, which the caller has already copied.
+ */
+export const pruneEmptySections = (root: ParsedCurl, keys: Iterable<string>): string[] => {
+  const record = root as unknown as Record<string, unknown>;
+  const removed: string[] = [];
+  for (const key of new Set(keys)) {
+    if (!(key in VALID_SECTIONS)) continue;
+    const value = record[key];
+    const empty = Array.isArray(value)
+      ? value.length === 0
+      : !!value && typeof value === "object" && Object.keys(value).length === 0;
+    if (!empty) continue;
+    delete record[key];
+    removed.push(key);
+  }
+  return removed;
+};
+
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 const isMeaningfulValue = (value: unknown): boolean => {
@@ -126,6 +147,14 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
     saveNewSection,
   } = sectionManager;
 
+  /** Drops removed sections from the open list too; a section stays visible while it is open. */
+  const closeSections = useCallback(
+    (keys: string[]) => {
+      if (keys.length) setOpenSections(prev => prev.filter(s => !keys.includes(s)));
+    },
+    [setOpenSections],
+  );
+
   // Initialize open sections on mount, before the first paint: opening them after it moved the
   // whole editor down (layout shift, FE-PERF-4).
   useLayoutEffect(() => {
@@ -213,7 +242,11 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
         draft.prepare(segments);
         if (deleteAtPath(newParsed, segments)) changed = true;
       });
-    if (changed) setParsed(newParsed);
+    if (changed) {
+      const sections = [...selected].map(id => String(decodePath(id)[0]));
+      closeSections(pruneEmptySections(newParsed, sections));
+      setParsed(newParsed);
+    }
     setSelected(new Set());
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, parsed, setParsed]);
@@ -226,6 +259,7 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
       draft.prepare(segments);
       const newParsed = draft.root;
       if (deleteAtPath(newParsed, segments)) {
+        if (segments.length > 1) closeSections(pruneEmptySections(newParsed, [String(segments[0])]));
         setParsed(newParsed);
       }
       // Splicing an array item shifts its siblings' ids, so open editors and selections under that
