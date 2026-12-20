@@ -286,7 +286,8 @@ test.describe("D-8 / D-15 mobile layout (390px)", () => {
     await page.locator("textarea").first().fill(SAMPLE_CURL);
     for (const name of [/Parse cURL/, /^Reset$/, /Import/]) {
       const box = (await page.getByRole("button", { name }).first().boundingBox())!;
-      expect(box.height, String(name)).toBeGreaterThanOrEqual(40);
+      // Rounded: layout can land a 40px button at 39.9999px, which is 40px on screen.
+      expect(Math.round(box.height), String(name)).toBeGreaterThanOrEqual(40);
     }
     // The footer holds only the copyright line now; the developer links moved to the nav bar.
     await expect(page.getByRole("contentinfo").getByRole("link")).toHaveCount(0);

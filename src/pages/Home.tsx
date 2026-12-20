@@ -6,10 +6,6 @@ import {
   CheckCircle2,
   ArrowRight,
   Sparkles,
-  Download,
-  Eye,
-  Settings,
-  Copy,
   BookOpen,
   Package,
   ShieldCheck,
@@ -18,7 +14,7 @@ import { lazy, Suspense, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
-import HowItWorks3D from "@/components/features/home/HowItWorks3D";
+import HowItWorks from "@/components/features/home/HowItWorks";
 
 // The hero picture is decorative and the five code snippets in it are text-heavy, so it loads just after the
 // first paint (into a box of its final size, so nothing shifts) and stays out of the initial chunk.
@@ -50,25 +46,6 @@ export default function Home() {
       description: "pom.xml, package.json or requirements.txt",
     },
   ];
-  const steps = [
-    {
-      icon: Copy,
-      text: "Paste your cURL command",
-      detail: "From Postman, Chrome DevTools, or any source",
-    },
-    { icon: Eye, text: "Review & Edit", detail: "Modify any part of the request visually" },
-    {
-      icon: Settings,
-      text: "Configure Generation",
-      detail: "Set class names, assertions, and options",
-    },
-    {
-      icon: Download,
-      text: "Export Code",
-      detail: "Copy or download the tests, POJOs and build files",
-    },
-  ];
-
   const capabilities = [
     "All HTTP methods (GET, POST, PUT, PATCH, DELETE)",
     "Headers, cookies, and authentication",
@@ -194,7 +171,7 @@ export default function Home() {
       {/* How It Works */}
       <FadeInSection>
         <section className="container mx-auto px-4 py-16">
-          <div className="bg-muted/40 rounded-2xl p-8 md:p-12">
+          <div className="bg-muted/40 rounded-2xl px-4 py-8 sm:p-8 md:p-12">
             <div className="text-center mb-12">
               <h2 id="how-it-works" className="text-3xl md:text-4xl font-bold mb-3">
                 How It Works
@@ -204,7 +181,7 @@ export default function Home() {
               </p>
             </div>
 
-            <HowItWorks3D steps={steps} labelledBy="how-it-works" />
+            <HowItWorks labelledBy="how-it-works" />
           </div>
         </section>
       </FadeInSection>

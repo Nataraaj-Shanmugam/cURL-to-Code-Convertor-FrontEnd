@@ -244,12 +244,6 @@
   20%, 100% { opacity: 0; }
 }
 
-/* Four 3s slots: the How It Works glow walking up the four steps. */
-@keyframes cycle-4 {
-  0%, 23%   { opacity: 1; }
-  25%, 100% { opacity: 0; }
-}
-
 /* ===========================
    Custom Utilities
 =========================== */
@@ -284,12 +278,6 @@
     opacity: 0;
     animation: cycle-5 12s linear infinite;
     animation-delay: calc(var(--i, 0) * 2.4s);
-  }
-
-  .animate-cycle-4 {
-    opacity: 0;
-    animation: cycle-4 12s linear infinite;
-    animation-delay: calc(var(--i, 0) * 3s);
   }
 
   .animate-zip-fill {
@@ -358,7 +346,6 @@
 =========================== */
 @media (prefers-reduced-motion: reduce) {
   .animate-cycle-3.cycle-first,
-  .animate-cycle-4.cycle-first,
   .animate-cycle-5.cycle-first {
     opacity: 1;
   }

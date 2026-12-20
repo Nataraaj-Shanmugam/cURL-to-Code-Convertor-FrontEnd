@@ -40,6 +40,26 @@ test.describe("Home Page", () => {
     await expect(page.getByText("Export Code")).toBeVisible();
   });
 
+  for (const width of [320, 768, 1280]) {
+    test(`How It Works pictures fit their windows at ${width}px`, async ({ mockPage: page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      const list = page.getByRole("list", { name: "How It Works" });
+      await list.scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.fonts.ready);
+      // The step pictures themselves (role="img" on each window), not icons inside them.
+      const pictures = list.locator('[role="img"]');
+      await expect(pictures).toHaveCount(4);
+      // Nothing in a picture runs past its window, sideways or at the bottom.
+      const overflow = await pictures.evaluateAll((els) =>
+        els
+          .filter((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)
+          .map((el) => el.getAttribute("aria-label"))
+      );
+      expect(overflow).toEqual([]);
+    });
+  }
+
   test("renders capabilities checklist", async ({ mockPage: page }) => {
     await page.goto("/");
 
