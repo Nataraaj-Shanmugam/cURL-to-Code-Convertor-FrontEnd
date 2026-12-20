@@ -7,9 +7,10 @@ compatible.
 ## 0. Before you start
 
 - CI is green on the release commit (`verify`, `e2e`, `perf-bundle` and `generated-code` jobs).
-- The release has been tried on the frontend's preprod deployment.
+- Every change in the release has been reviewed and merged into its release branch.
 - `npm run check:docs` passes.
-- `package.json` has the new version: one step up from what `master` has (3.0.0 to 3.1.0).
+- `package.json` has the next version after `master`'s: a minor bump for features (3.0.0 to 3.1.0), a
+  patch bump for fixes only.
 
 ## 1. Release
 
@@ -32,8 +33,10 @@ build needs no environment variables.
    nothing has to be fixed on `master` later.
 3. **Merge into master.** Open one pull request from `preprod` into `master` and squash-merge it, so the
    release is one commit on `master`, titled `Curl Craft Assured <version>` (for example
-   `Curl Craft Assured 3.1.0`). This does not start a build.
-4. **Promote.** In Vercel, promote the verified preprod deployment to Production.
+   `Curl Craft Assured 3.1.0`). This does not start a build. Afterwards merge `master` back into
+   `preprod` (no content change), so the next release pull request shows only new commits.
+4. **Promote.** In Vercel, promote the verified preprod deployment to Production. Vercel rebuilds it for
+   Production; step 5 checks that build.
 5. **Check the live site.** Parse a cURL and generate code on https://curlcraftassured.vercel.app, and check
    that the page source has the Content-Security-Policy meta tag (production builds only).
 
@@ -51,6 +54,6 @@ These steps change hosting, so they are done by hand, by the owner, once the fir
 
 In Vercel, open the previous production deployment and promote it to Production. This is instant and needs
 no rebuild. Confirm the old app loads and parses a cURL. A rollback to 3.0 needs the Render back end
-running and the Vercel environment variables it reads, so roll back before the clean-up in step 2.
+running and the Vercel environment variables it reads, so roll back before the clean-up in section 2.
 
 Then note the rolled-back commit and the reason, and open a fix PR against the release branch.

@@ -6,7 +6,7 @@ of five targets:
 
 | Target | What you get | Run it with |
 |--------|--------------|-------------|
-| Java · REST Assured | Test class (TestNG or JUnit 5), optional POJOs; tick **Generate pom.xml** for a `pom.xml` (and `testng.xml` with TestNG) | `mvn test` |
+| Java · REST Assured | Test class (TestNG or JUnit 5), optional POJOs; tick **Generate pom.xml** (Full POM) for a `pom.xml`, plus `testng.xml` with TestNG. In Generate All, set pom.xml to Full | `mvn test` |
 | Java · HttpClient | Test class on the JDK's `java.net.http` client (Java 11+), `pom.xml` (plus `testng.xml` with TestNG) | `mvn test` |
 | Playwright · TypeScript | API spec (no browser download), `package.json` | `npx playwright test` |
 | Playwright · Java | Test class on Playwright's API request context, `pom.xml` (plus `testng.xml` with TestNG) | `mvn test` |
