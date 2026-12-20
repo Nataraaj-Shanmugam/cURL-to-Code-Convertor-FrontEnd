@@ -5,7 +5,7 @@ import { MethodBadge } from "@/components/ui/method-badge";
 
 /**
  * How It Works: one real request carried through the four steps, so each step shows the thing the user will
- * actually see (the cURL, the parsed request, the options, the generated test) instead of an icon. Calm on
+ * actually see (the cURL, the parsed request, the options, the generated test, shortened) instead of an icon. Calm on
  * purpose: the hero already animates the flow, so this section is the readable, scannable explanation, with
  * nothing hidden behind a carousel or a hover. Four across from xl, 2 x 2 at md, stacked on phones.
  *
@@ -43,7 +43,7 @@ function PasteArtefact() {
     >
       <pre className={`${CODE} whitespace-pre text-foreground`}>
         <span className="text-primary">curl</span>
-        {` -X POST \\\n  https://api.shop.dev/users \\\n  `}
+        {` -X POST \\\n  https://shop.test/users \\\n  `}
         <span className="text-muted-foreground">--json</span>
         {` '{"name":"John"}'`}
       </pre>
@@ -70,7 +70,7 @@ function ReviewArtefact() {
         <MethodBadge method="POST" />
         <span className={`${CODE} text-foreground`}>/users</span>
       </div>
-      <Row k="Host">api.shop.dev</Row>
+      <Row k="Host">shop.test</Row>
       <Row k="Headers">Content-Type, Accept</Row>
       <Row k="Body">{'{ "name": "John" }'}</Row>
     </Pane>
@@ -120,7 +120,7 @@ function ExportArtefact() {
     >
       <pre className={`${CODE} whitespace-pre text-foreground`}>
         <span className="text-primary">given</span>
-        {"()\n  .body(user)\n."}
+        {"()\n  .body(requestBody)\n."}
         <span className="text-primary">when</span>
         {'()\n  .post("/users")\n.'}
         <span className="text-primary">then</span>
@@ -199,7 +199,7 @@ export default function HowItWorks({ labelledBy }: { labelledBy: string }) {
             {index < HOW_IT_WORKS_STEPS.length - 1 && (
               <ChevronRight
                 aria-hidden="true"
-                className="absolute -right-[1.15rem] top-6 hidden h-4 w-4 text-primary/50 xl:block"
+                className="absolute -right-5 top-[1.6rem] hidden h-4 w-4 text-primary/50 xl:block"
               />
             )}
           </li>

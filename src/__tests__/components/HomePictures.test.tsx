@@ -80,7 +80,7 @@ describe("Home pictures", () => {
     });
     // The same request runs through every picture: posted to /users, with John in the body, ending in 201.
     const [paste, review, configure, exportStep] = items.map((li) => li.textContent ?? "");
-    expect(paste).toContain("https://api.shop.dev/users");
+    expect(paste).toContain("https://shop.test/users");
     expect(paste).toContain('{"name":"John"}');
     expect(review).toContain("POST");
     expect(review).toContain("/users");

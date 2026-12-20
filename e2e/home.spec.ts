@@ -46,6 +46,7 @@ test.describe("Home Page", () => {
       await page.goto("/");
       const list = page.getByRole("list", { name: "How It Works" });
       await list.scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.fonts.ready);
       const pictures = list.getByRole("img");
       await expect(pictures).toHaveCount(4);
       // Nothing in a picture runs past its window, sideways or at the bottom.
