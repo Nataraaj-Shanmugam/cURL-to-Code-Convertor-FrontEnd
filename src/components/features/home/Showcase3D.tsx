@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { CheckCircle2, Download, FileArchive } from "lucide-react";
 import { MethodBadge } from "@/components/ui/method-badge";
 
 const LANGUAGES = [
@@ -61,25 +62,41 @@ function LanguageStack() {
   );
 }
 
-/** One download: the project's files lifting out of their folder. */
-function FileFan() {
-  const files = [
-    { name: "ApiTest.java", x: -54, r: -14 },
-    { name: "pom.xml", x: 0, r: 0 },
-    { name: ".env.example", x: 54, r: 14 },
-  ];
+const ZIP_FILES = ["ApiTest.java", "pom.xml", "testng.xml", ".env.example"] as const;
+
+/**
+ * One download: a Download All button over a .zip filling up, its files checking in one after another while the
+ * bar fills, then the loop starts again. Reduced motion shows the finished .zip with every file in it.
+ */
+function ZipDownload() {
   return (
-    <div className="relative h-36 w-56 [transform-style:preserve-3d] [transform:rotateX(18deg)]">
-      {files.map((file) => (
-        <div
-          key={file.name}
-          className="absolute bottom-9 left-[calc(50%-48px)] w-24 rounded-md border border-border bg-card px-2 py-3 text-center font-mono text-[10px] shadow-md transition-transform duration-500 [transform:translate3d(var(--x),-6px,0)_rotateZ(var(--r))] group-hover:[transform:translate3d(var(--x),-34px,30px)_rotateZ(var(--r))]"
-          style={{ "--x": `${file.x}px`, "--r": `${file.r}deg` } as CSSProperties}
-        >
-          {file.name}
+    <div className="w-48 [transform:rotateX(14deg)_rotateZ(-3deg)] transition-transform duration-500 group-hover:[transform:rotateX(6deg)_rotateZ(-1deg)]">
+      <div className="mb-2 flex justify-center">
+        <span className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-[11px] font-semibold text-primary-foreground shadow-md shadow-primary/30">
+          <Download className="h-3.5 w-3.5 animate-arrow-bob" />
+          Download All
+        </span>
+      </div>
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-lg">
+        <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+          <FileArchive className="h-3.5 w-3.5 text-primary" />
+          <span className="font-mono text-[10px] font-semibold">api-tests.zip</span>
         </div>
-      ))}
-      <div className="absolute bottom-0 left-[calc(50%-88px)] h-12 w-44 rounded-lg border border-primary/40 bg-primary/20 shadow-lg backdrop-blur-[1px] [transform:translateZ(20px)]" />
+        <div className="h-1 bg-muted">
+          <div className="h-full origin-left bg-primary animate-zip-fill" />
+        </div>
+        <ul className="space-y-1 px-3 py-2">
+          {ZIP_FILES.map((name) => (
+            <li
+              key={name}
+              className="flex items-center gap-1.5 font-mono text-[10px] animate-zip-file"
+            >
+              <CheckCircle2 className="h-3 w-3 shrink-0 text-primary" />
+              {name}
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }
@@ -124,7 +141,7 @@ export default function Showcase3D() {
         REST Assured, Java HttpClient, Playwright in TypeScript or Java, and pytest, each with the
         build file it needs to run.
       </Tile>
-      <Tile title="One-click download" picture={<FileFan />}>
+      <Tile title="One-click download" picture={<ZipDownload />}>
         Download All saves the test with its pom.xml, package.json or requirements.txt and the list
         of environment variables to set.
       </Tile>

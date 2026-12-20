@@ -199,6 +199,46 @@
   33%, 100% { opacity: 0; }
 }
 
+/* The download picture's loop (6s): the bar fills while the files check in one by one, then all fade for the
+   next round. Rows and bar rest visible and full outside the animation, so with reduced motion the .zip shows
+   full with every file in it. */
+@keyframes zip-fill {
+  0%        { transform: scaleX(0); }
+  55%, 85%  { transform: scaleX(1); }
+  100%      { transform: scaleX(1); opacity: 0; }
+}
+
+/* One keyframe set per file row, so all four share one 6s loop with the bar: row n checks in at about
+   n x 13% and all fade together at the end. */
+@keyframes zip-file-1 {
+  0%, 2%    { opacity: 0; transform: translateX(-6px); }
+  8%, 85%   { opacity: 1; transform: none; }
+  100%      { opacity: 0; }
+}
+
+@keyframes zip-file-2 {
+  0%, 15%   { opacity: 0; transform: translateX(-6px); }
+  21%, 85%  { opacity: 1; transform: none; }
+  100%      { opacity: 0; }
+}
+
+@keyframes zip-file-3 {
+  0%, 28%   { opacity: 0; transform: translateX(-6px); }
+  34%, 85%  { opacity: 1; transform: none; }
+  100%      { opacity: 0; }
+}
+
+@keyframes zip-file-4 {
+  0%, 41%   { opacity: 0; transform: translateX(-6px); }
+  47%, 85%  { opacity: 1; transform: none; }
+  100%      { opacity: 0; }
+}
+
+@keyframes arrow-bob {
+  0%, 100% { transform: translateY(-1px); }
+  50%      { transform: translateY(2px); }
+}
+
 @keyframes cycle-5 {
   0%, 18%   { opacity: 1; }
   20%, 100% { opacity: 0; }
@@ -238,6 +278,19 @@
     opacity: 0;
     animation: cycle-5 12s linear infinite;
     animation-delay: calc(var(--i, 0) * 2.4s);
+  }
+
+  .animate-zip-fill {
+    animation: zip-fill 6s ease-out infinite;
+  }
+
+  .animate-zip-file:nth-child(1) { animation: zip-file-1 6s ease-out infinite; }
+  .animate-zip-file:nth-child(2) { animation: zip-file-2 6s ease-out infinite; }
+  .animate-zip-file:nth-child(3) { animation: zip-file-3 6s ease-out infinite; }
+  .animate-zip-file:nth-child(4) { animation: zip-file-4 6s ease-out infinite; }
+
+  .animate-arrow-bob {
+    animation: arrow-bob 1.2s ease-in-out infinite;
   }
 
   /* Cards that rise into place one after another once their section is revealed. */
