@@ -11,10 +11,20 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { lazy, Suspense, type CSSProperties } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
 import HowItWorks from "@/components/features/home/HowItWorks";
+import HowItWorksLayered from "@/components/features/home/HowItWorksLayered";
+import HowItWorksPipeline from "@/components/features/home/HowItWorksPipeline";
+import HowItWorksStage from "@/components/features/home/HowItWorksStage";
+
+// SAMPLES ONLY (not for merge): ?hiw=a|b|c shows one of three How It Works designs for the owner to choose from.
+const HIW_SAMPLES = {
+  a: { name: "A: layered windows", Component: HowItWorksLayered },
+  b: { name: "B: connected pipeline", Component: HowItWorksPipeline },
+  c: { name: "C: one stage, changes as you scroll", Component: HowItWorksStage },
+} as const;
 
 // The hero picture is decorative and the five code snippets in it are text-heavy, so it loads just after the
 // first paint (into a box of its final size, so nothing shifts) and stays out of the initial chunk.
@@ -24,6 +34,9 @@ const Showcase3D = lazy(() => import("@/components/features/home/Showcase3D"));
 
 export default function Home() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const sampleKey = params.get("hiw") as keyof typeof HIW_SAMPLES | null;
+  const sample = sampleKey && sampleKey in HIW_SAMPLES ? HIW_SAMPLES[sampleKey] : null;
 
   // Short on purpose: one line each, the detail is in the docs.
   const features = [
@@ -181,7 +194,25 @@ export default function Home() {
               </p>
             </div>
 
-            <HowItWorks labelledBy="how-it-works" />
+            {sample && (
+              <div className="mb-8 flex flex-wrap items-center justify-center gap-2 text-xs">
+                <span className="text-muted-foreground">Sample:</span>
+                {(Object.keys(HIW_SAMPLES) as (keyof typeof HIW_SAMPLES)[]).map((k) => (
+                  <Link
+                    key={k}
+                    to={`/?hiw=${k}#how-it-works`}
+                    className={`rounded-full border px-3 py-1 ${k === sampleKey ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:border-primary/50"}`}
+                  >
+                    {HIW_SAMPLES[k].name}
+                  </Link>
+                ))}
+              </div>
+            )}
+            {sample ? (
+              <sample.Component labelledBy="how-it-works" />
+            ) : (
+              <HowItWorks labelledBy="how-it-works" />
+            )}
           </div>
         </section>
       </FadeInSection>
