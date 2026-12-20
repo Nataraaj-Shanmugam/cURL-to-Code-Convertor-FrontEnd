@@ -301,29 +301,36 @@ describe("CurlPlayground", () => {
         "true"
       );
 
-      // A third pick swaps the last example rather than adding a box.
+      // The list was opened by the pick, so the Examples button is back (expanded) and can close it.
+      const toggle = screen.getByRole("button", { name: "Examples" });
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+      // With several boxes a third pick adds a command (building a batch) instead of replacing one.
       await useExample(user, "DELETE Request");
       const boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
-      expect(boxes).toHaveLength(2);
-      expect(boxes[0]!.value).toContain("posts/1");
-      expect(boxes[1]!.value).toContain("curl -X DELETE");
+      expect(boxes).toHaveLength(3);
+      expect(boxes[2]!.value).toContain("curl -X DELETE");
 
       // Picking an example that is already in a box changes nothing.
       await useExample(user, "GET Request");
-      expect(screen.getAllByRole("textbox")).toHaveLength(2);
+      expect(screen.getAllByRole("textbox")).toHaveLength(3);
+
+      await user.click(screen.getByRole("button", { name: "Examples" }));
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
     });
 
-    it("hides the examples once every box holds the user's own commands, and shows them for an empty box", async () => {
+    it("lets the Examples button close the list once every box is filled, and shows it again for an empty box", async () => {
       renderWithProviders(<CurlPlayground />);
       await clickAddEntry();
       await useExample(user, "GET Request");
       await useExample(user, "DELETE Request");
 
-      // Editing both makes them the user's commands: the list closes.
+      // Editing both makes them the user's commands; the list stays as the picks left it, until closed.
       const textareas = screen.getAllByRole("textbox");
       await user.type(textareas[0]!, " -v");
-      expect(screen.getByText("Start from an example")).toBeInTheDocument();
       await user.type(textareas[1]!, " -v");
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Examples" }));
       expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
 
       // An empty box brings it back.
@@ -666,12 +673,10 @@ describe("CurlPlayground", () => {
       expect((boxes[1] as HTMLTextAreaElement).value).toContain(
         "jsonplaceholder.typicode.com/posts/1"
       );
-      // The new box holds an untouched example, so the list stays (with one box or several) and a second pick
-      // swaps it; once it is edited the Examples button is back, still open as the user left it, and closes it.
+      // The list stays open after the pick, and a second pick adds another command next to the user's.
       expect(screen.getByText("Start from an example")).toBeInTheDocument();
       await useExample(user, "DELETE Request");
-      expect(screen.getAllByRole("textbox")).toHaveLength(2);
-      await user.type(screen.getAllByRole("textbox")[1]!, " -v");
+      expect(screen.getAllByRole("textbox")).toHaveLength(3);
       const toggle = screen.getByRole("button", { name: "Examples" });
       expect(toggle).toHaveAttribute("aria-expanded", "true");
       await user.click(toggle);

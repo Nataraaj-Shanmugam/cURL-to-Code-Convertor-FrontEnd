@@ -44,17 +44,15 @@ const KBD_CLASS = "font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border b
 const isUntouchedExample = (e: Entry) => EXAMPLE_TEXTS.has(e.value.trim());
 
 /**
- * Where an example goes, the same with one box or several: nowhere if it is already in a box; else the first
- * empty box; else it replaces the last box holding an untouched example (a swap); else it is added as another
- * command, so nothing the user typed is lost.
+ * Where an example goes: nowhere if it is already in a box; else the first empty box; else, with one box holding
+ * an untouched example, it swaps that example; else it is added as another command (building a batch), so
+ * nothing the user typed is lost.
  */
 function placeExample(prev: Entry[], curl: string): Entry[] {
   if (prev.some((e) => e.value.trim() === curl)) return prev;
   const emptyIdx = prev.findIndex((e) => !e.value.trim());
   if (emptyIdx !== -1) return prev.map((e, i) => (i === emptyIdx ? { ...e, value: curl } : e));
-  let swapIdx = prev.length - 1;
-  while (swapIdx >= 0 && !isUntouchedExample(prev[swapIdx]!)) swapIdx--;
-  if (swapIdx !== -1) return prev.map((e, i) => (i === swapIdx ? { ...e, value: curl } : e));
+  if (prev.length === 1 && isUntouchedExample(prev[0]!)) return [{ ...prev[0]!, value: curl }];
   return [...prev, createEntry(curl)];
 }
 
@@ -221,10 +219,13 @@ function CurlPlayground() {
 
   const allEmpty = entries.every((e) => !e.value.trim());
   const hasEmpty = entries.some((e) => !e.value.trim());
-  // Any box holding an example nobody has edited keeps the list open, with one box or several, so a wrong
-  // pick is one tap to swap.
+  // Every example still in a box, untouched, shows as chosen.
   const loadedExamples = entries.filter(isUntouchedExample).map((e) => e.value.trim());
-  const examplesAlwaysShown = allEmpty || (isMulti && hasEmpty) || loadedExamples.length > 0;
+  // A single box holding an untouched example keeps the list open, so a wrong pick is one tap to swap. With
+  // several boxes a pick opens the list itself (see onUse), so it stays after the last box is filled and the
+  // Examples button can close it.
+  const examplesAlwaysShown =
+    allEmpty || (isMulti && hasEmpty) || (!isMulti && loadedExamples.length > 0);
 
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6 bg-grid min-h-[calc(100vh-12rem)]">
@@ -442,7 +443,11 @@ function CurlPlayground() {
           <p className="text-xs font-medium text-muted-foreground">Start from an example</p>
           <ExamplesPicker
             loadedCurls={loadedExamples}
-            onUse={(curl) => setEntries((prev) => placeExample(prev, curl))}
+            onUse={(curl) => {
+              // With several boxes, keep the list open once the boxes are full (the bug: it vanished).
+              if (isMulti) setShowExamples(true);
+              setEntries((prev) => placeExample(prev, curl));
+            }}
           />
         </div>
       )}

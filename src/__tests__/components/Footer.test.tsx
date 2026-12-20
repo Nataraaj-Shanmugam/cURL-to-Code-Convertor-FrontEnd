@@ -24,6 +24,8 @@ describe('Developer and GitHub in the nav bar', () => {
     const site = within(banner).getByRole('link', { name: /^Developer/ });
     const github = within(banner).getByRole('link', { name: /^GitHub/ });
     expect(site).toHaveAttribute('href', 'https://nataraaj-shanmugam.github.io/');
+    expect(site).toHaveAccessibleName('Developer portfolio (opens in a new tab)');
+    expect(github).toHaveAccessibleName('GitHub (opens in a new tab)');
     expect(github).toHaveAttribute('href', expect.stringMatching(/^https:\/\/github\.com\/Nataraaj-Shanmugam\//));
     for (const external of [github, site]) {
       expect(external).toHaveAttribute('target', '_blank');

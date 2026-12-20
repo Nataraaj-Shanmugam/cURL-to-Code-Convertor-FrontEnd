@@ -70,7 +70,7 @@ const ZIP_FILES = ["ApiTest.java", "pom.xml", "testng.xml", ".env.example"] as c
  */
 function ZipDownload() {
   return (
-    <div className="w-52 [transform:rotateX(14deg)_rotateZ(-3deg)] transition-transform duration-500 group-hover:[transform:rotateX(6deg)_rotateZ(-1deg)]">
+    <div className="w-48 [transform:rotateX(14deg)_rotateZ(-3deg)] transition-transform duration-500 group-hover:[transform:rotateX(6deg)_rotateZ(-1deg)]">
       <div className="mb-2 flex justify-center">
         <span className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-[11px] font-semibold text-primary-foreground shadow-md shadow-primary/30">
           <Download className="h-3.5 w-3.5 animate-arrow-bob" />
