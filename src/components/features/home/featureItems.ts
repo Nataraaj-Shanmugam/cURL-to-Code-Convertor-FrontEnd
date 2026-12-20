@@ -75,7 +75,7 @@ export const FEATURE_ITEMS: FeatureItem[] = [
     id: "build",
     icon: Package,
     title: "Build files included",
-    line: "pom.xml, package.json or requirements.txt, to match your language.",
+    line: "package.json, requirements.txt or pom.xml, to match your language.",
     Scene: BuildScene,
   },
 ];

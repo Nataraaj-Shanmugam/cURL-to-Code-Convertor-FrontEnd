@@ -145,7 +145,7 @@ The profiles are dominated by `(program)` (browser style/layout/paint, 50-88%) r
    the context (stable callbacks vs changing state) / use a selector store.
 2. **No windowing and bodies start fully expanded** (`bodyCollapsed` defaults to false in `lib/hooks/useEditorState.ts`): a 2000-node body is 36.7k DOM nodes and 1.4 s to show;
    `getBoundingClientRect` is 21-26% of the [parse] phase (forced layout, likely the Radix accordion content measurement for each section). The 5 MB body would be ~280k nodes and crashes the renderer. Collapse
-   large bodies by default, render children lazily on expand, and show a size warning (the real backend rejects cURLs over 50,000 characters anyway, so this input only arises from pasted/imported JSON).
+   large bodies by default, render children lazily on expand, and show a size warning (the 3.0 back end rejected cURLs over 50,000 characters; from 3.1 there is no such limit, so very large bodies can come from a pasted cURL as well as from imported JSON).
 3. **Opening Review Changes scales with page DOM, not with the diff**: 2.1 s with the 2000-node body (9.4 s busy under profiling), 86% `(program)`, plus `removeChild` 540-710 ms and `focus` 510-610 ms.
    Radix Dialog (`components/ui/dialog.tsx`, `dialog.js` chunk: react-remove-scroll, aria-hidden, focus-scope) hides/inerts the whole page behind it. Fix: unmount or `content-visibility: hidden` the
    editor body while a modal is open, or virtualize it (also fixes 2).

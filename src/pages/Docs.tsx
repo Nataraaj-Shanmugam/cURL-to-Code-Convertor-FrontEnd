@@ -168,7 +168,7 @@ export default function Docs() {
               <li className={STEP_CLASS}>
                 <StepNumber n={4} />
                 <p>
-                  Choose <strong>Generate</strong>, pick a language and framework, and copy or
+                  Choose <strong>Generate Code</strong>, pick a language and framework, and copy or
                   download the files.
                 </p>
               </li>
@@ -186,9 +186,10 @@ export default function Docs() {
                 choose <strong>Parse All</strong>.
               </li>
               <li>
-                A Postman collection (JSON), or an OpenAPI 3 or Swagger 2 file (JSON or YAML),
-                through <strong>Import</strong>. Pick the requests you want and they open as cURL
-                commands.
+                A Postman collection (with an optional environment file for{" "}
+                <code>{"{{variables}}"}</code>), or an OpenAPI 3 or Swagger 2 file (JSON or YAML),
+                through <strong>Import</strong>. One request goes into the input box; several open
+                in the batch editor.
               </li>
             </ul>
             <p className="text-muted-foreground">
@@ -254,7 +255,8 @@ export default function Docs() {
             </div>
             <p className="text-muted-foreground">
               The Java targets let you choose TestNG or JUnit 5. REST Assured can also write the
-              given/when/then style and POJO classes for a JSON body.
+              given/when/then style, Lombok POJO classes for a JSON or XML body, and a test method
+              alone instead of a full class.
             </p>
           </Section>
 
@@ -282,9 +284,10 @@ export default function Docs() {
             <p>
               Parsing several commands, or importing several requests, opens the batch editor.
               Select a request on the left to edit it, and choose <strong>Generate All</strong> for
-              one test class with a method per request. Method names are made unique, each request
-              expects a sensible status (201 for POST, 200 otherwise), and <strong>Stop</strong>{" "}
-              cancels a long run.
+              one test class with a method per request, or give each request its own file; Download
+              All then saves them as one .zip. Method names are made unique, each request expects a
+              sensible status (201 for POST, 204 for DELETE, 200 otherwise) that you can change, and{" "}
+              <strong>Stop</strong> cancels a long run.
             </p>
           </Section>
 

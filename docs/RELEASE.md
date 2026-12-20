@@ -6,28 +6,36 @@ compatible.
 
 ## 0. Before you start
 
-- CI is green on the release commit (`verify`, `e2e` and `perf-bundle` jobs).
+- CI is green on the release commit (`verify`, `e2e`, `perf-bundle` and `generated-code` jobs).
 - The release has been tried on the frontend's preprod deployment.
 - `npm run check:docs` passes.
+- `package.json` has the new version: one step up from what `master` has (3.0.0 to 3.1.0).
 
 ## 1. Release
 
 A push to the **`preprod`** branch builds a preview deployment, served at
 `curlcraftassured-preprod.vercel.app`. Vercel's production branch is `master`, but its automatic builds
-(and those of feature branches) are skipped, so a merge never changes the live site: it changes only when
-the verified preprod deployment is promoted to Production in Vercel. The build needs no environment
-variables.
+(and those of feature branches) are skipped in the Vercel project settings, so a merge never changes the
+live site: it changes only when the verified preprod deployment is promoted to Production in Vercel. The
+build needs no environment variables.
 
-1. **Merge into preprod.** Merge the release branch (for 3.2, `release/3.2.0`) into `preprod` with a merge
-   commit titled `take release/3.2.0`. Vercel builds it as the preprod preview.
+1. **Merge into preprod.** Merge the release branch (for example `release/3.2.0`) into `preprod` through a
+   pull request, with a merge commit titled `take <release branch>`. Vercel builds it as the preprod
+   preview.
 2. **Verify.** On the new deployment: a cURL parses in the Playground, the editor opens, single and batch
    code generation work (batch can be stopped), Feedback opens a prefilled GitHub issue after its preview,
    the browser's network panel shows no calls to another host, `/docs` opens from the Home page's
-   Documentation button, and `/robots.txt` and `/sitemap.xml` load. On a preview deployment, the Vercel
-   toolbar still loads (the Content Security Policy now allows only its own hosts).
-3. **Promote.** In Vercel, promote the verified preprod deployment to Production.
-4. **Merge into master.** Once verified, merge `preprod` into `master` with a merge commit titled
-   `take release/3.2.0`, so `master` matches what is live. This does not start a build.
+   Documentation button, and `/robots.txt` and `/sitemap.xml` load. On Home, How It Works turns by itself
+   and Powerful Features moves through its features; both stop with Pause and stay still with reduced
+   motion. On a preview deployment, the Vercel toolbar still loads (the Content Security Policy allows only
+   its own hosts). Fix anything that fails on the release branch and merge it into `preprod` again, so
+   nothing has to be fixed on `master` later.
+3. **Merge into master.** Open one pull request from `preprod` into `master` and squash-merge it, so the
+   release is one commit on `master`, titled `Curl Craft Assured <version>` (for example
+   `Curl Craft Assured 3.1.0`). This does not start a build.
+4. **Promote.** In Vercel, promote the verified preprod deployment to Production.
+5. **Check the live site.** Parse a cURL and generate code on https://curlcraftassured.vercel.app, and check
+   that the page source has the Content-Security-Policy meta tag (production builds only).
 
 ## 2. One-time clean-up once 3.1 or later is live
 

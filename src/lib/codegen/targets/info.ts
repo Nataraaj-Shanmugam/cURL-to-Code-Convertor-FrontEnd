@@ -26,7 +26,8 @@ export const TARGETS: readonly TargetInfo[] = [
   {
     id: "java-restassured",
     label: "Java · REST Assured",
-    description: "REST Assured with TestNG or JUnit 5, optional POJOs and a Maven pom.xml.",
+    description:
+      "REST Assured with TestNG or JUnit 5, optional POJOs, and a Maven pom.xml if you ask for one.",
     language: "java",
     fileExtension: "java",
   },
