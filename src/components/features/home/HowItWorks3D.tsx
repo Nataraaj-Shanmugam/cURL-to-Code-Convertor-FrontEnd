@@ -39,7 +39,7 @@ export default function HowItWorks3D({
             className="group relative lg:[transform:translateY(calc(var(--i)*-1rem))]"
             style={{ "--i": index } as CSSProperties}
           >
-            <div className="relative h-full transition-transform duration-500 [transform-style:preserve-3d] md:[transform:perspective(1400px)_rotateX(14deg)_rotateY(-8deg)] md:group-hover:[transform:perspective(1400px)_rotateX(4deg)_rotateY(-2deg)_translateY(-6px)]">
+            <div className="relative h-full transition-transform duration-500 md:[transform:perspective(1400px)_rotateX(14deg)_rotateY(-8deg)] md:group-hover:[transform:perspective(1400px)_rotateX(4deg)_rotateY(-2deg)_translateY(-6px)]">
               {/* The tile's thickness: a slab offset below and to the right. */}
               <div
                 aria-hidden="true"

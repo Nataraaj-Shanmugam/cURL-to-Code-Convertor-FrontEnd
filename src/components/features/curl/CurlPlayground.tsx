@@ -40,9 +40,10 @@ const EXAMPLE_TEXTS = new Set<string>(EXAMPLE_CURLS.map((e) => e.curl));
 const MOD = modifierKey();
 const KBD_CLASS = "font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border";
 
-/** A box holding an example nobody has edited. */
 // Keys that only move focus or reach a modifier; any other key in a box makes it the box being worked in.
 const NAV_KEYS = new Set(["Tab", "Shift", "Escape", "Control", "Alt", "Meta"]);
+
+/** A box holding an example nobody has edited. */
 const isUntouchedExample = (e: Entry) => EXAMPLE_TEXTS.has(e.value.trim());
 
 /** A box an example may go into without losing anything: empty, or holding an example nobody has edited. */
@@ -50,16 +51,18 @@ const canTakeExample = (e: Entry) => !e.value.trim() || isUntouchedExample(e);
 
 /**
  * The box the next example goes into, the same with one box or several: the box being worked in (the one last
- * focused, added or filled by a pick) when it is empty or holds an untouched example, so a second pick replaces
- * the first; else the first empty box; else a lone box holding an untouched example; else null, meaning a new box
- * is added (nothing the user typed is overwritten).
+ * clicked, typed in, added or filled by a pick) when it is empty or holds an untouched example, so a second pick
+ * replaces the first; else the first empty box; else the last box still holding an untouched example; else null,
+ * meaning a new box is added, which happens only when every box holds typed text (nothing typed is overwritten).
  */
 function exampleTarget(entries: readonly Entry[], activeId: number | null): number | null {
   const active = entries.find((e) => e.id === activeId);
   if (active && canTakeExample(active)) return active.id;
   const empty = entries.find((e) => !e.value.trim());
   if (empty) return empty.id;
-  if (entries.length === 1 && isUntouchedExample(entries[0]!)) return entries[0]!.id;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (isUntouchedExample(entries[i]!)) return entries[i]!.id;
+  }
   return null;
 }
 
@@ -111,10 +114,12 @@ function ReportCurlLink({ curl }: { curl: string }) {
 function CurlPlayground() {
   const [entries, setEntries] = useState<Entry[]>(() => [createEntry()]);
   const [showExamples, setShowExamples] = useState(false);
-  // The box being worked in: last focused, added, or filled by a pick. Examples go there.
+  // The box being worked in: last clicked, typed in, added, or filled by a pick. Examples go there.
   const [activeId, setActiveId] = useState<number | null>(null);
   // Tells screen readers which box a pick went into, since that depends on where the user was working.
-  const [pickNote, setPickNote] = useState("");
+  // The count makes a repeated note a new text, so it is read again.
+  const [pickNote, setPickNote] = useState({ text: "", n: 0 });
+  const announce = (text: string) => setPickNote((prev) => ({ text, n: prev.n + 1 }));
   const [error, setError] = useState("");
   // The command whose parse produced `error`, so the error can offer "Report this cURL".
   const [errorCurl, setErrorCurl] = useState("");
@@ -208,6 +213,7 @@ function CurlPlayground() {
     setEntries((prev) => [{ id: prev[0]?.id ?? nextId++, value: "" }]);
     setError("");
     setEntryErrors({});
+    setPickNote((prev) => ({ text: "", n: prev.n }));
   };
 
   const updateEntry = (id: number, value: string) => {
@@ -337,7 +343,7 @@ function CurlPlayground() {
               {entry.value.trim() && (
                 <>
                   <span
-                    className="hidden sm:inline text-xs text-muted-foreground font-mono"
+                    className={`${entry.id === pickTarget ? "hidden sm:inline " : ""}text-xs text-muted-foreground font-mono`}
                     data-testid="line-count"
                   >
                     {lineCount(entry.value)} {lineCount(entry.value) === 1 ? "line" : "lines"}
@@ -374,8 +380,9 @@ function CurlPlayground() {
                 setActiveId(entry.id);
               }}
               // The box being worked in is the one clicked or typed in, not merely focused: tabbing to the
-              // examples passes through every later box, and that must not move the target.
-              onPointerDown={() => setActiveId(entry.id)}
+              // examples passes through every later box, and that must not move the target. A click, not a
+              // pointer down, so a swipe that scrolls the page over a box on a phone doesn't move it either.
+              onClick={() => setActiveId(entry.id)}
               onKeyDown={(e) => {
                 if (!NAV_KEYS.has(e.key)) setActiveId(entry.id);
               }}
@@ -492,12 +499,14 @@ function CurlPlayground() {
         onImportSingle={(c) => {
           setEntries([createEntry(c)]);
           setError("");
+          setPickNote((prev) => ({ text: "", n: prev.n }));
         }}
         onImportMultiple={(curls) => {
           // Show the imported commands, then parse them like Parse All would: a command that
           // fails is reported next to its own input instead of silently disappearing.
           const imported = curls.map((curl) => createEntry(curl));
           setEntries(imported);
+          setPickNote((prev) => ({ text: "", n: prev.n }));
           void parseBatch(imported);
         }}
       />
@@ -514,23 +523,30 @@ function CurlPlayground() {
             onUse={(curl) => {
               // With several boxes, keep the list open once the boxes are full (the bug: it vanished).
               if (isMulti) setShowExamples(true);
-              const alreadyIn = entries.some((e) => e.value.trim() === curl);
+              const holder = entries.findIndex((e) => e.value.trim() === curl);
               const placed = placeExample(entries, curl, activeId);
               setEntries(placed.entries);
               setActiveId(placed.targetId);
-              if (isMulti && !alreadyIn) {
-                const idx = placed.entries.findIndex((e) => e.id === placed.targetId);
-                const added = placed.entries.length > entries.length;
+              // With one box the change is in plain view; with several, say which box it went into.
+              if (placed.entries.length > 1) {
                 const name = EXAMPLE_CURLS.find((e) => e.curl === curl)?.label ?? "Example";
-                setPickNote(`${name} ${added ? "added as" : "put in"} ${commandLabel(idx)}`);
+                const idx = placed.entries.findIndex((e) => e.id === placed.targetId);
+                const label = (i: number) => `cURL command ${i + 1}`;
+                if (holder >= 0) announce(`${name} is already in ${label(holder)}`);
+                else if (placed.entries.length > entries.length)
+                  announce(`${name} added as ${label(idx)}`);
+                else announce(`${name} put in ${label(idx)}`);
               }
             }}
           />
-          <p className="sr-only" aria-live="polite" data-testid="pick-note">
-            {pickNote}
-          </p>
         </div>
       )}
+      {/* Outside the examples block, so it doesn't unmount (and lose what it said) when the list closes. The
+          trailing space alternates so a repeated note is a new text and is read again. */}
+      <p className="sr-only" aria-live="polite" data-testid="pick-note">
+        {pickNote.text}
+        {pickNote.text && pickNote.n % 2 === 1 ? "\u00a0" : ""}
+      </p>
     </div>
   );
 }

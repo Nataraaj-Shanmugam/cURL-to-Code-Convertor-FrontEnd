@@ -54,6 +54,20 @@ test.describe("Playground Page", () => {
     expect(value).toContain("GET");
   });
 
+  test("from the second box on, a pick updates that box instead of adding one", async ({
+    mockPage: page,
+  }) => {
+    // The reported flow: an example in command 1, Add another cURL, With Auth Header, then PUT.
+    await page.getByRole("button", { name: /GET Request$/ }).click();
+    await page.getByText("Add another cURL").click();
+    await page.getByRole("button", { name: /With Auth Header$/ }).click();
+    await page.getByRole("button", { name: /PUT Update Resource$/ }).click();
+    const boxes = page.locator("textarea");
+    await expect(boxes).toHaveCount(2);
+    await expect(boxes.nth(0)).toHaveValue(/posts\/1/);
+    await expect(boxes.nth(1)).toHaveValue(/curl -X PUT/);
+  });
+
   test("Parse cURL navigates to /editor", async ({ mockPage: page }) => {
     await page.locator("textarea").fill(SAMPLE_CURL);
     await page.getByRole("button", { name: /Parse cURL/i }).click();
