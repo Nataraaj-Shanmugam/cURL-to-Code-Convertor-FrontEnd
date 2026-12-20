@@ -14,10 +14,15 @@ import {
   BookOpen,
   Package,
 } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
 import ProductPreview from "@/components/features/home/ProductPreview";
+import HeroStack3D from "@/components/features/home/HeroStack3D";
+
+// Below the fold, so it loads after the first paint and stays out of the initial chunk.
+const Showcase3D = lazy(() => import("@/components/features/home/Showcase3D"));
 
 export default function Home() {
   const navigate = useNavigate();
@@ -138,39 +143,9 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Right: Terminal preview */}
+            {/* Right: the request moving from cURL to editor to test, in 3D */}
             <div className="hidden md:block animate-hero-right">
-              <div className="rounded-xl border border-border bg-card shadow-2xl shadow-primary/5 overflow-hidden">
-                <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/60 border-b border-border">
-                  <div className="flex gap-1.5">
-                    <span className="w-3 h-3 rounded-full bg-red-400/70" />
-                    <span className="w-3 h-3 rounded-full bg-yellow-400/70" />
-                    <span className="w-3 h-3 rounded-full bg-green-400/70" />
-                  </div>
-                  <span className="text-xs text-muted-foreground font-mono ml-2">terminal</span>
-                </div>
-                <div className="p-5 font-mono text-sm leading-relaxed text-muted-foreground">
-                  <p>
-                    <span className="text-primary">$</span> curl -X POST \
-                  </p>
-                  <p className="pl-4">"https://api.example.com/users" \</p>
-                  <p className="pl-4">
-                    -H{" "}
-                    <span className="text-accent-foreground">"Content-Type: application/json"</span>{" "}
-                    \
-                  </p>
-                  <p className="pl-4">
-                    -H <span className="text-accent-foreground">"Authorization: Bearer token"</span>{" "}
-                    \
-                  </p>
-                  <p className="pl-4">
-                    -d <span className="text-accent-foreground">'{`{"name": "John"}`}'</span>
-                  </p>
-                  <p className="mt-3 text-xs text-muted-foreground">
-                    → Generates API test code instantly
-                  </p>
-                </div>
-              </div>
+              <HeroStack3D />
             </div>
           </div>
         </div>
@@ -183,6 +158,23 @@ export default function Home() {
             What the editor looks like
           </h2>
           <ProductPreview />
+        </section>
+      </FadeInSection>
+
+      {/* Highlights in 3D */}
+      <FadeInSection>
+        <section className="container mx-auto px-4 py-16" aria-labelledby="highlights-heading">
+          <div className="text-center mb-12">
+            <h2 id="highlights-heading" className="text-3xl md:text-4xl font-bold mb-3">
+              Built for whole API suites
+            </h2>
+            <p className="text-muted-foreground text-lg font-sans">
+              From one request to a collection, in the language your team tests in
+            </p>
+          </div>
+          <Suspense fallback={<div className="min-h-[22rem]" aria-hidden="true" />}>
+            <Showcase3D />
+          </Suspense>
         </section>
       </FadeInSection>
 
