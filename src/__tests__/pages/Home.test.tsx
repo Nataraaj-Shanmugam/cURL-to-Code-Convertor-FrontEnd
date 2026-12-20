@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../test-utils";
 import Home from "@/pages/Home";
@@ -104,9 +104,25 @@ describe("Home Page", () => {
     it("keeps the 3D pictures away from screen readers", async () => {
       const { container } = renderWithProviders(<Home />);
       await screen.findByText("Many APIs at once");
-      const pictures = container.querySelectorAll('[class*="preserve-3d"]');
+      // The How It Works tiles are 3D too, but their text is the section's content, so it stays readable.
+      const steps = screen.getByRole("list", { name: "Steps" });
+      const pictures = [...container.querySelectorAll('[class*="preserve-3d"]')].filter(
+        (el) => !steps.contains(el),
+      );
       expect(pictures.length).toBeGreaterThan(0);
       pictures.forEach((el) => expect(el.closest('[aria-hidden="true"]')).not.toBeNull());
+    });
+
+    it("shows How It Works as four step tiles, each step's text readable", () => {
+      renderWithProviders(<Home />);
+      const steps = screen.getByRole("list", { name: "Steps" });
+      expect(within(steps).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+        "Paste your cURL command",
+        "Review & Edit",
+        "Configure Generation",
+        "Export Code",
+      ]);
+      expect(steps.closest('[aria-hidden="true"]')).toBeNull();
     });
 
     it("should render CTA section", () => {

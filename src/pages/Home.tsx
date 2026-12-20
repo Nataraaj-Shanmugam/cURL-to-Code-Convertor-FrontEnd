@@ -18,6 +18,7 @@ import { lazy, Suspense, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
+import HowItWorks3D from "@/components/features/home/HowItWorks3D";
 
 // The hero picture is decorative and the five code snippets in it are text-heavy, so it loads just after the
 // first paint (into a box of its final size, so nothing shifts) and stays out of the initial chunk.
@@ -201,36 +202,7 @@ export default function Home() {
               </p>
             </div>
 
-            <div className="grid md:grid-cols-4 gap-0 max-w-6xl mx-auto">
-              {steps.map((step, index) => {
-                const Icon = step.icon;
-                return (
-                  <div key={index} className="relative flex flex-col items-center px-4">
-                    {/* Step number + icon circle */}
-                    <div className="relative z-10 w-14 h-14 rounded-full bg-primary/10 border-2 border-primary/30 flex items-center justify-center mb-4">
-                      <Icon className="w-6 h-6 text-primary" />
-                      <span className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-[10px] font-mono shadow-sm">
-                        {index + 1}
-                      </span>
-                    </div>
-                    {/* Connecting line */}
-                    {index < steps.length - 1 && (
-                      <div className="hidden md:block absolute top-7 left-[calc(50%+28px)] w-[calc(100%-56px)] right-0">
-                        <div className="h-px bg-border w-full" />
-                        <ArrowRight className="absolute -right-2 -top-1.5 w-3 h-3 text-muted-foreground" />
-                      </div>
-                    )}
-                    {/* Text */}
-                    <h3 className="font-semibold mb-1 text-sm font-mono text-center">
-                      {step.text}
-                    </h3>
-                    <p className="text-xs text-muted-foreground font-sans text-center">
-                      {step.detail}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
+            <HowItWorks3D steps={steps} />
           </div>
         </section>
       </FadeInSection>

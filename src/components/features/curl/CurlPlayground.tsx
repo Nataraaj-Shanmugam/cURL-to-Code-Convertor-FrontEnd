@@ -43,17 +43,42 @@ const KBD_CLASS = "font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border b
 /** A box holding an example nobody has edited. */
 const isUntouchedExample = (e: Entry) => EXAMPLE_TEXTS.has(e.value.trim());
 
+/** A box an example may go into without losing anything: empty, or holding an example nobody has edited. */
+const canTakeExample = (e: Entry) => !e.value.trim() || isUntouchedExample(e);
+
 /**
- * Where an example goes: nowhere if it is already in a box; else the first empty box; else, with one box holding
- * an untouched example, it swaps that example; else it is added as another command (building a batch), so
- * nothing the user typed is lost.
+ * The box the next example goes into, the same with one box or several: the box being worked in (the one last
+ * focused, added or filled by a pick) when it is empty or holds an untouched example, so a second pick replaces
+ * the first; else the first empty box; else a lone box holding an untouched example; else null, meaning a new box
+ * is added (nothing the user typed is overwritten).
  */
-function placeExample(prev: Entry[], curl: string): Entry[] {
-  if (prev.some((e) => e.value.trim() === curl)) return prev;
-  const emptyIdx = prev.findIndex((e) => !e.value.trim());
-  if (emptyIdx !== -1) return prev.map((e, i) => (i === emptyIdx ? { ...e, value: curl } : e));
-  if (prev.length === 1 && isUntouchedExample(prev[0]!)) return [{ ...prev[0]!, value: curl }];
-  return [...prev, createEntry(curl)];
+function exampleTarget(entries: readonly Entry[], activeId: number | null): number | null {
+  const active = entries.find((e) => e.id === activeId);
+  if (active && canTakeExample(active)) return active.id;
+  const empty = entries.find((e) => !e.value.trim());
+  if (empty) return empty.id;
+  if (entries.length === 1 && isUntouchedExample(entries[0]!)) return entries[0]!.id;
+  return null;
+}
+
+/** Puts an example where exampleTarget says; returns the new boxes and the box that now holds the example. */
+function placeExample(
+  prev: readonly Entry[],
+  curl: string,
+  activeId: number | null
+): { entries: Entry[]; targetId: number } {
+  // Already in a box: nothing to add; that box becomes the one being worked in.
+  const existing = prev.find((e) => e.value.trim() === curl);
+  if (existing) return { entries: [...prev], targetId: existing.id };
+  const target = exampleTarget(prev, activeId);
+  if (target === null) {
+    const added = createEntry(curl);
+    return { entries: [...prev, added], targetId: added.id };
+  }
+  return {
+    entries: prev.map((e) => (e.id === target ? { ...e, value: curl } : e)),
+    targetId: target,
+  };
 }
 
 /**
@@ -77,6 +102,8 @@ function ReportCurlLink({ curl }: { curl: string }) {
 function CurlPlayground() {
   const [entries, setEntries] = useState<Entry[]>(() => [createEntry()]);
   const [showExamples, setShowExamples] = useState(false);
+  // The box being worked in: last focused, added, or filled by a pick. Examples go there.
+  const [activeId, setActiveId] = useState<number | null>(null);
   const [error, setError] = useState("");
   // The command whose parse produced `error`, so the error can offer "Report this cURL".
   const [errorCurl, setErrorCurl] = useState("");
@@ -184,7 +211,10 @@ function CurlPlayground() {
   };
 
   const addEntry = () => {
-    setEntries((prev) => [...prev, createEntry()]);
+    const added = createEntry();
+    setEntries((prev) => [...prev, added]);
+    // The new box is where the next example goes.
+    setActiveId(added.id);
   };
 
   const removeEntry = (id: number) => {
@@ -226,6 +256,9 @@ function CurlPlayground() {
   // Examples button can close it.
   const examplesAlwaysShown =
     allEmpty || (isMulti && hasEmpty) || (!isMulti && loadedExamples.length > 0);
+  // With several boxes and the examples showing, mark the box the next pick goes into (null: a new box).
+  const pickTarget =
+    isMulti && (examplesAlwaysShown || showExamples) ? exampleTarget(entries, activeId) : undefined;
 
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6 bg-grid min-h-[calc(100vh-12rem)]">
@@ -261,7 +294,9 @@ function CurlPlayground() {
         {entries.map((entry, idx) => (
           <div
             key={entry.id}
-            className="rounded-lg border border-border overflow-hidden shadow-sm group/card transition-shadow hover:shadow-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background"
+            className={`rounded-lg border overflow-hidden shadow-sm group/card transition-shadow hover:shadow-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background ${
+              entry.id === pickTarget ? "border-primary/60" : "border-border"
+            }`}
           >
             <div className="flex items-center gap-2 px-4 py-2 bg-muted/50 border-b border-border">
               <div className="flex gap-1.5">
@@ -277,6 +312,9 @@ function CurlPlayground() {
               >
                 {commandLabel(idx)}
               </label>
+              {entry.id === pickTarget && (
+                <span className="text-xs leading-5 font-medium text-primary">Examples go here</span>
+              )}
               <div className="flex-1" />
               {entry.value.trim() && (
                 <>
@@ -314,6 +352,7 @@ function CurlPlayground() {
               ref={idx === 0 ? firstInputRef : undefined}
               value={entry.value}
               onChange={(e) => updateEntry(entry.id, e.target.value)}
+              onFocus={() => setActiveId(entry.id)}
               placeholder={
                 idx === 0
                   ? `$ curl -X POST "https://api.example.com/data" \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer <token>" \\\n  -d '{"key": "value"}'`
@@ -446,7 +485,9 @@ function CurlPlayground() {
             onUse={(curl) => {
               // With several boxes, keep the list open once the boxes are full (the bug: it vanished).
               if (isMulti) setShowExamples(true);
-              setEntries((prev) => placeExample(prev, curl));
+              const placed = placeExample(entries, curl, activeId);
+              setEntries(placed.entries);
+              setActiveId(placed.targetId);
             }}
           />
         </div>
