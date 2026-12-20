@@ -98,7 +98,9 @@ export default function Home() {
               Everything you need to turn cURL into API tests
             </p>
           </div>
-          <Suspense fallback={<div className="h-[35rem] sm:h-[33rem] lg:h-[23rem]" aria-hidden="true" />}>
+          <Suspense
+            fallback={<div className="h-[39rem] sm:h-[37rem] lg:h-[23rem]" aria-hidden="true" />}
+          >
             <FeaturesSpotlight labelledBy="powerful-features" />
           </Suspense>
         </section>

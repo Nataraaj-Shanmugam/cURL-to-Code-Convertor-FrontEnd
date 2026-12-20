@@ -180,7 +180,9 @@ export function SecretsScene() {
         <div className="mb-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
           <KeyRound className="h-3 w-3 text-primary" /> In the test
         </div>
-        <code className={`${MONO} text-foreground`}>System.getenv(&quot;API_TOKEN&quot;)</code>
+        <code className="break-all font-mono text-[10px] leading-4 text-foreground sm:text-[11px]">
+          System.getenv(&quot;API_TOKEN&quot;)
+        </code>
       </Front>
     </div>
   );
@@ -209,7 +211,7 @@ export function BuildScene() {
             <span className="font-mono text-[11px] font-semibold">{f.name}</span>
             {i === files.length - 1 && <Check className="ml-auto h-3.5 w-3.5 text-success" />}
           </div>
-          <pre className="font-mono text-[10px] leading-4 text-muted-foreground whitespace-pre-wrap">
+          <pre className="font-mono text-[10px] leading-4 text-muted-foreground whitespace-pre-wrap break-all">
             {f.line}
           </pre>
         </div>

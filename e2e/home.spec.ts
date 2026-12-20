@@ -31,7 +31,9 @@ test.describe("Home Page", () => {
     ];
     await expect(list.getByRole("tab")).toHaveText(titles);
     await list.getByRole("tab", { name: "Class or method, with POJOs" }).click();
-    await expect(page.getByRole("tabpanel")).toContainText("Lombok POJOs");
+    await expect(page.getByRole("tabpanel").locator('p:not([aria-hidden="true"])')).toContainText(
+      "Lombok POJOs"
+    );
     // A pick holds it there.
     await page.mouse.move(0, 0);
     await page.waitForTimeout(4500);
@@ -51,9 +53,9 @@ test.describe("Home Page", () => {
       await page.evaluate(() => document.fonts.ready);
       const tabs = list.getByRole("tab");
       for (let i = 0; i < 7; i++) {
-        // Picking a tab also holds the window still while it is measured.
+        // Picking a tab also holds the window still while it is measured; the new scene rises in over 0.45s.
         await tabs.nth(i).click();
-        await page.waitForTimeout(450);
+        await page.waitForTimeout(600);
         const stage = page.getByRole("tabpanel").locator(":scope > div").first();
         const stageBox = (await stage.boundingBox())!;
         const card = (await stage.locator(".shadow-2xl").boundingBox())!;
@@ -64,6 +66,20 @@ test.describe("Home Page", () => {
         expect(card.y + card.height, `tab ${i}`).toBeLessThanOrEqual(
           stageBox.y + stageBox.height + 0.5
         );
+        // Nothing inside the window runs past its box: code lines, and the layers floating in front.
+        const cardEl = stage.locator(".shadow-2xl");
+        const overflowing = await cardEl.evaluate((el) =>
+          [...el.querySelectorAll("pre, code")]
+            .filter((c) => c.scrollWidth > c.clientWidth + 1)
+            .map((c) => c.textContent)
+        );
+        expect(overflowing, `tab ${i}`).toEqual([]);
+        for (const front of await cardEl.locator(".shadow-xl").all()) {
+          const b = (await front.boundingBox())!;
+          expect(b.x, `tab ${i} front`).toBeGreaterThanOrEqual(card.x - 0.5);
+          expect(b.x + b.width, `tab ${i} front`).toBeLessThanOrEqual(card.x + card.width + 0.5);
+          expect(b.y + b.height, `tab ${i} front`).toBeLessThanOrEqual(card.y + card.height + 0.5);
+        }
         const tabBox = (await tabs.nth(i).boundingBox())!;
         expect(tabBox.height, `tab ${i}`).toBeGreaterThanOrEqual(44 - 0.5);
       }

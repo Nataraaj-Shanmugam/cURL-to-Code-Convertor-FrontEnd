@@ -11,6 +11,15 @@ const renderSpotlight = () =>
     </>
   );
 
+// Every line stays in the panel to hold its height; only the current one is shown and read out.
+const shownLine = (panel: HTMLElement) => {
+  const shown = [...panel.querySelectorAll("p")].filter(
+    (p) => p.getAttribute("aria-hidden") !== "true" && !p.classList.contains("invisible")
+  );
+  expect(shown).toHaveLength(1);
+  return shown[0]!.textContent;
+};
+
 const selected = (container: HTMLElement) =>
   container.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
 
@@ -25,7 +34,14 @@ describe("Powerful Features spotlight", () => {
     const panel = getByRole("tabpanel");
     expect(panel).toHaveAttribute("aria-labelledby", tabs[0]!.id);
     expect(tabs[0]).toHaveAttribute("aria-controls", panel.id);
-    expect(panel).toHaveTextContent(FEATURE_ITEMS[0]!.line);
+    expect(shownLine(panel)).toBe(FEATURE_ITEMS[0]!.line);
+    // All seven lines share one grid cell, so the panel's height doesn't change from feature to feature.
+    const lines = [...panel.querySelectorAll("p")];
+    expect(lines.map((p) => p.textContent)).toEqual(FEATURE_ITEMS.map((f) => f.line));
+    lines.forEach((p) => expect(p.className).toContain("[grid-area:1/1]"));
+    // The panel can take focus, as its first content isn't focusable.
+    expect(panel).toHaveAttribute("tabindex", "0");
+    expect(list).not.toHaveAttribute("aria-orientation");
     // The tilted window is decorative and stands in 3D.
     const window3d = panel.querySelector('[aria-hidden="true"]') as HTMLElement;
     expect(window3d.textContent).toContain("curl -X POST https://shop.test/users");
@@ -48,7 +64,7 @@ describe("Powerful Features spotlight", () => {
     tabs.forEach((tab, i) => {
       fireEvent.click(tab);
       const panel = getByRole("tabpanel");
-      expect(panel).toHaveTextContent(FEATURE_ITEMS[i]!.line);
+      expect(shownLine(panel)).toBe(FEATURE_ITEMS[i]!.line);
       expect(panel.querySelector('[aria-hidden="true"]')!.textContent).toContain(expected[i]);
     });
   });

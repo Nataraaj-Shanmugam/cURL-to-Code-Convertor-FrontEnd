@@ -185,6 +185,11 @@
 }
 
 /* Home page 3D pictures: a slow bob for the hero stack. */
+@keyframes scene-in {
+  from { transform: translateY(14px) rotateX(-10deg); }
+  to   { transform: none; }
+}
+
 @keyframes float-3d {
   0%, 100% { transform: translateY(0); }
   50%      { transform: translateY(-10px); }
@@ -264,6 +269,11 @@
     animation: fade-up 0.4s ease-out both;
   }
 
+  /* A new scene rising into a 3D window: transform only, because opacity under 1 would flatten its layers. */
+  .animate-scene-in {
+    animation: scene-in 0.45s ease-out both;
+  }
+
   .animate-float-3d {
     animation: float-3d 7s ease-in-out infinite;
   }
@@ -291,15 +301,6 @@
 
   .animate-arrow-bob {
     animation: arrow-bob 1.2s ease-in-out infinite;
-  }
-
-  /* Cards that rise into place one after another once their section is revealed. */
-  [data-reveal="pending"] .reveal-stagger > * {
-    opacity: 0;
-  }
-  [data-reveal="done"] .reveal-stagger > * {
-    animation: fade-up 0.5s ease-out both;
-    animation-delay: calc(var(--i, 0) * 90ms);
   }
 
   .text-balance {

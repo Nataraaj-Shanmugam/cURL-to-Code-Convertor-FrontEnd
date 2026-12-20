@@ -4,6 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../test-utils";
 import Home from "@/pages/Home";
 
+// The Powerful Features line on show: every line stays in the panel, only the current one isn't hidden.
+const shownLine = () =>
+  screen.getByRole("tabpanel").querySelector('p:not([aria-hidden="true"])')?.textContent ?? "";
+
 const mockNavigate = vi.fn();
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual("react-router-dom");
@@ -58,9 +62,7 @@ describe("Home Page", () => {
         "Build files included",
       ]);
       expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-      expect(screen.getByRole("tabpanel")).toHaveTextContent(
-        /read into method, URL, headers and body/
-      );
+      expect(shownLine()).toMatch(/get method, URL, headers and body/);
     });
 
     it("drops the static editor block: the hero animation shows the editor step", async () => {
@@ -91,11 +93,9 @@ describe("Home Page", () => {
       const list = await screen.findByRole("tablist", { name: "Powerful Features" });
       const pojo = within(list).getByRole("tab", { name: "Class or method, with POJOs" });
       fireEvent.click(pojo);
-      expect(screen.getByRole("tabpanel")).toHaveTextContent(
-        /full test class or just the method, with Lombok POJOs/
-      );
+      expect(shownLine()).toMatch(/a full class or just the method, with Lombok POJOs/);
       fireEvent.click(within(list).getByRole("tab", { name: "Visual editor" }));
-      expect(screen.getByRole("tabpanel")).toHaveTextContent(/export it all to JSON/);
+      expect(shownLine()).toMatch(/export it all to JSON/);
     });
 
     it("shows the 3D highlights for many APIs, five languages and one-click download", async () => {

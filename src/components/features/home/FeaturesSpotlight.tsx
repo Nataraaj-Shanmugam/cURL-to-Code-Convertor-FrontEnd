@@ -54,7 +54,6 @@ export default function FeaturesSpotlight({ labelledBy }: { labelledBy: string }
       <div
         role="tablist"
         aria-labelledby={labelledBy}
-        aria-orientation="vertical"
         className="order-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:order-1 lg:grid-cols-1"
         onKeyDown={onKeyDown}
         {...hoverProps()}
@@ -71,7 +70,7 @@ export default function FeaturesSpotlight({ labelledBy }: { labelledBy: string }
               aria-controls={`${id}-panel`}
               tabIndex={on ? 0 : -1}
               onClick={() => pick(i)}
-              className={`flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors duration-300 ${on ? "border-primary/50 bg-card shadow-md" : "border-transparent hover:border-border hover:bg-card/60"}`}
+              className={`flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${on ? "border-primary/50 bg-card shadow-md" : "border-transparent hover:border-border hover:bg-card/60"}`}
             >
               <span
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors duration-300 ${on ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary"}`}
@@ -90,7 +89,8 @@ export default function FeaturesSpotlight({ labelledBy }: { labelledBy: string }
         id={`${id}-panel`}
         role="tabpanel"
         aria-labelledby={`${id}-tab-${active}`}
-        className="order-1 min-w-0 lg:order-2"
+        tabIndex={0}
+        className="order-1 min-w-0 rounded-2xl lg:order-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         {/* The window, tilted over one pane behind it. Clipped on narrow screens so it never widens the page. */}
         <div
@@ -107,7 +107,7 @@ export default function FeaturesSpotlight({ labelledBy }: { labelledBy: string }
               </div>
               <div
                 key={active}
-                className="animate-fade-up [--lift:40px] [transform-style:preserve-3d]"
+                className="animate-scene-in [--lift:40px] [transform-style:preserve-3d]"
               >
                 <Scene />
               </div>
@@ -116,9 +116,18 @@ export default function FeaturesSpotlight({ labelledBy }: { labelledBy: string }
         </div>
 
         <div className="mx-auto mt-3 flex max-w-xl items-start gap-3">
-          <p className="flex-1 text-center text-sm leading-relaxed text-muted-foreground sm:text-base">
-            {current.line}
-          </p>
+          {/* Every line sits in the same cell, so the cell keeps the longest one's height and nothing below moves. */}
+          <div className="grid flex-1">
+            {FEATURE_ITEMS.map((f, i) => (
+              <p
+                key={f.id}
+                aria-hidden={i !== active}
+                className={`text-center text-sm leading-relaxed text-muted-foreground [grid-area:1/1] sm:text-base ${i === active ? "" : "invisible"}`}
+              >
+                {f.line}
+              </p>
+            ))}
+          </div>
           {!reduced && (
             <button
               type="button"
@@ -128,7 +137,7 @@ export default function FeaturesSpotlight({ labelledBy }: { labelledBy: string }
                   ? "Move through the features automatically"
                   : "Stop moving through the features"
               }
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               {paused ? (
                 <Play className="h-4 w-4" aria-hidden="true" />
