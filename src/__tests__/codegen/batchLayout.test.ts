@@ -9,6 +9,7 @@ import {
 import { loadTarget } from "@/lib/codegen/targets/load";
 import type { TargetId } from "@/lib/codegen/targets/info";
 import { parseCurl } from "@/lib/curl/parser";
+import { downloadAllFiles } from "@/lib/utils/codeGeneration";
 
 const isTestTab = (tab: string) => tab === "test" || /^test-\d+$/.test(tab);
 const token = ["tok", "zzz", "999"].join("_");
@@ -39,11 +40,18 @@ describe("perRequestClassNames", () => {
     expect(
       perRequestClassNames(["getUsers", "createItem", "GetUsers", "smokeTest", "testPost_orders"])
     ).toEqual(["GetUsersTest", "CreateItemTest", "GetUsersTest2", "SmokeTest", "PostOrdersTest"]);
-    // A name that is only "test" or a number after it keeps something usable.
+    // A name that is only "test" or a number after it keeps something usable, and never a bare "Test",
+    // which would clash with the imported @Test annotation.
     expect(perRequestClassNames(["test1", "test", "test_"])).toEqual([
       "Test1Test",
-      "Test",
-      "Test2",
+      "TestTest",
+      "TestTest2",
+    ]);
+    // A lowercase "test" ending is not "Test": JUnit 5's default surefire patterns need *Test.
+    expect(perRequestClassNames(["getLatest", "testGet_repos_a_b_releases_latest", "postContest"])).toEqual([
+      "GetLatestTest",
+      "GetReposABReleasesLatestTest",
+      "PostContestTest",
     ]);
   });
 });
@@ -93,6 +101,17 @@ describe("one class per request: REST Assured", () => {
     expect(pom.name).toBe("pom-dependencies.xml");
     expect(pom.label).toBe("Dependencies (pom.xml)");
     expect(files.some((f) => f.tab === "testng")).toBe(false);
+  });
+
+  it("leaves the dependency-only pom fragment out of Download All, like the one-file layout", () => {
+    const result = generateBatch(job(TWO, { layout: "perRequest", pom: "dependencies" }));
+    const names = downloadAllFiles(result as Parameters<typeof downloadAllFiles>[0]).map((f) => f.name);
+    expect(names).not.toContain("pom-dependencies.xml");
+    expect(names.some((n) => n.endsWith(".java"))).toBe(true);
+    const full = generateBatch(job(TWO, { layout: "perRequest", pom: "full" }));
+    expect(downloadAllFiles(full as Parameters<typeof downloadAllFiles>[0]).map((f) => f.name)).toContain(
+      "pom.xml"
+    );
   });
 
   it("leaves a request that fails out of the classes and lists it", () => {

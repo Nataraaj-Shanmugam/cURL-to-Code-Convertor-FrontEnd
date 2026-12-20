@@ -66,7 +66,7 @@ describe("Home Page", () => {
       renderWithProviders(<Home />);
       expect(screen.queryByText("Curl Craft Assured: editor")).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "What the editor looks like" })).toBeNull();
-      for (const step of ["Paste cURL", "Check it in the editor", "Get the test"]) {
+      for (const step of ["Paste cURL", "Edit the request", "Get the test"]) {
         expect((await screen.findAllByText(step)).length).toBeGreaterThan(0);
       }
     });

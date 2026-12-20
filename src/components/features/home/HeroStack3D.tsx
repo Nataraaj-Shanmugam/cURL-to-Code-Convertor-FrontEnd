@@ -6,7 +6,7 @@ import { TARGET_SNIPPETS } from "@/components/features/home/targetSnippets";
 const PANEL =
   "absolute rounded-xl border border-border bg-card shadow-2xl shadow-primary/10 overflow-hidden";
 
-const STEPS = ["Paste cURL", "Check it in the editor", "Get the test"] as const;
+const STEPS = ["Paste cURL", "Edit the request", "Get the test"] as const;
 
 /** A glow that lights panel `i` in its turn: the cURL, then the editor, then the test. */
 function StepGlow({ i }: { i: number }) {
@@ -116,11 +116,11 @@ export default function HeroStack3D() {
       </div>
 
       {/* The step being shown, in step with the glow on its panel */}
-      <ol className="mt-4 flex flex-wrap justify-center gap-2 text-xs font-medium">
+      <ol className="mt-4 flex justify-center gap-1.5 whitespace-nowrap text-[11px] font-medium sm:gap-2 sm:text-xs">
         {STEPS.map((step, i) => (
           <li
             key={step}
-            className="relative overflow-hidden rounded-full border border-border px-3 py-1 text-muted-foreground"
+            className="relative overflow-hidden rounded-full border border-border px-2.5 py-1 text-muted-foreground sm:px-3"
           >
             <span className="font-mono">{i + 1}</span> {step}
             {/* The lit copy of the step, on top, in its turn */}

@@ -56,6 +56,16 @@ describe("buildZip", () => {
     expect(Object.keys(files)).toEqual(["pom.xml", "pom (2).xml", ".env", ".env (2)"]);
   });
 
+  it("treats names that differ only in case as the same, for Windows and macOS", () => {
+    const files = readZip(
+      buildZip([
+        { name: "Pom.xml", content: "1" },
+        { name: "pom.xml", content: "2" },
+      ])
+    );
+    expect(Object.keys(files)).toEqual(["Pom.xml", "pom (2).xml"]);
+  });
+
   it("writes an empty archive", () => {
     expect(readZip(buildZip([]))).toEqual({});
   });

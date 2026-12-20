@@ -79,7 +79,9 @@ export function perRequestClassNames(methodNames: readonly string[]): string[] {
   const used = new Set<string>();
   return methodNames.map((method) => {
     const stem = classStem(method) || "Request";
-    const base = sanitizeJavaName(/test$/i.test(stem) ? stem : `${stem}Test`, false);
+    // Keep a name that already ends in "Test" after something else (SmokeTest); anything else gets "Test", so
+    // JUnit 5's default surefire patterns pick it up and a bare "Test" can't clash with the @Test import.
+    const base = sanitizeJavaName(/.Test$/.test(stem) ? stem : `${stem}Test`, false);
     let name = base;
     for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base}${n}`;
     used.add(name.toLowerCase());

@@ -47,12 +47,13 @@ export function buildZip(entries: readonly ZipEntry[], date = new Date()): Uint8
 
   for (const entry of entries) {
     let name = entry.name;
-    for (let n = 2; seen.has(name); n++) {
+    // Case-insensitive, so "Pom.xml" and "pom.xml" don't overwrite each other on Windows or macOS.
+    for (let n = 2; seen.has(name.toLowerCase()); n++) {
       // "pom.xml" → "pom (2).xml"; a dotfile such as ".env" has no extension → ".env (2)".
       const parts = /^(.*[^/.])(\.[^./]+)$/.exec(entry.name);
       name = parts ? `${parts[1]} (${n})${parts[2]}` : `${entry.name} (${n})`;
     }
-    seen.add(name);
+    seen.add(name.toLowerCase());
 
     const nameBytes = encoder.encode(name);
     const data = encoder.encode(entry.content);

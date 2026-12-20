@@ -1,4 +1,3 @@
-import plugin from 'tailwindcss/plugin'
 import { type Config } from 'tailwindcss'
 
 export default {
@@ -9,6 +8,11 @@ export default {
   ],
   theme: {
     extend: {
+      // Touch screens: `pointer-coarse:` styles. A raw screen (not a plugin variant) so it is written after the
+      // width screens and wins over `sm:` and the rest (Tailwind 3 has no built-in pointer variants).
+      screens: {
+        'pointer-coarse': { raw: '(pointer: coarse)' },
+      },
       fontFamily: {
         sans: ['var(--font-sans)'],
         mono: ['var(--font-mono)'],
@@ -71,8 +75,5 @@ export default {
       },
     },
   },
-  plugins: [
-    // Touch screens: `pointer-coarse:` styles (Tailwind 3 has no built-in pointer variants).
-    plugin(({ addVariant }) => addVariant('pointer-coarse', '@media (pointer: coarse)')),
-  ],
+  plugins: [],
 } satisfies Config

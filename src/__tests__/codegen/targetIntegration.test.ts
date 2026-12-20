@@ -107,7 +107,7 @@ describe("form helpers for targets", () => {
     expect(result.testCode).not.toContain(TOKEN);
     expect(result.envExample).toContain("API_TOKEN=");
     expect(resultFiles(result)).toBe(result.files);
-    expect(downloadAllFiles(result)).toBe(result.files);
+    expect(downloadAllFiles(result)).toEqual(result.files);
 
     const inline = await generateForTarget(
       form({ target: "playwright-ts", secretsAsEnv: false }),
