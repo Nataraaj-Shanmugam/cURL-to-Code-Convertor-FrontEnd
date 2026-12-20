@@ -50,7 +50,7 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
       />
       {/* Clipped at the sides so the side cards peek in on small screens instead of widening the page. */}
       {/* The extra height below the cards leaves room for the front card's shadow. */}
-      <div className="relative h-[27rem] overflow-hidden sm:h-[28rem] [perspective:1400px] md:h-[30rem]">
+      <div className="relative h-[28rem] overflow-hidden [perspective:1400px] md:h-[30rem]">
         <ol
           role="list"
           aria-labelledby={labelledBy}

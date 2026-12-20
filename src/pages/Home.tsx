@@ -171,8 +171,9 @@ export default function Home() {
 
       {/* How It Works */}
       <FadeInSection>
-        {/* No side padding of its own below 640px: the page already has a 16px gutter, and the ring needs the room. */}
-        <section className="container mx-auto px-0 py-16 sm:px-4">
+        {/* No side padding of its own below 640px: the page already has a 16px gutter, and the ring needs the room.
+            max-sm: because .container sets its own padding after plain px-* utilities. */}
+        <section className="container mx-auto py-16 max-sm:px-0">
           <div
             data-testid="how-it-works-panel"
             className="bg-muted/40 rounded-2xl px-4 py-8 sm:p-8 md:p-12"
@@ -186,7 +187,7 @@ export default function Home() {
               </p>
             </div>
 
-            <Suspense fallback={<div className="h-[30rem] sm:h-[31rem] md:h-[33rem]" />}>
+            <Suspense fallback={<div className="h-[31rem] md:h-[33rem]" />}>
               <HowItWorksRing labelledBy="how-it-works" />
             </Suspense>
           </div>

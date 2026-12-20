@@ -201,7 +201,6 @@ describe("Home pictures", () => {
     });
 
     it("turns only while at least 35% of the ring is on screen, and holds still while stepped with the keys", () => {
-      const Original = window.IntersectionObserver;
       let report: (ratio: number) => void = () => {};
       class RatioObserver {
         constructor(private cb: IntersectionObserverCallback) {}
@@ -219,7 +218,13 @@ describe("Home pictures", () => {
           return [];
         }
       }
-      window.IntersectionObserver = RatioObserver as unknown as typeof IntersectionObserver;
+      // setup.ts defines it writable (not configurable) on both window and globalThis, so swap both.
+      const original = globalThis.IntersectionObserver;
+      const swap = (v: typeof IntersectionObserver) => {
+        globalThis.IntersectionObserver = v;
+        window.IntersectionObserver = v;
+      };
+      swap(RatioObserver as unknown as typeof IntersectionObserver);
       vi.useFakeTimers();
       try {
         const { container, getByRole } = renderRing();
@@ -239,7 +244,7 @@ describe("Home pictures", () => {
         expect(front(container)).toBe("Configure Generation");
       } finally {
         vi.useRealTimers();
-        window.IntersectionObserver = Original;
+        swap(original);
       }
     });
 

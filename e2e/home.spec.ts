@@ -68,6 +68,8 @@ test.describe("Home Page", () => {
       await list.scrollIntoViewIfNeeded();
       // Pause first, so the cards hold still while they are measured.
       await page.getByRole("button", { name: "Stop turning the steps" }).click();
+      // Let any turn already under way finish (0.7s).
+      await page.waitForTimeout(800);
       // Inside the panel's padded content box, not just the viewport.
       const panel = page.getByTestId("how-it-works-panel");
       const content = await panel.evaluate((el) => {
