@@ -118,19 +118,28 @@ export function javaPom(
 
 /** testng.xml that runs `className`, for a TestNG project. */
 export function testngFile(className: string): TargetFile {
+  return testngSuiteFile([className]);
+}
+
+/** A testng.xml that runs every class in `classNames`, in order, as one suite. */
+export function testngSuiteFile(
+  classNames: readonly string[],
+  hint = "Save this file next to pom.xml; the pom runs it."
+): TargetFile {
+  const testName = classNames.length === 1 ? classNames[0]! : "API Tests";
   return {
     tab: "testng",
     label: "testng.xml",
     name: "testng.xml",
     language: "xml",
-    hint: "Save this file next to pom.xml; the pom runs it.",
+    hint,
     content: [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">',
       '<suite name="API Tests">',
-      `    <test name="${xmlText(className)}">`,
+      `    <test name="${xmlText(testName)}">`,
       "        <classes>",
-      `            <class name="${xmlText(className)}"/>`,
+      ...classNames.map((name) => `            <class name="${xmlText(name)}"/>`),
       "        </classes>",
       "    </test>",
       "</suite>",

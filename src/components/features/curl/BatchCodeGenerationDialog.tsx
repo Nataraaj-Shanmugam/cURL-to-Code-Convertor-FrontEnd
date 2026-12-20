@@ -18,6 +18,7 @@ import { TARGETS, targetInfo, usesJavaFramework, type TargetId } from "@/lib/cod
 import {
   DEFAULT_BATCH_SETTINGS,
   type BatchJob,
+  type BatchLayout,
   type BatchPom,
   type BatchSettings,
 } from "@/lib/codegen/batch";
@@ -73,6 +74,8 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
   const [warnings, setWarnings] = useState<string[]>([]);
   const [envExample, setEnvExample] = useState("");
   const [framework, setFramework] = useState<BatchSettings["testFramework"]>("testng");
+  // The layout the shown result was generated with; changing the setting afterwards must not relabel it.
+  const [resultLayout, setResultLayout] = useState<BatchLayout>("single");
   // A target other than REST Assured returns its own files; REST Assured's are built from the fields above.
   const [files, setFiles] = useState<ResultFile[] | undefined>(undefined);
   const [settings, setSettings] = useState<BatchSettings>(DEFAULT_BATCH_SETTINGS);
@@ -96,6 +99,13 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
         ? "Test Suite Name"
         : "Test Class Name";
   const methodLabel = javaTarget ? "Test method" : "Test name";
+  const language = targetInfo(target).language;
+  const perRequestLabel =
+    language === "python"
+      ? "One module per request"
+      : language === "typescript"
+        ? "One spec file per request"
+        : "One class per request";
 
   const statusFor = (item: BatchItem) =>
     statusOverrides[item.id] ?? defaultStatusForMethod(item.parsed.method);
@@ -169,6 +179,7 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
       setEnvExample(result.envExample);
       setFiles(result.files);
       setFramework(settings.testFramework);
+      setResultLayout(settings.layout ?? "single");
       setStep("result");
     } catch (e) {
       if (isBatchCancelled(e)) {
@@ -294,6 +305,26 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
                 </select>
                 <p id="batch-target-description" className="text-xs text-muted-foreground mt-1">
                   {targetInfo(target).description}
+                </p>
+              </div>
+              <div>
+                <label htmlFor="batch-layout" className="text-xs text-muted-foreground mb-1 block">
+                  Files
+                </label>
+                <select
+                  id="batch-layout"
+                  className={SELECT_CLASS}
+                  value={settings.layout ?? "single"}
+                  aria-describedby="batch-layout-description"
+                  onChange={(e) => updateSettings({ layout: e.target.value as BatchLayout })}
+                >
+                  <option value="single">One file for all requests</option>
+                  <option value="perRequest">{perRequestLabel}</option>
+                </select>
+                <p id="batch-layout-description" className="text-xs text-muted-foreground mt-1">
+                  {(settings.layout ?? "single") === "perRequest"
+                    ? `Each request gets its own test file, named after its test. Download All saves them as ${className.trim() || "api-tests"}.zip.`
+                    : `Every request is a ${javaTarget ? "method" : "test"} in one file.`}
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -548,6 +579,9 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
               result={batchResult}
               secretValues={secretValues}
               testTabLabel="Combined Test Class"
+              zipName={
+                resultLayout === "perRequest" ? `${className.trim() || "api-tests"}.zip` : undefined
+              }
             />
 
             <div className="flex justify-between pt-3 border-t mt-3">
