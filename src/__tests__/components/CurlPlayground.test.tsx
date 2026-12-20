@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../test-utils";
 import CurlPlayground from "@/components/features/curl/CurlPlayground";
@@ -314,6 +314,76 @@ describe("CurlPlayground", () => {
       // The Examples button can close the list.
       await user.click(screen.getByRole("button", { name: "Examples" }));
       expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
+    });
+
+    it("lets keyboard users target an earlier box: tabbing through later boxes doesn't move the target", async () => {
+      renderWithProviders(<CurlPlayground />);
+      await useExample(user, "GET Request");
+      await clickAddEntry();
+      await useExample(user, "PUT Update Resource");
+      const boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      const header = (box: HTMLElement) => box.closest(".rounded-lg")!;
+      expect(within(header(boxes[1]!) as HTMLElement).getByText("Examples go here")).toBeInTheDocument();
+
+      // Into command 1 from the keyboard; an editing key there (an arrow) makes it the box being worked in.
+      boxes[0]!.focus();
+      await user.keyboard("{ArrowRight}");
+      expect(within(header(boxes[0]!) as HTMLElement).getByText("Examples go here")).toBeInTheDocument();
+      // Tab on through command 2 to the DELETE example: the target stays on command 1.
+      const deleteChip = screen.getByRole("button", { name: /DELETE Request$/ });
+      for (let i = 0; i < 20 && document.activeElement !== deleteChip; i++) {
+        await user.tab();
+      }
+      expect(document.activeElement).toBe(deleteChip);
+      expect(within(header(boxes[0]!) as HTMLElement).getByText("Examples go here")).toBeInTheDocument();
+      await user.keyboard("{Enter}");
+      const after = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(after).toHaveLength(2);
+      expect(after[1]!.value).toContain("curl -X PUT");
+      expect(after[0]!.value).toContain("curl -X DELETE");
+      expect(screen.getByTestId("pick-note").textContent).toMatch(/put in cURL command 1$/);
+    });
+
+    it("keeps the target after a tap on a chosen example, survives removing the target box, and says when a pick adds a box", async () => {
+      renderWithProviders(<CurlPlayground />);
+      await useExample(user, "GET Request");
+      await clickAddEntry();
+      // A stray tap on the chosen GET leaves the empty command 2 as the target.
+      await useExample(user, "GET Request");
+      await useExample(user, "PUT Update Resource");
+      let boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(boxes[0]!.value).toContain("posts/1");
+      expect(boxes[1]!.value).toContain("curl -X PUT");
+
+      // Remove the target box: the next pick still lands sensibly (command 1's untouched example is swapped
+      // only if worked in; otherwise a new box) and nothing throws.
+      await user.click(screen.getByRole("button", { name: "Remove cURL command 2" }));
+      boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(boxes).toHaveLength(1);
+
+      // Both boxes typed in: no box is marked, and the list says the next pick adds a command.
+      await clickAddEntry();
+      boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      await user.type(boxes[0]!, " -v");
+      await user.type(boxes[1]!, "curl https://a.test");
+      // The list is still open from the earlier picks.
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
+      expect(screen.queryByText("Examples go here")).not.toBeInTheDocument();
+      expect(screen.getByText(/the next one adds a new command/)).toBeInTheDocument();
+      await useExample(user, "DELETE Request");
+      expect(screen.getAllByRole("textbox")).toHaveLength(3);
+      expect(screen.getByTestId("pick-note").textContent).toMatch(/added as cURL command 3$/);
+    });
+
+    it("shows no target mark with one box, or once the list is closed", async () => {
+      renderWithProviders(<CurlPlayground />);
+      await useExample(user, "GET Request");
+      expect(screen.queryByText("Examples go here")).not.toBeInTheDocument();
+      await clickAddEntry();
+      await user.type(screen.getAllByRole("textbox")[1]!, "curl https://a.test");
+      // No box is empty and no pick opened the list in multi-mode, so the list is closed.
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
+      expect(screen.queryByText("Examples go here")).not.toBeInTheDocument();
     });
 
     it("lets the Examples button close the list once every box is filled, and shows it again for an empty box", async () => {

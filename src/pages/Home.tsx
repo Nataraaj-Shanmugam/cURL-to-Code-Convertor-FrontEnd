@@ -196,13 +196,15 @@ export default function Home() {
         <section className="container mx-auto px-4 py-16">
           <div className="bg-muted/40 rounded-2xl p-8 md:p-12">
             <div className="text-center mb-12">
-              <h2 className="text-3xl md:text-4xl font-bold mb-3">How It Works</h2>
+              <h2 id="how-it-works" className="text-3xl md:text-4xl font-bold mb-3">
+                How It Works
+              </h2>
               <p className="text-muted-foreground text-lg font-sans">
                 Four simple steps to generate your test code
               </p>
             </div>
 
-            <HowItWorks3D steps={steps} />
+            <HowItWorks3D steps={steps} labelledBy="how-it-works" />
           </div>
         </section>
       </FadeInSection>

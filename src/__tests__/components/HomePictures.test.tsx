@@ -66,7 +66,7 @@ describe("Home pictures", () => {
       { icon: Settings, text: "Configure", detail: "Pick options" },
       { icon: Download, text: "Export", detail: "Copy or download" },
     ];
-    const { container, getByRole, getAllByRole } = render(<HowItWorks3D steps={steps} />);
+    const { container, getByRole, getAllByRole } = render(<HowItWorks3D steps={steps} labelledBy="hiw" />);
     const list = getByRole("list");
     const items = getAllByRole("listitem");
     expect(items).toHaveLength(4);

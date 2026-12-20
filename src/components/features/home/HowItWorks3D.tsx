@@ -14,12 +14,21 @@ export interface HowItWorksStep {
  * stairs one tile at a time (cycle-4); with reduced motion the first tile stays lit and nothing moves.
  * At md they tilt in a 2 x 2 grid; on phones they stack flat, so the text never sits at an angle there.
  * The step text stays in the page for screen readers; only the glow, edge and arrows are decorative.
+ * role="list" keeps the list a list in Safari, which drops it under list-style: none.
  */
-export default function HowItWorks3D({ steps }: { steps: readonly HowItWorksStep[] }) {
+export default function HowItWorks3D({
+  steps,
+  labelledBy,
+}: {
+  steps: readonly HowItWorksStep[];
+  /** The id of the section heading that names the list. */
+  labelledBy: string;
+}) {
   return (
     <ol
-      aria-label="Steps"
-      className="mx-auto grid max-w-6xl gap-5 md:grid-cols-2 md:gap-6 lg:grid-cols-4 lg:pt-14 [perspective:1400px]"
+      role="list"
+      aria-labelledby={labelledBy}
+      className="mx-auto grid max-w-6xl gap-5 md:grid-cols-2 md:gap-6 lg:grid-cols-4 lg:pt-16"
     >
       {steps.map((step, index) => {
         const Icon = step.icon;
@@ -30,7 +39,7 @@ export default function HowItWorks3D({ steps }: { steps: readonly HowItWorksStep
             className="group relative lg:[transform:translateY(calc(var(--i)*-1rem))]"
             style={{ "--i": index } as CSSProperties}
           >
-            <div className="relative h-full transition-transform duration-500 [transform-style:preserve-3d] md:[transform:rotateX(16deg)_rotateY(-10deg)] md:group-hover:[transform:rotateX(4deg)_rotateY(-2deg)_translateY(-6px)]">
+            <div className="relative h-full transition-transform duration-500 [transform-style:preserve-3d] md:[transform:perspective(1400px)_rotateX(14deg)_rotateY(-8deg)] md:group-hover:[transform:perspective(1400px)_rotateX(4deg)_rotateY(-2deg)_translateY(-6px)]">
               {/* The tile's thickness: a slab offset below and to the right. */}
               <div
                 aria-hidden="true"

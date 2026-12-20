@@ -41,6 +41,8 @@ const MOD = modifierKey();
 const KBD_CLASS = "font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border";
 
 /** A box holding an example nobody has edited. */
+// Keys that only move focus or reach a modifier; any other key in a box makes it the box being worked in.
+const NAV_KEYS = new Set(["Tab", "Shift", "Escape", "Control", "Alt", "Meta"]);
 const isUntouchedExample = (e: Entry) => EXAMPLE_TEXTS.has(e.value.trim());
 
 /** A box an example may go into without losing anything: empty, or holding an example nobody has edited. */
@@ -67,9 +69,16 @@ function placeExample(
   curl: string,
   activeId: number | null
 ): { entries: Entry[]; targetId: number } {
-  // Already in a box: nothing to add; that box becomes the one being worked in.
+  // Already in a box: nothing to add. Keep the target where it was unless that box holds typed text, so a
+  // stray tap on a chosen chip doesn't send the next pick somewhere else.
   const existing = prev.find((e) => e.value.trim() === curl);
-  if (existing) return { entries: [...prev], targetId: existing.id };
+  if (existing) {
+    const active = prev.find((e) => e.id === activeId);
+    return {
+      entries: [...prev],
+      targetId: active && canTakeExample(active) ? active.id : existing.id,
+    };
+  }
   const target = exampleTarget(prev, activeId);
   if (target === null) {
     const added = createEntry(curl);
@@ -104,6 +113,8 @@ function CurlPlayground() {
   const [showExamples, setShowExamples] = useState(false);
   // The box being worked in: last focused, added, or filled by a pick. Examples go there.
   const [activeId, setActiveId] = useState<number | null>(null);
+  // Tells screen readers which box a pick went into, since that depends on where the user was working.
+  const [pickNote, setPickNote] = useState("");
   const [error, setError] = useState("");
   // The command whose parse produced `error`, so the error can offer "Report this cURL".
   const [errorCurl, setErrorCurl] = useState("");
@@ -313,13 +324,20 @@ function CurlPlayground() {
                 {commandLabel(idx)}
               </label>
               {entry.id === pickTarget && (
-                <span className="text-xs leading-5 font-medium text-primary">Examples go here</span>
+                // A dot on phones, where the header has no room for the words; the words stay for screen readers.
+                <span className="inline-flex items-center text-xs leading-5 font-medium text-primary">
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-primary sm:hidden"
+                  />
+                  <span className="sr-only sm:not-sr-only">Examples go here</span>
+                </span>
               )}
               <div className="flex-1" />
               {entry.value.trim() && (
                 <>
                   <span
-                    className="text-xs text-muted-foreground font-mono"
+                    className="hidden sm:inline text-xs text-muted-foreground font-mono"
                     data-testid="line-count"
                   >
                     {lineCount(entry.value)} {lineCount(entry.value) === 1 ? "line" : "lines"}
@@ -351,8 +369,16 @@ function CurlPlayground() {
               id={`curl-input-${entry.id}`}
               ref={idx === 0 ? firstInputRef : undefined}
               value={entry.value}
-              onChange={(e) => updateEntry(entry.id, e.target.value)}
-              onFocus={() => setActiveId(entry.id)}
+              onChange={(e) => {
+                updateEntry(entry.id, e.target.value);
+                setActiveId(entry.id);
+              }}
+              // The box being worked in is the one clicked or typed in, not merely focused: tabbing to the
+              // examples passes through every later box, and that must not move the target.
+              onPointerDown={() => setActiveId(entry.id)}
+              onKeyDown={(e) => {
+                if (!NAV_KEYS.has(e.key)) setActiveId(entry.id);
+              }}
               placeholder={
                 idx === 0
                   ? `$ curl -X POST "https://api.example.com/data" \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer <token>" \\\n  -d '{"key": "value"}'`
@@ -479,17 +505,30 @@ function CurlPlayground() {
       {/* Example commands: shown while a box is empty, and from the Examples button once all are filled */}
       {(examplesAlwaysShown || showExamples) && (
         <div className="space-y-2" id="playground-examples">
-          <p className="text-xs font-medium text-muted-foreground">Start from an example</p>
+          <p className="text-xs font-medium text-muted-foreground">
+            Start from an example
+            {pickTarget === null && <span> (the next one adds a new command)</span>}
+          </p>
           <ExamplesPicker
             loadedCurls={loadedExamples}
             onUse={(curl) => {
               // With several boxes, keep the list open once the boxes are full (the bug: it vanished).
               if (isMulti) setShowExamples(true);
+              const alreadyIn = entries.some((e) => e.value.trim() === curl);
               const placed = placeExample(entries, curl, activeId);
               setEntries(placed.entries);
               setActiveId(placed.targetId);
+              if (isMulti && !alreadyIn) {
+                const idx = placed.entries.findIndex((e) => e.id === placed.targetId);
+                const added = placed.entries.length > entries.length;
+                const name = EXAMPLE_CURLS.find((e) => e.curl === curl)?.label ?? "Example";
+                setPickNote(`${name} ${added ? "added as" : "put in"} ${commandLabel(idx)}`);
+              }
             }}
           />
+          <p className="sr-only" aria-live="polite" data-testid="pick-note">
+            {pickNote}
+          </p>
         </div>
       )}
     </div>
