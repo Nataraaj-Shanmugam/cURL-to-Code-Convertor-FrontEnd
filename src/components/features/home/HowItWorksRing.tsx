@@ -5,6 +5,9 @@ import { RingControls } from "@/components/features/home/RingControls";
 
 const N = HOW_IT_WORKS_STEPS.length;
 
+/** How long each step stays at the front while the ring turns by itself; each turn takes 0.7 s. */
+export const RING_MS = 2500;
+
 /**
  * How It Works as a 3D ring: the four step windows stand on a circle seen slightly from above, the current step at
  * the front and the others turning away into depth (smaller and behind, by perspective; every card stays fully
@@ -13,9 +16,6 @@ const N = HOW_IT_WORKS_STEPS.length;
  * by hand (Left and Right arrow keys too). Every card keeps facing you, so its text stays readable. A smaller ring
  * on phones; with reduced motion it doesn't turn by itself and moves without animation.
  */
-/** How long each step stays at the front while the ring turns by itself; each turn takes 0.7 s. */
-export const RING_MS = 2500;
-
 export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
   const {
     ref,
