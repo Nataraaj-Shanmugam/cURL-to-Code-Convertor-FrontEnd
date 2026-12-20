@@ -1,16 +1,5 @@
-import {
-  Code2,
-  Edit3,
-  FileJson,
-  Zap,
-  CheckCircle2,
-  ArrowRight,
-  Sparkles,
-  BookOpen,
-  Package,
-  ShieldCheck,
-} from "lucide-react";
-import { lazy, Suspense, type CSSProperties } from "react";
+import { Code2, ArrowRight, BookOpen } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
@@ -22,45 +11,11 @@ const HeroStack3D = lazy(() => import("@/components/features/home/HeroStack3D"))
 const Showcase3D = lazy(() => import("@/components/features/home/Showcase3D"));
 // Below the fold too: the ring and its four step pictures load after the first paint, into a box of their height.
 const HowItWorksRing = lazy(() => import("@/components/features/home/HowItWorksRing"));
+// Below the fold too: the features window and its seven scenes load after the first paint.
+const FeaturesSpotlight = lazy(() => import("@/components/features/home/FeaturesSpotlight"));
 
 export default function Home() {
   const navigate = useNavigate();
-
-  // Short on purpose: one line each, the detail is in the docs.
-  const features = [
-    { icon: Code2, title: "Smart parsing", description: "Any cURL, from a terminal or DevTools" },
-    {
-      icon: Edit3,
-      title: "Visual editor",
-      description: "Headers, params and body, edited in place",
-    },
-    { icon: Zap, title: "Ready-to-run tests", description: "Assertions and logging built in" },
-    { icon: FileJson, title: "JSON body editor", description: "Browse and edit nested JSON" },
-    {
-      icon: ShieldCheck,
-      title: "Secrets kept out",
-      description: "Tokens read from environment variables",
-    },
-    {
-      icon: Package,
-      title: "Build files included",
-      description: "pom.xml, package.json or requirements.txt",
-    },
-  ];
-  const capabilities = [
-    "All HTTP methods (GET, POST, PUT, PATCH, DELETE)",
-    "Headers, cookies, and authentication",
-    "Query parameters and path variables",
-    "JSON, form-data, and raw body types",
-    "SSL/TLS and network configurations",
-    "Full test class or method-only generation",
-    "Automatic POJO creation with Lombok",
-    "Complete Maven dependencies (pom.xml)",
-    "Five targets: REST Assured, Java HttpClient, Playwright TS, Playwright Java, pytest",
-    "Live code beside the editor as you type",
-    "Light & dark theme support",
-    "Export to JSON for backup",
-  ];
 
   const handleGetStarted = () => navigate("/playground");
 
@@ -132,40 +87,20 @@ export default function Home() {
         </section>
       </FadeInSection>
 
-      {/* Features Grid */}
+      {/* Powerful Features: one window that shows each feature at work */}
       <FadeInSection>
-        <section className="container mx-auto px-4 py-16">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl md:text-4xl font-bold mb-3">Powerful Features</h2>
+        <section className="container mx-auto px-4 py-16" aria-labelledby="powerful-features">
+          <div className="text-center mb-10">
+            <h2 id="powerful-features" className="text-3xl md:text-4xl font-bold mb-3">
+              Powerful Features
+            </h2>
             <p className="text-muted-foreground text-lg font-sans">
               Everything you need to turn cURL into API tests
             </p>
           </div>
-
-          <ul className="reveal-stagger grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 max-w-4xl mx-auto">
-            {features.map((feature, index) => {
-              const Icon = feature.icon;
-              return (
-                <li
-                  key={feature.title}
-                  className="group flex flex-col items-start gap-3 rounded-xl border bg-card p-4 sm:p-5 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-lg"
-                  style={{ "--i": index } as CSSProperties}
-                >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 transition-all duration-300 group-hover:scale-110 group-hover:-rotate-6 group-hover:bg-primary group-hover:text-primary-foreground">
-                    <Icon className="h-5 w-5 text-primary transition-colors group-hover:text-primary-foreground" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-semibold font-mono text-foreground">
-                      {feature.title}
-                    </h3>
-                    <p className="mt-1 text-xs text-muted-foreground font-sans">
-                      {feature.description}
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <Suspense fallback={<div className="h-[35rem] sm:h-[33rem] lg:h-[23rem]" aria-hidden="true" />}>
+            <FeaturesSpotlight labelledBy="powerful-features" />
+          </Suspense>
         </section>
       </FadeInSection>
 
@@ -190,30 +125,6 @@ export default function Home() {
             <Suspense fallback={<div className="h-[31rem] md:h-[33rem]" />}>
               <HowItWorksRing labelledBy="how-it-works" />
             </Suspense>
-          </div>
-        </section>
-      </FadeInSection>
-
-      {/* Capabilities */}
-      <FadeInSection>
-        <section className="container mx-auto px-4 py-16">
-          <div className="max-w-4xl mx-auto">
-            <div className="rounded-xl border bg-card text-card-foreground shadow-sm">
-              <div className="p-8">
-                <div className="flex items-center gap-3 mb-6">
-                  <Sparkles className="w-6 h-6 text-primary" />
-                  <h2 className="text-2xl md:text-3xl font-bold">What You Can Do</h2>
-                </div>
-                <div className="grid md:grid-cols-2 gap-3">
-                  {capabilities.map((capability, index) => (
-                    <div key={index} className="flex items-start gap-3">
-                      <CheckCircle2 className="w-4 h-4 text-primary flex-shrink-0 mt-1" />
-                      <span className="text-sm text-muted-foreground font-sans">{capability}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
           </div>
         </section>
       </FadeInSection>
