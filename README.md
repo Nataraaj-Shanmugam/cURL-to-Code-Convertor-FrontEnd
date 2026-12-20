@@ -202,9 +202,11 @@ they were derived from, and `docs/testing/performance-report.md` explains the me
 
 ## Deployment
 
-The app is deployed to Vercel as a static site. The production branch is `preprod`. The order of a
-release, and how to roll back, are in [`docs/RELEASE.md`](docs/RELEASE.md). No environment variables are
-needed.
+The app is deployed to Vercel as a static site. Vercel's production branch is `master`, but its automatic
+builds (and those of feature branches) are skipped, so a merge never changes the live site. A push to
+`preprod` builds a preview, and a release goes live when that verified deployment is promoted to Production.
+The order of a release, and how to roll back, are in [`docs/RELEASE.md`](docs/RELEASE.md). No environment
+variables are needed.
 
 ## Project layout
 

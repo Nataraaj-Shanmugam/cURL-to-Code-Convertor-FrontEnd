@@ -13,23 +13,25 @@ compatible.
 ## 1. Release
 
 A push to the **`preprod`** branch builds a preview deployment, served at
-`curlcraftassured-preprod.vercel.app`. The live site changes only when that deployment is promoted to
-Production in Vercel. The build needs no environment variables.
+`curlcraftassured-preprod.vercel.app`. Vercel's production branch is `master`, but its automatic builds
+(and those of feature branches) are skipped, so a merge never changes the live site: it changes only when
+the verified preprod deployment is promoted to Production in Vercel. The build needs no environment
+variables.
 
-1. **Merge into preprod.** Merge the release branch (for 3.1, `release/3.1.0`) into `preprod` with a merge
-   commit titled `take release/3.1.0`. Vercel builds it as the preprod preview.
+1. **Merge into preprod.** Merge the release branch (for 3.2, `release/3.2.0`) into `preprod` with a merge
+   commit titled `take release/3.2.0`. Vercel builds it as the preprod preview.
 2. **Verify.** On the new deployment: a cURL parses in the Playground, the editor opens, single and batch
    code generation work (batch can be stopped), Feedback opens a prefilled GitHub issue after its preview,
    the browser's network panel shows no calls to another host, `/docs` opens from the Home page's
    Documentation button, and `/robots.txt` and `/sitemap.xml` load. On a preview deployment, the Vercel
    toolbar still loads (the Content Security Policy now allows only its own hosts).
 3. **Promote.** In Vercel, promote the verified preprod deployment to Production.
-4. **Merge into master.** Once verified, merge the same release into `master` with a merge commit titled
-   `take release/3.1.0`.
+4. **Merge into master.** Once verified, merge `preprod` into `master` with a merge commit titled
+   `take release/3.2.0`, so `master` matches what is live. This does not start a build.
 
-## 2. One-time clean-up after 3.1 is live
+## 2. One-time clean-up once 3.1 or later is live
 
-These steps change hosting, so they are done by hand, by the owner, once 3.1 has been verified:
+These steps change hosting, so they are done by hand, by the owner, once the first release from 3.1 on has been verified live:
 
 - **Vercel:** remove the `VITE_CURL_CRAFT_API_*` environment variables from the Production and Preview
   scopes. 3.1 reads none of them.
