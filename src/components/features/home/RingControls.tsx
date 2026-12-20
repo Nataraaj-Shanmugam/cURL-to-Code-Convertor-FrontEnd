@@ -25,7 +25,7 @@ export function RingControls({
   const btn =
     "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-sm hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   return (
-    // Fits 256px (a 320px phone): narrower dots and gaps below 640px.
+    // Fits 256px (the How It Works box on a 320px phone): narrower dots and gaps below 640px.
     <div className="flex items-center justify-center gap-1.5 sm:gap-3">
       <button type="button" className={btn} onClick={onPrev} aria-label="Previous step">
         <ChevronLeft className="h-4 w-4" aria-hidden="true" />

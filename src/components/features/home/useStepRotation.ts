@@ -37,8 +37,8 @@ export function useStepRotation(count: number, ms = 3800) {
     if (!mq) return;
     const onChange = () => {
       setReduced(mq.matches);
-      // The Pause button may have had focus and is gone now.
-      setFocused(false);
+      // Turning reduced motion on removes the Pause button, which may have had focus.
+      if (mq.matches) setFocused(false);
     };
     if (mq.addEventListener) {
       mq.addEventListener("change", onChange);

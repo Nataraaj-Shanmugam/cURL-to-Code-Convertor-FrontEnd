@@ -171,8 +171,12 @@ export default function Home() {
 
       {/* How It Works */}
       <FadeInSection>
-        <section className="container mx-auto px-4 py-16">
-          <div className="bg-muted/40 rounded-2xl px-4 py-8 sm:p-8 md:p-12">
+        {/* No side padding of its own below 640px: the page already has a 16px gutter, and the ring needs the room. */}
+        <section className="container mx-auto px-0 py-16 sm:px-4">
+          <div
+            data-testid="how-it-works-panel"
+            className="bg-muted/40 rounded-2xl px-4 py-8 sm:p-8 md:p-12"
+          >
             <div className="text-center mb-12">
               <h2 id="how-it-works" className="text-3xl md:text-4xl font-bold mb-3">
                 How It Works

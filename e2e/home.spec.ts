@@ -60,19 +60,34 @@ test.describe("Home Page", () => {
     });
   }
 
-  for (const width of [320, 360]) {
+  for (const width of [320, 360, 390]) {
     test(`How It Works ring controls keep their full size at ${width}px`, async ({ mockPage: page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
       const list = page.getByRole("list", { name: "How It Works" });
       await list.scrollIntoViewIfNeeded();
-      for (const name of ["Previous step", "Next step", "Stop turning the steps"]) {
+      // Pause first, so the cards hold still while they are measured.
+      await page.getByRole("button", { name: "Stop turning the steps" }).click();
+      // Inside the panel's padded content box, not just the viewport.
+      const panel = page.getByTestId("how-it-works-panel");
+      const content = await panel.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { left: r.left + parseFloat(cs.paddingLeft), right: r.right - parseFloat(cs.paddingRight) };
+      });
+      for (const name of ["Previous step", "Next step", "Turn the steps automatically"]) {
         const box = (await page.getByRole("button", { name }).boundingBox())!;
         expect(Math.round(box.width), name).toBe(40);
         expect(Math.round(box.height), name).toBe(40);
-        expect(box.x, name).toBeGreaterThanOrEqual(0);
-        expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+        expect(box.x, name).toBeGreaterThanOrEqual(content.left - 0.5);
+        expect(box.x + box.width, name).toBeLessThanOrEqual(content.right + 0.5);
       }
+      // The front card fits inside the ring's stage, which clips the side cards.
+      const stage = list.locator("xpath=..");
+      const stageBox = (await stage.boundingBox())!;
+      const card = (await list.locator('li[aria-current="step"] > div').boundingBox())!;
+      expect(card.x).toBeGreaterThanOrEqual(stageBox.x - 0.5);
+      expect(card.x + card.width).toBeLessThanOrEqual(stageBox.x + stageBox.width + 0.5);
     });
   }
 

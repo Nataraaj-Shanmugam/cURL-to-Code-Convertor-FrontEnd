@@ -200,6 +200,49 @@ describe("Home pictures", () => {
       }
     });
 
+    it("turns only while at least 35% of the ring is on screen, and holds still while stepped with the keys", () => {
+      const Original = window.IntersectionObserver;
+      let report: (ratio: number) => void = () => {};
+      class RatioObserver {
+        constructor(private cb: IntersectionObserverCallback) {}
+        observe(el: Element) {
+          report = (ratio) =>
+            this.cb(
+              [{ isIntersecting: ratio > 0, intersectionRatio: ratio, target: el } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver
+            );
+          report(0.2);
+        }
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return [];
+        }
+      }
+      window.IntersectionObserver = RatioObserver as unknown as typeof IntersectionObserver;
+      vi.useFakeTimers();
+      try {
+        const { container, getByRole } = renderRing();
+        const tick = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+        tick(8000);
+        expect(front(container)).toBe("Paste your cURL command");
+        act(() => report(0.5));
+        tick(3900);
+        expect(front(container)).toBe("Review & Edit");
+        // Arrow keys: reading with the keyboard holds it still.
+        fireEvent.keyDown(getByRole("button", { name: "Next step" }), { key: "ArrowRight" });
+        expect(front(container)).toBe("Configure Generation");
+        tick(8000);
+        expect(front(container)).toBe("Configure Generation");
+        // With Alt (browser Back) the keys are left alone.
+        fireEvent.keyDown(getByRole("button", { name: "Next step" }), { key: "ArrowLeft", altKey: true });
+        expect(front(container)).toBe("Configure Generation");
+      } finally {
+        vi.useRealTimers();
+        window.IntersectionObserver = Original;
+      }
+    });
+
     it("doesn't turn by itself, and offers no Pause, when the reader asks for less motion", () => {
       const original = window.matchMedia;
       window.matchMedia = ((q: string) => ({

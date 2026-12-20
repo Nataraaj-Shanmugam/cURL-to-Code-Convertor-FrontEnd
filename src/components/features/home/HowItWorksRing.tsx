@@ -35,6 +35,7 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
       className="relative [--r:6.5rem] [--w:15rem] sm:[--w:17rem] md:[--r:10rem] md:[--w:18rem] lg:[--r:16rem] lg:[--w:18rem] xl:[--r:19rem] xl:[--w:18.5rem]"
       {...focusProps}
       onKeyDown={(e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
         if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
           holdForKeyboard();
           if (e.key === "ArrowRight") next();
