@@ -1,10 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { render } from "@testing-library/react";
+import { render, within } from "@testing-library/react";
 import HeroStack3D from "@/components/features/home/HeroStack3D";
 import Showcase3D from "@/components/features/home/Showcase3D";
 import { TARGET_SNIPPETS } from "@/components/features/home/targetSnippets";
-import HowItWorks3D from "@/components/features/home/HowItWorks3D";
-import { Copy, Eye, Settings, Download } from "lucide-react";
+import HowItWorks, { HOW_IT_WORKS_STEPS } from "@/components/features/home/HowItWorks";
 
 describe("Home pictures", () => {
   it("hero: lights the three steps in turn and runs the test panel through all five targets", () => {
@@ -58,40 +57,41 @@ describe("Home pictures", () => {
     // The picture is decorative.
     expect(tile.querySelector('[aria-hidden="true"]')).toContainElement(rows[0] as HTMLElement);
   });
-
-  it("how it works: four readable step tiles on a staircase, with a glow that walks up them", () => {
-    const steps = [
-      { icon: Copy, text: "Paste", detail: "From anywhere" },
-      { icon: Eye, text: "Review", detail: "Edit visually" },
-      { icon: Settings, text: "Configure", detail: "Pick options" },
-      { icon: Download, text: "Export", detail: "Copy or download" },
-    ];
-    const { container, getByRole, getAllByRole } = render(<HowItWorks3D steps={steps} labelledBy="hiw" />);
-    const list = getByRole("list");
-    const items = getAllByRole("listitem");
+  it("how it works: one request carried through four steps, each with a picture of that step", () => {
+    const { getByRole, getAllByRole } = render(
+      <>
+        <h2 id="hiw">How It Works</h2>
+        <HowItWorks labelledBy="hiw" />
+      </>
+    );
+    const list = getByRole("list", { name: "How It Works" });
+    const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(4);
-    // The step text is real text, not hidden: headings in order with their detail lines and step numbers.
-    expect(getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Paste",
-      "Review",
-      "Configure",
-      "Export",
-    ]);
-    expect(items.map((li) => li.textContent)).toEqual([
-      "Step 1PasteFrom anywhere",
-      "Step 2ReviewEdit visually",
-      "Step 3ConfigurePick options",
-      "Step 4ExportCopy or download",
-    ]);
-    // Each tile is one stair higher: its slot drives both the rise and the glow's turn.
-    expect(items.map((li) => li.style.getPropertyValue("--i"))).toEqual(["0", "1", "2", "3"]);
-    const glows = container.querySelectorAll(".animate-cycle-4");
-    expect(glows).toHaveLength(4);
-    glows.forEach((g) => expect(g).toHaveAttribute("aria-hidden", "true"));
-    // Reduced motion keeps only the first tile lit.
-    expect(container.querySelectorAll(".cycle-first")).toHaveLength(1);
-    expect(items[0]!.querySelector(".cycle-first")).not.toBeNull();
-    // An arrow between tiles, none after the last.
+    expect(getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(
+      HOW_IT_WORKS_STEPS.map((s) => s.text)
+    );
+    // Each step has a numbered badge, its line, and one named picture of what that step looks like.
+    items.forEach((li, i) => {
+      expect(li.textContent).toContain(String(i + 1));
+      expect(li.textContent).toContain(HOW_IT_WORKS_STEPS[i]!.detail);
+      const pictures = within(li).getAllByRole("img");
+      expect(pictures).toHaveLength(1);
+      expect(pictures[0]!.getAttribute("aria-label")).toMatch(/^Example: /);
+    });
+    // The same request runs through every picture: posted to /users, with John in the body, ending in 201.
+    const [paste, review, configure, exportStep] = items.map((li) => li.textContent ?? "");
+    expect(paste).toContain("https://api.shop.dev/users");
+    expect(paste).toContain('{"name":"John"}');
+    expect(review).toContain("POST");
+    expect(review).toContain("/users");
+    expect(review).toContain("John");
+    expect(configure).toContain("CreateUserTest");
+    expect(exportStep).toContain("CreateUserTest.java");
+    expect(exportStep).toContain('.post("/users")');
+    expect(exportStep).toContain(".statusCode(201)");
+    // Calm: no looping animation, only the reveal; arrows between steps (not after the last) are decorative.
+    expect(list.className).toContain("reveal-stagger");
+    expect(list.querySelector('[class*="animate-"]')).toBeNull();
     expect(list.querySelectorAll("li > svg[aria-hidden='true']")).toHaveLength(3);
   });
 });

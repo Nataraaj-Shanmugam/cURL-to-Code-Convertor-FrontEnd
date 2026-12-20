@@ -104,11 +104,7 @@ describe("Home Page", () => {
     it("keeps the 3D pictures away from screen readers", async () => {
       const { container } = renderWithProviders(<Home />);
       await screen.findByText("Many APIs at once");
-      // The How It Works tiles are 3D too, but their text is the section's content, so it stays readable.
-      const steps = screen.getByRole("list", { name: "How It Works" });
-      const pictures = [...container.querySelectorAll('[class*="preserve-3d"]')].filter(
-        (el) => !steps.contains(el),
-      );
+      const pictures = container.querySelectorAll('[class*="preserve-3d"]');
       expect(pictures.length).toBeGreaterThan(0);
       pictures.forEach((el) => expect(el.closest('[aria-hidden="true"]')).not.toBeNull());
     });
