@@ -12,9 +12,8 @@ import { MethodBadge } from "@/components/ui/method-badge";
  * by its label instead of having its code read out character by character.
  */
 
-// 11px on phones and in the four-across row, where a pane is about 200px wide; 12px in between.
-const CODE =
-  "font-mono text-[11px] leading-[1.15rem] sm:text-xs sm:leading-5 xl:text-[11px] xl:leading-[1.15rem]";
+// 11px under 640px, where a pane is about 200px wide; 12px from there up.
+const CODE = "font-mono text-[11px] leading-[1.15rem] sm:text-xs sm:leading-5";
 
 function Pane({ title, label, children }: { title: string; label: string; children: ReactNode }) {
   return (

@@ -127,25 +127,45 @@ describe("Home pictures", () => {
       expect(front(container)).toBe("Paste your cURL command");
     });
 
-    it("turns by itself while on screen, and stops on hover, focus or Pause", () => {
+    it("turns by itself while on screen, and stops for Pause, a resting mouse or keyboard focus, not a tap", () => {
       vi.useFakeTimers();
       try {
         const { container, getByRole } = renderRing();
-        act(() => vi.advanceTimersByTime(3900));
+        const tick = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+        tick(3900);
         expect(front(container)).toBe("Review & Edit");
-        const pause = getByRole("button", { name: "Stop turning the steps" });
-        fireEvent.click(pause);
-        act(() => vi.advanceTimersByTime(8000));
+        // Pause and play.
+        fireEvent.click(getByRole("button", { name: "Stop turning the steps" }));
+        tick(8000);
         expect(front(container)).toBe("Review & Edit");
         fireEvent.click(getByRole("button", { name: "Turn the steps automatically" }));
-        const ring = getByRole("list", { name: "How It Works" }).closest("[class~='relative']")!
-          .parentElement as HTMLElement;
-        fireEvent.mouseEnter(ring);
-        act(() => vi.advanceTimersByTime(8000));
-        expect(front(container)).toBe("Review & Edit");
-        fireEvent.mouseLeave(ring);
-        act(() => vi.advanceTimersByTime(3900));
+        // Focus leaves the button it just pressed, so the ring turns again.
+        fireEvent.blur(getByRole("button", { name: "Stop turning the steps" }), { relatedTarget: document.body });
+        tick(3900);
         expect(front(container)).toBe("Configure Generation");
+
+        // A mouse resting where the front card stands pauses it; a touch there doesn't.
+        const zone = container.querySelector("div.z-10[aria-hidden='true']") as HTMLElement;
+        fireEvent.pointerEnter(zone, { pointerType: "touch" });
+        tick(3900);
+        expect(front(container)).toBe("Export Code");
+        fireEvent.pointerEnter(zone, { pointerType: "mouse" });
+        tick(8000);
+        expect(front(container)).toBe("Export Code");
+        fireEvent.pointerLeave(zone, { pointerType: "mouse" });
+        tick(3900);
+        expect(front(container)).toBe("Paste your cURL command");
+
+        // Keyboard focus inside pauses it, also while moving between its own buttons.
+        const next = getByRole("button", { name: "Next step" });
+        const prevBtn = getByRole("button", { name: "Previous step" });
+        fireEvent.focus(next);
+        fireEvent.blur(next, { relatedTarget: prevBtn });
+        tick(8000);
+        expect(front(container)).toBe("Paste your cURL command");
+        fireEvent.blur(prevBtn, { relatedTarget: document.body });
+        tick(3900);
+        expect(front(container)).toBe("Review & Edit");
       } finally {
         vi.useRealTimers();
       }

@@ -4,14 +4,17 @@ import { prefersReducedMotion } from "@/components/ui/fade-in-section";
 /**
  * A turning position for a ring of `count` steps. `pos` only ever counts up or down, so each step's angle
  * ((i - pos) * 360 / count) changes smoothly and the ring always turns the short way. It turns by itself every
- * `ms` while on screen, unless paused (hover, focus, the Pause button) or the reader asked for less motion.
+ * `ms` while on screen, unless paused: by the Pause button, a mouse resting on the front card or the controls, or
+ * keyboard focus inside the ring (kept apart, so one doesn't cancel the other). With less motion asked for, it
+ * never turns by itself; that setting is followed live.
  */
 export function useStepRotation(count: number, ms = 3800) {
   const [pos, setPos] = useState(0);
   const [paused, setPaused] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [reduced] = useState(prefersReducedMotion);
+  const [reduced, setReduced] = useState(prefersReducedMotion);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -24,7 +27,15 @@ export function useStepRotation(count: number, ms = 3800) {
     return () => io.disconnect();
   }, []);
 
-  const running = !paused && !hovered && visible && !reduced;
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!mq?.addEventListener) return;
+    const onChange = () => setReduced(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const running = !paused && !hovered && !focused && visible && !reduced;
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => setPos((p) => p + 1), ms);
@@ -47,5 +58,18 @@ export function useStepRotation(count: number, ms = 3800) {
     [count]
   );
 
-  return { ref, pos, active, next, prev, goTo, paused, setPaused, setHovered, reduced, running };
+  // Hover pauses only for a real mouse: a tap sends a mouse-like enter with no leave until the next tap elsewhere.
+  const hoverProps = {
+    onPointerEnter: (e: { pointerType: string }) => e.pointerType === "mouse" && setHovered(true),
+    onPointerLeave: (e: { pointerType: string }) => e.pointerType === "mouse" && setHovered(false),
+  };
+  // Focus inside the ring pauses it; moving focus between its own buttons doesn't count as leaving.
+  const focusProps = {
+    onFocus: () => setFocused(true),
+    onBlur: (e: { currentTarget: Element; relatedTarget: EventTarget | null }) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
+    },
+  };
+
+  return { ref, pos, active, next, prev, goTo, paused, setPaused, reduced, hoverProps, focusProps };
 }

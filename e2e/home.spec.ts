@@ -40,7 +40,7 @@ test.describe("Home Page", () => {
     await expect(page.getByText("Export Code")).toBeVisible();
   });
 
-  for (const width of [320, 768, 1280]) {
+  for (const width of [320, 640, 768, 1280]) {
     test(`How It Works pictures fit their windows at ${width}px`, async ({ mockPage: page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
@@ -59,6 +59,27 @@ test.describe("Home Page", () => {
       expect(overflow).toEqual([]);
     });
   }
+
+  test("How It Works ring turns by hand, and not by itself with reduced motion", async ({
+    mockPage: page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    const list = page.getByRole("list", { name: "How It Works" });
+    await list.scrollIntoViewIfNeeded();
+    const front = list.locator('li[aria-current="step"] h3');
+    await expect(front).toHaveText("Paste your cURL command");
+    await expect(page.getByRole("button", { name: /turning the steps|Turn the steps/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Next step" }).click();
+    await expect(front).toHaveText("Review & Edit");
+    await page.getByRole("button", { name: /^Show step 4:/ }).click();
+    await expect(front).toHaveText("Export Code");
+    await page.keyboard.press("ArrowRight");
+    await expect(front).toHaveText("Paste your cURL command");
+    // Still there after the turn time: nothing turns by itself.
+    await page.waitForTimeout(4500);
+    await expect(front).toHaveText("Paste your cURL command");
+  });
 
   test("renders capabilities checklist", async ({ mockPage: page }) => {
     await page.goto("/");

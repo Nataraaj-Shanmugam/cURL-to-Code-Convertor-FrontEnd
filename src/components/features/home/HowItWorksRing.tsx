@@ -14,17 +14,14 @@ const N = HOW_IT_WORKS_STEPS.length;
  * on phones; with reduced motion it doesn't turn by itself and moves without animation.
  */
 export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
-  const { ref, pos, active, next, prev, goTo, paused, setPaused, setHovered, reduced } =
+  const { ref, pos, active, next, prev, goTo, paused, setPaused, reduced, hoverProps, focusProps } =
     useStepRotation(N);
 
   return (
     <div
       ref={ref}
-      className="relative"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setHovered(true)}
-      onBlur={() => setHovered(false)}
+      className="relative [--r:6.5rem] [--w:15rem] sm:[--w:17rem] md:[--r:10rem] md:[--w:18rem] lg:[--r:16rem] lg:[--w:18rem] xl:[--r:19rem] xl:[--w:18.5rem]"
+      {...focusProps}
       onKeyDown={(e) => {
         if (e.key === "ArrowRight") next();
         if (e.key === "ArrowLeft") prev();
@@ -33,14 +30,15 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
       {/* Floor: a soft ellipse under the ring, so it reads as standing on something. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-[18rem] h-24 w-[min(46rem,92%)] -translate-x-1/2 rounded-[50%] bg-primary/10 blur-2xl md:top-[20rem]"
+        className="pointer-events-none absolute left-1/2 top-[19rem] h-24 w-[min(46rem,92%)] -translate-x-1/2 rounded-[50%] bg-primary/10 blur-2xl md:top-[21.5rem]"
       />
       {/* Clipped at the sides so the side cards peek in on small screens instead of widening the page. */}
-      <div className="relative h-[25rem] overflow-hidden [perspective:1400px] md:h-[28rem] [--r:6.5rem] [--w:15rem] md:[--r:10rem] md:[--w:18rem] lg:[--r:16rem] lg:[--w:18rem] xl:[--r:19rem] xl:[--w:18.5rem]">
+      {/* The extra height below the cards leaves room for the front card's shadow. */}
+      <div className="relative h-[27rem] overflow-hidden [perspective:1400px] md:h-[30rem]">
         <ol
           role="list"
           aria-labelledby={labelledBy}
-          className="absolute inset-0 [transform-style:preserve-3d] [transform:translateZ(calc(var(--r)*-1))_rotateX(-12deg)]"
+          className="absolute inset-0 [transform-style:preserve-3d] [transform:translateZ(calc(var(--r)*-0.978))_rotateX(-12deg)]"
         >
           {HOW_IT_WORKS_STEPS.map((step, i) => {
             const Icon = step.icon;
@@ -77,9 +75,9 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
                     <Icon aria-hidden="true" className="h-4 w-4 text-primary/70" />
                     <h3 className="text-sm font-semibold leading-tight">{step.text}</h3>
                   </div>
-                  <p className="mt-1.5 text-xs text-muted-foreground">{step.detail}</p>
-                  {/* 90% on phones, where the card is 15rem, so the longest code line still fits its window. */}
-                  <div className="mt-3 max-md:[zoom:0.9]">
+                  <p className="mt-1.5 text-sm text-muted-foreground">{step.detail}</p>
+                  {/* 90% under 640px, where the card is 15rem, so the longest code line still fits its window. */}
+                  <div className="mt-3 max-sm:[zoom:0.9]">
                     <Picture />
                   </div>
                 </div>
@@ -88,7 +86,13 @@ export default function HowItWorksRing({ labelledBy }: { labelledBy: string }) {
           })}
         </ol>
       </div>
-      <div className="mt-2">
+      {/* Where the front card stands: a mouse resting here pauses the turning (the cards move, this doesn't). */}
+      <div
+        aria-hidden="true"
+        className="absolute left-1/2 top-16 z-10 h-[20rem] w-[var(--w)] [margin-left:calc(var(--w)*-0.5)]"
+        {...hoverProps}
+      />
+      <div className="mt-2" {...hoverProps}>
         <RingControls
           count={N}
           active={active}
