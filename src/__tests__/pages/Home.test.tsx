@@ -71,11 +71,12 @@ describe("Home Page", () => {
       }
     });
 
-    it("should render How It Works section with 4 steps", () => {
+    it("should render How It Works section with 4 steps", async () => {
       renderWithProviders(<Home />);
 
       expect(screen.getByText("How It Works")).toBeInTheDocument();
-      expect(screen.getByText("Paste your cURL command")).toBeInTheDocument();
+      // The ring loads just after the first paint.
+      expect(await screen.findByText("Paste your cURL command")).toBeInTheDocument();
       expect(screen.getByText("Review & Edit")).toBeInTheDocument();
       expect(screen.getByText("Configure Generation")).toBeInTheDocument();
       expect(screen.getByText("Export Code")).toBeInTheDocument();
@@ -104,14 +105,19 @@ describe("Home Page", () => {
     it("keeps the 3D pictures away from screen readers", async () => {
       const { container } = renderWithProviders(<Home />);
       await screen.findByText("Many APIs at once");
-      const pictures = container.querySelectorAll('[class*="preserve-3d"]');
+      await screen.findByRole("list", { name: "How It Works" });
+      // The How It Works ring is 3D too, but its cards' text is the section's content, so it stays readable.
+      const steps = screen.getByRole("list", { name: "How It Works" });
+      const pictures = [...container.querySelectorAll('[class*="preserve-3d"]')].filter(
+        (el) => el !== steps && !steps.contains(el)
+      );
       expect(pictures.length).toBeGreaterThan(0);
       pictures.forEach((el) => expect(el.closest('[aria-hidden="true"]')).not.toBeNull());
     });
 
-    it("shows How It Works as four step tiles, each step's text readable", () => {
+    it("shows How It Works as a ring of four steps, each step's text readable", async () => {
       renderWithProviders(<Home />);
-      const steps = screen.getByRole("list", { name: "How It Works" });
+      const steps = await screen.findByRole("list", { name: "How It Works" });
       expect(within(steps).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
         "Paste your cURL command",
         "Review & Edit",

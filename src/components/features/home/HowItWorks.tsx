@@ -1,16 +1,15 @@
-import type { CSSProperties, ReactNode } from "react";
-import { Check, ChevronRight, Copy, Download, Eye, Settings } from "lucide-react";
+import type { ReactNode } from "react";
+import { Check, Copy, Download, Eye, Settings } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { MethodBadge } from "@/components/ui/method-badge";
 
 /**
- * How It Works: one real request carried through the four steps, so each step shows the thing the user will
- * actually see (the cURL, the parsed request, the options, the generated test, shortened) instead of an icon. Calm on
- * purpose: the hero already animates the flow, so this section is the readable, scannable explanation, with
- * nothing hidden behind a carousel or a hover. Four across from xl, 2 x 2 at md, stacked on phones.
+ * The four How It Works steps and their pictures: one real request carried through the steps, so each shows the
+ * thing the user will actually see (the cURL, the parsed request, the options, the generated test, shortened)
+ * instead of an icon. HowItWorksRing lays them out.
  *
- * Each step's title and line are real text; the small window under it is a picture of that step, named for
- * screen readers by its label instead of having its code read out character by character.
+ * Each step's title and line are real text; the small window is a picture of that step, named for screen readers
+ * by its label instead of having its code read out character by character.
  */
 
 // 11px on phones and in the four-across row, where a pane is about 200px wide; 12px in between.
@@ -163,48 +162,3 @@ export const HOW_IT_WORKS_STEPS: readonly (HowItWorksStep & { picture: () => Rea
     picture: ExportArtefact,
   },
 ];
-
-export default function HowItWorks({ labelledBy }: { labelledBy: string }) {
-  return (
-    <ol
-      role="list"
-      aria-labelledby={labelledBy}
-      className="reveal-stagger mx-auto grid max-w-6xl gap-6 md:grid-cols-2 xl:grid-cols-4"
-    >
-      {HOW_IT_WORKS_STEPS.map((step, index) => {
-        const Icon = step.icon;
-        const Picture = step.picture;
-        return (
-          <li
-            key={step.text}
-            className="relative flex flex-col rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5"
-            style={{ "--i": index } as CSSProperties}
-          >
-            <div className="flex items-center gap-3">
-              <span
-                aria-hidden="true"
-                data-testid="step-number"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-xs font-semibold text-primary"
-              >
-                {index + 1}
-              </span>
-              <Icon aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <h3 className="mt-3 text-sm font-semibold">{step.text}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">{step.detail}</p>
-            {/* Pushed to the bottom so the four pictures line up even when a line wraps differently. */}
-            <div className="mt-auto pt-4">
-              <Picture />
-            </div>
-            {index < HOW_IT_WORKS_STEPS.length - 1 && (
-              <ChevronRight
-                aria-hidden="true"
-                className="absolute -right-5 top-[1.6rem] hidden h-4 w-4 text-primary/50 xl:block"
-              />
-            )}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}

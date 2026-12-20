@@ -14,13 +14,14 @@ import { lazy, Suspense, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
-import HowItWorks from "@/components/features/home/HowItWorks";
 
 // The hero picture is decorative and the five code snippets in it are text-heavy, so it loads just after the
 // first paint (into a box of its final size, so nothing shifts) and stays out of the initial chunk.
 const HeroStack3D = lazy(() => import("@/components/features/home/HeroStack3D"));
 // Below the fold, so it loads after the first paint and stays out of the initial chunk.
 const Showcase3D = lazy(() => import("@/components/features/home/Showcase3D"));
+// Below the fold too: the ring and its four step pictures load after the first paint, into a box of their height.
+const HowItWorksRing = lazy(() => import("@/components/features/home/HowItWorksRing"));
 
 export default function Home() {
   const navigate = useNavigate();
@@ -181,7 +182,9 @@ export default function Home() {
               </p>
             </div>
 
-            <HowItWorks labelledBy="how-it-works" />
+            <Suspense fallback={<div className="h-[28rem] md:h-[31rem]" />}>
+              <HowItWorksRing labelledBy="how-it-works" />
+            </Suspense>
           </div>
         </section>
       </FadeInSection>
