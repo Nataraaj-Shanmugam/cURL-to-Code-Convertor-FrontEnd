@@ -47,7 +47,8 @@ test.describe("Home Page", () => {
       const list = page.getByRole("list", { name: "How It Works" });
       await list.scrollIntoViewIfNeeded();
       await page.evaluate(() => document.fonts.ready);
-      const pictures = list.getByRole("img");
+      // The step pictures themselves (role="img" on each window), not icons inside them.
+      const pictures = list.locator('[role="img"]');
       await expect(pictures).toHaveCount(4);
       // Nothing in a picture runs past its window, sideways or at the bottom.
       const overflow = await pictures.evaluateAll((els) =>
