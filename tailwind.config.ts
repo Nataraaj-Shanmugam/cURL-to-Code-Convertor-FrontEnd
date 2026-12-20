@@ -8,11 +8,6 @@ export default {
   ],
   theme: {
     extend: {
-      // Touch screens: `pointer-coarse:` styles. A raw screen (not a plugin variant) so it is written after the
-      // width screens and wins over `sm:` and the rest (Tailwind 3 has no built-in pointer variants).
-      screens: {
-        'pointer-coarse': { raw: '(pointer: coarse)' },
-      },
       fontFamily: {
         sans: ['var(--font-sans)'],
         mono: ['var(--font-mono)'],

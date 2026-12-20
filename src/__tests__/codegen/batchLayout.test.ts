@@ -9,7 +9,7 @@ import {
 import { loadTarget } from "@/lib/codegen/targets/load";
 import type { TargetId } from "@/lib/codegen/targets/info";
 import { parseCurl } from "@/lib/curl/parser";
-import { downloadAllFiles } from "@/lib/utils/codeGeneration";
+import { downloadAllFiles, resultFromTarget } from "@/lib/utils/codeGeneration";
 
 const isTestTab = (tab: string) => tab === "test" || /^test-\d+$/.test(tab);
 const token = ["tok", "zzz", "999"].join("_");
@@ -39,14 +39,16 @@ describe("perRequestClassNames", () => {
   it("names each class after its method and keeps clashing names apart", () => {
     expect(
       perRequestClassNames(["getUsers", "createItem", "GetUsers", "smokeTest", "testPost_orders"])
-    ).toEqual(["GetUsersTest", "CreateItemTest", "GetUsersTest2", "SmokeTest", "PostOrdersTest"]);
+    ).toEqual(["GetUsersTest", "CreateItemTest", "GetUsers2Test", "SmokeTest", "PostOrdersTest"]);
     // A name that is only "test" or a number after it keeps something usable, and never a bare "Test",
     // which would clash with the imported @Test annotation.
     expect(perRequestClassNames(["test1", "test", "test_"])).toEqual([
       "Test1Test",
       "TestTest",
-      "TestTest2",
+      "Test2Test",
     ]);
+    // "$" is a valid Java method name but sanitises away; it still never gives a bare "Test".
+    expect(perRequestClassNames(["$", "$Test"])).toEqual(["ClassNameTest", "TestTest"]);
     // A lowercase "test" ending is not "Test": JUnit 5's default surefire patterns need *Test.
     expect(perRequestClassNames(["getLatest", "testGet_repos_a_b_releases_latest", "postContest"])).toEqual([
       "GetLatestTest",
@@ -101,6 +103,12 @@ describe("one class per request: REST Assured", () => {
     expect(pom.name).toBe("pom-dependencies.xml");
     expect(pom.label).toBe("Dependencies (pom.xml)");
     expect(files.some((f) => f.tab === "testng")).toBe(false);
+  });
+
+  it("keeps the full pom.xml in Download All, also through the dialog's result", () => {
+    const out = generateBatch(job(TWO, { layout: "perRequest", pom: "full" }));
+    const viaDialog = resultFromTarget({ files: out.files!, warnings: [] }, "Batch", "Batch");
+    expect(downloadAllFiles(viaDialog).map((f) => f.name)).toContain("pom.xml");
   });
 
   it("leaves the dependency-only pom fragment out of Download All, like the one-file layout", () => {

@@ -73,17 +73,20 @@ function classStem(method: string): string {
 
 /**
  * A class name for each test, from its method name: getUsers and testGet_users → GetUsersTest. Names that would
- * clash get a number (GetUsersTest, GetUsersTest2), so every class compiles in one package.
+ * clash get a number before the suffix (GetUsersTest, GetUsers2Test), so every class compiles in one package and
+ * still matches JUnit 5's default *Test pattern.
  */
 export function perRequestClassNames(methodNames: readonly string[]): string[] {
   const used = new Set<string>();
   return methodNames.map((method) => {
-    const stem = classStem(method) || "Request";
+    const stem = sanitizeJavaName(classStem(method) || "Request", false);
     // Keep a name that already ends in "Test" after something else (SmokeTest); anything else gets "Test", so
-    // JUnit 5's default surefire patterns pick it up and a bare "Test" can't clash with the @Test import.
-    const base = sanitizeJavaName(/.Test$/.test(stem) ? stem : `${stem}Test`, false);
-    let name = base;
-    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base}${n}`;
+    // JUnit 5's default surefire patterns (*Test) pick it up and a bare "Test" can't clash with the @Test import.
+    // Judged after sanitising, so a stem that sanitises to "" or "Test" still gets its suffix.
+    const base = /.Test$/.test(stem) ? stem.slice(0, -4) : stem;
+    // A clash gets its number before the suffix (GetUsers2Test), so the name still ends in Test.
+    let name = `${base}Test`;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base}${n}Test`;
     used.add(name.toLowerCase());
     return name;
   });

@@ -296,7 +296,7 @@ function CurlPlayground() {
                 <button
                   type="button"
                   onClick={() => removeEntry(entry.id)}
-                  className="opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity -my-1 -mr-2 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:opacity-100"
+                  className="opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity -my-1 -mr-2 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:opacity-100"
                   title="Remove this cURL"
                   aria-label={`Remove ${commandLabel(idx)}`}
                 >
@@ -395,7 +395,7 @@ function CurlPlayground() {
 
         {/* Only where there is a keyboard: hidden on touch screens and small widths. */}
         <span
-          className="hidden text-xs text-muted-foreground sm:inline pointer-coarse:hidden"
+          className="hidden text-xs text-muted-foreground sm:inline [@media(pointer:coarse)]:hidden"
           aria-label={`Keyboard shortcut: ${MOD.name} plus Enter`}
         >
           <kbd className={KBD_CLASS}>{MOD.label}</kbd>
