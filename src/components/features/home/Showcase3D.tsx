@@ -142,8 +142,8 @@ export default function Showcase3D() {
         build file it needs to run.
       </Tile>
       <Tile title="One-click download" picture={<ZipDownload />}>
-        Download All saves the test with its pom.xml, package.json or requirements.txt and the list
-        of environment variables to set.
+        Download All saves the test with its build file (for REST Assured, when you ask for one) and
+        the list of environment variables to set.
       </Tile>
     </ul>
   );

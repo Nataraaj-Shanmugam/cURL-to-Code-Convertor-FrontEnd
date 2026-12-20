@@ -6,10 +6,10 @@ of five targets:
 
 | Target | What you get | Run it with |
 |--------|--------------|-------------|
-| Java · REST Assured | Test class (TestNG or JUnit 5), optional POJOs, `pom.xml`, `testng.xml` | `mvn test` |
-| Java · HttpClient | Test class on the JDK's `java.net.http` client (Java 11+), `pom.xml` | `mvn test` |
+| Java · REST Assured | Test class (TestNG or JUnit 5), optional POJOs; tick **Generate pom.xml** (Full POM) for a `pom.xml`, plus `testng.xml` with TestNG. In Generate All, set pom.xml to Full | `mvn test` |
+| Java · HttpClient | Test class on the JDK's `java.net.http` client (Java 11+), `pom.xml` (plus `testng.xml` with TestNG) | `mvn test` |
 | Playwright · TypeScript | API spec (no browser download), `package.json` | `npx playwright test` |
-| Playwright · Java | Test class on Playwright's API request context, `pom.xml` | `mvn test` |
+| Playwright · Java | Test class on Playwright's API request context, `pom.xml` (plus `testng.xml` with TestNG) | `mvn test` |
 | Python · pytest | Test module using `requests`, `requirements.txt` | `pytest` |
 
 **Live site:** https://curlcraftassured.vercel.app
@@ -39,15 +39,17 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
   Commands copied as bash, Windows cmd or PowerShell are all understood.
 - Add more command boxes and parse them together. Several commands open the Batch Editor; a command
   that fails does not discard the others, and each failure is shown against its command number.
-- An Examples menu with commands to start from.
+- Example commands show under the input while a box is empty (and from the Examples button once every box
+  is filled). A pick goes into the box you are working in, and the list stays open.
 - On a parse error, "Report this cURL" opens the feedback form with the redacted command attached.
   The form shows what will be attached before it is sent.
 
 **Import (Playground > Import)**
-- Paste or upload (up to 5 MB) a **Postman Collection v2.1**, an **OpenAPI 3 / Swagger** spec, or a
-  cURL command. JSON and YAML are both accepted; the format is detected from the content.
+- Paste or upload (up to 5 MB) a **Postman Collection v2.1** or an **OpenAPI 3 / Swagger 2** spec. JSON and
+  YAML are both accepted; the format is detected from the content.
 - A Postman environment file can be uploaded with a collection to resolve `{{variables}}`.
-- Choose which requests to import. One request opens the editor; several open the Batch Editor.
+- Choose which requests to import. One request is put in the Playground box, ready to parse; several are
+  parsed at once and open in the Batch Editor.
 
 **Parsed request editor (`/editor`)**
 - The parsed request is shown as accordion sections: request details, headers, query parameters, cookies,
@@ -56,18 +58,19 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 - Click a value to edit it inline. The body is a tree (objects, arrays, primitives) with expand and
   collapse controls. Large bodies are previewed and rendered on demand.
 - **Undo / redo**: Ctrl/Cmd + Z and Ctrl/Cmd + Y (or Ctrl/Cmd + Shift + Z), outside text fields.
-- **Preview request** shows the request as it will be sent.
-- **Review Changes** lists every edit made since the original parse, as added, removed and modified rows.
+- **Preview** shows the request as it will be sent.
+- **Changes** lists every edit made since the original parse, as added, removed and modified rows.
 - **Reset** restores the original parse (asks first).
-- **Export JSON** downloads the edited request. You can choose to redact secrets in the file; otherwise
+- **Export** downloads the edited request as JSON. You can choose to redact secrets in the file; otherwise
   the file contains the real secret values.
 - On a wide screen, a live preview of the generated test sits beside the editor.
 - Ctrl/Cmd + G opens code generation.
 
 **Code generation**
 - Pick one of the five targets above. The Java targets choose TestNG or JUnit 5 and a Java version.
-- Options: class name, status and response-time assertions, request/response logging, project
-  coordinates for the build file, and (REST Assured) POJO generation for JSON bodies.
+- Options: class name, status and response-time assertions, request/response logging, and project
+  coordinates for the build file. REST Assured only: a full test class or the test method only, the
+  given/when/then style, and Lombok POJO classes for a JSON or XML body.
 - "Read secrets from environment variables" is on by default (live code and both Generate dialogs), so
   credentials stay out of the code; a `.env.example` lists the names to set. Turn it off to inline them. "Copy redacted" masks secrets, and "Copy with secrets" does not; downloads keep the
   real values unless you tick "Redact secrets in downloaded files".
@@ -77,11 +80,13 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 **Batch Editor (`/batch-editor`)**
 - Edits several parsed requests at once: the list of requests, a per-request editor, an "edited" marker,
   and removal of requests.
-- "Generate All" generates code for the batch: one test class, one method per request. Each method sets its
-  own base URL, so requests to different hosts can share the class. Works for every target.
+- "Generate All" generates code for the batch, for every target. Files: one file for all requests (the
+  default, one method per request) or one file per request, which Download All saves as one `.zip`. Each
+  method sets its own base URL, so requests to different hosts can share a class. Each request's test name
+  and expected status can be changed (default 201 for POST, 204 for DELETE, 200 otherwise).
 
 **Other**
-- Light, dark and system theme.
+- Follows the system theme until you switch; the header toggle swaps light and dark.
 - Documentation page (`/docs`).
 - Feedback form (`/feedback`): shows what will be sent, with secrets removed, then opens it as a
   prefilled GitHub issue.
@@ -180,6 +185,7 @@ removed from the hosting settings.
 | `npm run perf:web` | Web vitals and stress measurements in Chromium |
 | `npm run perf:profile` | CPU profile of the stress scenarios |
 | `npm run perf:check` | Build, measure and compare against `perf/budgets.json`; exits 1 on a breach |
+| `npm run check:docs` | Repo checks: stale files stay deleted, and CI runs the release gates (`scripts/check-docs-ci.mjs`) |
 
 ## Testing
 
@@ -188,6 +194,9 @@ makes no network calls, so there is no HTTP mocking. Run `npm test`, or `npm run
 
 **End-to-end (Playwright, `e2e/`).** Runs in Chromium on desktop against the dev server. Install the
 browser once with `npx playwright install chromium`, then run `npm run test:e2e`.
+
+**Generated code (CI).** The `generated-code` job generates every target's project (`scripts/targets/`)
+and runs it with Maven, npm and pytest against a mock server.
 
 ## Performance budgets
 
@@ -202,9 +211,12 @@ they were derived from, and `docs/testing/performance-report.md` explains the me
 
 ## Deployment
 
-The app is deployed to Vercel as a static site. The production branch is `preprod`. The order of a
-release, and how to roll back, are in [`docs/RELEASE.md`](docs/RELEASE.md). No environment variables are
-needed.
+The app is deployed to Vercel as a static site. Vercel's production branch is `master`, but its automatic
+builds (and those of feature branches) are skipped in the Vercel project settings, so a merge never
+changes the live site. A push to
+`preprod` builds a preview, and a release goes live when that verified deployment is promoted to Production.
+The order of a release, and how to roll back, are in [`docs/RELEASE.md`](docs/RELEASE.md). No environment
+variables are needed.
 
 ## Project layout
 
@@ -214,7 +226,8 @@ src/
   pages/                     Home, Playground, EditorPage, BatchEditorPage, Docs, Feedback, NotFound
   components/
     features/curl/           Playground, parsed editor (editor/), code generation (codegen/), dialogs
-    features/import/         Import dialog (cURL, Postman, OpenAPI)
+    features/import/         Import dialog (Postman, OpenAPI)
+    features/home/           Home page pictures: hero, highlights, Powerful Features window, How It Works ring
     features/feedback/       Feedback form and dialog
     layout/                  App layout, navigation bar, footer, route effects
     ui/                      shadcn/ui primitives and the error boundary
@@ -232,7 +245,7 @@ src/
   __tests__/                 Vitest suites and fixtures
 e2e/                         Playwright suites
 perf/                        Budgets, baseline and measurement scripts
-scripts/                     Production CSP meta and repo checks
+scripts/                     Production CSP meta, router alias, repo checks, target run harness (targets/)
 docs/                        Test matrices, performance report, release runbook
 ```
 

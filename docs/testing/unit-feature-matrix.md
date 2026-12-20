@@ -14,7 +14,8 @@ Run everything with `npm run test:coverage` (thresholds: 90% statements, branche
 |---|---|
 | Request model, secrets as env vars, helpers | `codegen/modelAndHelpers.test.ts` |
 | REST Assured emitter (full class, method only, POJO, assertions, logging, -k, POM, testng.xml), golden outputs | `codegen/restAssured.test.ts`, `codegen/generatorGolden.test.ts` |
-| Batch generation (one class, unique names, failures, POM, env example) and the web worker protocol | `codegen/batch.test.ts`, `components/BatchCodeGenerationCancel.test.tsx` |
+| Batch generation (one file or one per request with .zip, unique names, failures, POM, env example) and the web worker protocol | `codegen/batch.test.ts`, `codegen/batchLayout.test.ts`, `components/BatchCodeGenerationCancel.test.tsx` |
+| Other four targets (HttpClient, Playwright TS/Java, pytest): files, env vars, frameworks | `codegen/targets.test.ts`, `codegen/targetIntegration.test.ts` |
 
 ## Feedback (`lib/feedback`)
 | Feature / rule | Tests |
@@ -67,6 +68,8 @@ Run everything with `npm run test:coverage` (thresholds: 90% statements, branche
 | Import dialog (select, deselect, env file, size limit, close/reset, single vs multiple) | `components/ImportDialog.test.tsx`, `components/ImportDialogFlows.test.tsx` |
 | Theme provider, nav theme toggle, error boundary reload, dropdown shortcut | `components/SmallUnits.test.tsx`, `components/ErrorBoundary.test.tsx` |
 | Editor, playground, code-generation dialogs, feedback, pages | the remaining files under `components/` and `pages/` |
+| Home page sections (hero and highlight pictures, Powerful Features window, How It Works ring) | `components/HomePictures.test.tsx`, `components/FeaturesSpotlight.test.tsx`, `pages/Home.test.tsx` |
+| Per-route SEO metadata and sitemap | `seo/routeMeta.test.ts` |
 
 ## Coverage exclusions (vite.config.ts)
 `src/main.tsx` (bootstrap only, covered by e2e), `src/types/**` and `*.d.ts` (types only), `src/__tests__/**` (test code).

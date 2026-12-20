@@ -23,7 +23,7 @@ npm run test:e2e       # Playwright (starts the dev server itself)
 npm run perf:check     # Build + measure + compare with perf/budgets.json (--bundle-only for size only)
 ```
 
-**Test framework:** Vitest + `@testing-library/react`. The app makes no network calls, so there is no HTTP mocking. Unit tests live in `src/__tests__/` (`codegen/`, `components/`, `feedback/`, `hooks/`, `pages/`, `parsers/`, `utils/`, `fixtures/`). Vitest only includes `src/**`. Playwright e2e is in `e2e/`.
+**Test framework:** Vitest + `@testing-library/react`. The app makes no network calls, so there is no HTTP mocking. Unit tests live in `src/__tests__/` (`codegen/`, `components/`, `config/`, `design/`, `feedback/`, `hooks/`, `pages/`, `parsers/`, `scripts/`, `seo/`, `utils/`, `fixtures/`). Vitest only includes `src/**`. Playwright e2e is in `e2e/`.
 
 ## Architecture
 
@@ -52,9 +52,12 @@ Each route's title, description, canonical URL and robots tag come from `src/lib
 - `src/lib/codegen/targets/` — the other four targets (`javaHttpClient`, `playwrightTs`, `playwrightJava`, `pytest`), their shared helpers (`common.ts`) and the target list (`info.ts`). CI compiles and runs every target's output against a mock server (`scripts/targets/`).
 - Build-time CSP: `scripts/cspMeta.ts` adds `connect-src 'self'; script-src 'self'` as a meta tag to production builds.
 
+**Deployment:** merging into `master` does not deploy. `preprod` builds a Vercel preview, and the live site changes only when that deployment is promoted to Production (see `docs/RELEASE.md`). `master` gets one squashed commit per release.
+
 **Key directories:**
 - `src/components/features/curl/` — Playground (`CurlPlayground`), parsed editor (`ParsedCurlEditor`, `editor/`), code generation (`CodeGenerationDialog`, `BatchCodeGenerationDialog`, `codegen/`), request preview, diff ("Review Changes"), JSON export
-- `src/components/features/import/` — `ImportDialog` (cURL, Postman v2.1, OpenAPI/Swagger; parsers in `src/lib/parsers/`)
+- `src/components/features/import/` — `ImportDialog` (Postman v2.1, OpenAPI 3 / Swagger 2; parsers in `src/lib/parsers/`)
+- `src/components/features/home/` — Home page: `HeroStack3D`, `Showcase3D`, `FeaturesSpotlight` with `featureItems.ts` and `FeatureScenes.tsx` (Powerful Features), `HowItWorksRing` with the steps in `HowItWorks.tsx`, and `useStepRotation` (shared auto-turn)
 - `src/components/features/feedback/` — `FeedbackForm` and `FeedbackDialog`
 - `src/components/layout/` — `AppLayout`, `NavBar`, `Footer`, `RouteEffects`, `PageHeading`
 - `src/components/ui/` — shadcn/ui primitives + `error-boundary.tsx`
