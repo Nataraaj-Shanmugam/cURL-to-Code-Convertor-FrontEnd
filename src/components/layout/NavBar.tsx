@@ -1,9 +1,15 @@
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "@/components/ui/theme-provider";
-import { Moon, Sun, Code2, Menu, X } from "lucide-react";
+import { Moon, Sun, Code2, Menu, X, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
-import DeveloperMenu, { DEVELOPER_LINKS } from "@/components/layout/DeveloperMenu";
+import { GITHUB_URL, PORTFOLIO_URL } from "@/constants/links";
+
+/** Outside the app, so they open in a new tab: the developer's portfolio and the source on GitHub. */
+const externalLinks = [
+  { href: PORTFOLIO_URL, label: "Developer" },
+  { href: GITHUB_URL, label: "GitHub" },
+];
 
 const navLinks = [
   { path: "/", label: "Home" },
@@ -60,7 +66,19 @@ export default function NavBar() {
             </Link>
           ))}
 
-          <DeveloperMenu />
+          {externalLinks.map(({ href, label }) => (
+            <a
+              key={label}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-0.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {label}
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          ))}
 
           {mounted && (
             <Button
@@ -111,18 +129,16 @@ export default function NavBar() {
               {label}
             </Link>
           ))}
-          <p className="px-3 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Developer
-          </p>
-          {DEVELOPER_LINKS.map(({ href, label }) => (
+          {externalLinks.map(({ href, label }) => (
             <a
               key={label}
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="block px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50"
+              className="flex items-center gap-1 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50"
             >
               {label}
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="sr-only"> (opens in a new tab)</span>
             </a>
           ))}

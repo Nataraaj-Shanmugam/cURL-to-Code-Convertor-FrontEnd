@@ -31,11 +31,17 @@ describe("ExamplesPicker", () => {
 
   it("marks the example that is already in the input", () => {
     const loaded = EXAMPLE_CURLS[2]!;
-    renderWithProviders(<ExamplesPicker onUse={() => {}} loadedCurl={loaded.curl} />);
+    renderWithProviders(<ExamplesPicker onUse={() => {}} loadedCurls={[loaded.curl]} />);
     expect(screen.getByRole("button", { name: new RegExp(`${loaded.label}$`) })).toHaveAttribute(
       "aria-pressed",
       "true"
     );
     expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1);
+  });
+
+  it("marks every example that is in a box, with several boxes", () => {
+    const [a, b] = [EXAMPLE_CURLS[0]!, EXAMPLE_CURLS[3]!];
+    renderWithProviders(<ExamplesPicker onUse={() => {}} loadedCurls={[a.curl, b.curl]} />);
+    expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(2);
   });
 });

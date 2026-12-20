@@ -283,55 +283,55 @@ describe("CurlPlayground", () => {
       expect(updatedTextareas[1].value).toContain("POST");
     });
 
-    it("should hide templates when all entries are filled in multi-mode", async () => {
+    it("keeps the examples after every box is filled with examples, as with one box (bug fix)", async () => {
       renderWithProviders(<CurlPlayground />);
-
-      // Add a second entry
       await clickAddEntry();
 
-      // Fill first via example
-      await useExample(user, "GET Request");
-      expect(screen.getByText("Start from an example")).toBeInTheDocument();
-
-      // Fill second via example
-      await useExample(user, "POST with JSON Body");
-
-      // Now all entries are filled — templates should be hidden
-      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
-    });
-
-    it("should show templates again when a filled entry is cleared in multi-mode", async () => {
-      renderWithProviders(<CurlPlayground />);
-
-      await clickAddEntry();
-
-      // Fill both entries
       await useExample(user, "GET Request");
       await useExample(user, "POST with JSON Body");
-      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
 
-      // Clear first textarea
-      const textareas = screen.getAllByRole("textbox");
-      await user.clear(textareas[0]);
-
-      // Templates should reappear
+      // Both boxes hold untouched examples: the list stays, with both chips marked.
       expect(screen.getByText("Start from an example")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /GET Request$/ })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      expect(screen.getByRole("button", { name: /POST with JSON Body$/ })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+
+      // A third pick swaps the last example rather than adding a box.
+      await useExample(user, "DELETE Request");
+      const boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(boxes).toHaveLength(2);
+      expect(boxes[0]!.value).toContain("posts/1");
+      expect(boxes[1]!.value).toContain("curl -X DELETE");
+
+      // Picking an example that is already in a box changes nothing.
+      await useExample(user, "GET Request");
+      expect(screen.getAllByRole("textbox")).toHaveLength(2);
     });
 
-    it("should show templates when a new empty entry is added after all are filled", async () => {
+    it("hides the examples once every box holds the user's own commands, and shows them for an empty box", async () => {
       renderWithProviders(<CurlPlayground />);
-
       await clickAddEntry();
-
-      // Fill both entries
       await useExample(user, "GET Request");
       await useExample(user, "DELETE Request");
+
+      // Editing both makes them the user's commands: the list closes.
+      const textareas = screen.getAllByRole("textbox");
+      await user.type(textareas[0]!, " -v");
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
+      await user.type(textareas[1]!, " -v");
       expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
 
-      // Add a new empty entry
+      // An empty box brings it back.
+      await user.clear(textareas[0]!);
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
+      await user.type(textareas[0]!, "curl https://a.test");
+      expect(screen.queryByText("Start from an example")).not.toBeInTheDocument();
       await clickAddEntry();
-
-      // Templates should reappear (new entry is empty)
       expect(screen.getByText("Start from an example")).toBeInTheDocument();
     });
 
@@ -666,7 +666,12 @@ describe("CurlPlayground", () => {
       expect((boxes[1] as HTMLTextAreaElement).value).toContain(
         "jsonplaceholder.typicode.com/posts/1"
       );
-      // The list stays open after use; the Examples button closes it.
+      // The new box holds an untouched example, so the list stays (with one box or several) and a second pick
+      // swaps it; once it is edited the Examples button is back, still open as the user left it, and closes it.
+      expect(screen.getByText("Start from an example")).toBeInTheDocument();
+      await useExample(user, "DELETE Request");
+      expect(screen.getAllByRole("textbox")).toHaveLength(2);
+      await user.type(screen.getAllByRole("textbox")[1]!, " -v");
       const toggle = screen.getByRole("button", { name: "Examples" });
       expect(toggle).toHaveAttribute("aria-expanded", "true");
       await user.click(toggle);

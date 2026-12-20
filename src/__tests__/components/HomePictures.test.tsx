@@ -39,4 +39,21 @@ describe("Home pictures", () => {
     expect(stack.querySelectorAll(".animate-cycle-5")).toHaveLength(5);
     expect(stack.querySelectorAll(".cycle-first")).toHaveLength(1);
   });
+
+  it("one-click download: a Download All button over a .zip whose files check in one by one", () => {
+    const { getByText } = render(<Showcase3D />);
+    const tile = getByText("One-click download").closest("li")!;
+    expect(tile).toHaveTextContent("Download All");
+    expect(tile).toHaveTextContent("api-tests.zip");
+    const rows = tile.querySelectorAll(".animate-zip-file");
+    expect([...rows].map((r) => r.textContent)).toEqual([
+      "ApiTest.java",
+      "pom.xml",
+      "testng.xml",
+      ".env.example",
+    ]);
+    expect(tile.querySelector(".animate-zip-fill")).not.toBeNull();
+    // The picture is decorative.
+    expect(tile.querySelector('[aria-hidden="true"]')).toContainElement(rows[0] as HTMLElement);
+  });
 });

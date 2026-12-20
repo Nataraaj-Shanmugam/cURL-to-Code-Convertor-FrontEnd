@@ -40,15 +40,21 @@ const EXAMPLE_TEXTS = new Set<string>(EXAMPLE_CURLS.map((e) => e.curl));
 const MOD = modifierKey();
 const KBD_CLASS = "font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border";
 
+/** A box holding an example nobody has edited. */
+const isUntouchedExample = (e: Entry) => EXAMPLE_TEXTS.has(e.value.trim());
+
 /**
- * Where an example goes: the first empty box; else it replaces an untouched example in a single box; else it
- * is added as another command, so nothing the user typed is lost.
+ * Where an example goes, the same with one box or several: nowhere if it is already in a box; else the first
+ * empty box; else it replaces the last box holding an untouched example (a swap); else it is added as another
+ * command, so nothing the user typed is lost.
  */
 function placeExample(prev: Entry[], curl: string): Entry[] {
+  if (prev.some((e) => e.value.trim() === curl)) return prev;
   const emptyIdx = prev.findIndex((e) => !e.value.trim());
   if (emptyIdx !== -1) return prev.map((e, i) => (i === emptyIdx ? { ...e, value: curl } : e));
-  if (prev.length === 1 && EXAMPLE_TEXTS.has(prev[0]!.value.trim()))
-    return [{ ...prev[0]!, value: curl }];
+  let swapIdx = prev.length - 1;
+  while (swapIdx >= 0 && !isUntouchedExample(prev[swapIdx]!)) swapIdx--;
+  if (swapIdx !== -1) return prev.map((e, i) => (i === swapIdx ? { ...e, value: curl } : e));
   return [...prev, createEntry(curl)];
 }
 
@@ -215,12 +221,10 @@ function CurlPlayground() {
 
   const allEmpty = entries.every((e) => !e.value.trim());
   const hasEmpty = entries.some((e) => !e.value.trim());
-  // A box holding an example nobody has edited keeps the list open, so a wrong pick is one tap to swap.
-  const untouchedExample =
-    entries.length === 1 && EXAMPLE_TEXTS.has(entries[0]!.value.trim())
-      ? entries[0]!.value.trim()
-      : null;
-  const examplesAlwaysShown = allEmpty || (isMulti && hasEmpty) || untouchedExample !== null;
+  // Any box holding an example nobody has edited keeps the list open, with one box or several, so a wrong
+  // pick is one tap to swap.
+  const loadedExamples = entries.filter(isUntouchedExample).map((e) => e.value.trim());
+  const examplesAlwaysShown = allEmpty || (isMulti && hasEmpty) || loadedExamples.length > 0;
 
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6 bg-grid min-h-[calc(100vh-12rem)]">
@@ -437,7 +441,7 @@ function CurlPlayground() {
         <div className="space-y-2" id="playground-examples">
           <p className="text-xs font-medium text-muted-foreground">Start from an example</p>
           <ExamplesPicker
-            loadedCurl={untouchedExample}
+            loadedCurls={loadedExamples}
             onUse={(curl) => setEntries((prev) => placeExample(prev, curl))}
           />
         </div>

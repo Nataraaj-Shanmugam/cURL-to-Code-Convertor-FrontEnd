@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Footer from '@/components/layout/Footer';
 import NavBar from '@/components/layout/NavBar';
@@ -16,17 +16,13 @@ describe('Footer', () => {
   });
 });
 
-describe('Developer menu in the nav bar', () => {
-  it('opens to the portfolio and GitHub, each in a new tab, and closes on Escape', async () => {
-    const user = userEvent.setup();
+describe('Developer and GitHub in the nav bar', () => {
+  it('are two separate links, each opening in a new tab', () => {
     renderWithProviders(<NavBar />);
-    const button = screen.getByRole('button', { name: 'Developer' });
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    await user.click(button);
-    expect(button).toHaveAttribute('aria-expanded', 'true');
-
-    const site = screen.getAllByRole('link', { name: /Portfolio/ })[0]!;
-    const github = screen.getAllByRole('link', { name: /GitHub/ })[0]!;
+    const banner = screen.getByRole('banner');
+    expect(screen.queryByRole('button', { name: 'Developer' })).toBeNull();
+    const site = within(banner).getByRole('link', { name: /^Developer/ });
+    const github = within(banner).getByRole('link', { name: /^GitHub/ });
     expect(site).toHaveAttribute('href', 'https://nataraaj-shanmugam.github.io/');
     expect(github).toHaveAttribute('href', expect.stringMatching(/^https:\/\/github\.com\/Nataraaj-Shanmugam\//));
     for (const external of [github, site]) {
@@ -34,32 +30,14 @@ describe('Developer menu in the nav bar', () => {
       expect(external.getAttribute('rel')).toContain('noopener');
       expect(external).toHaveAccessibleName(expect.stringContaining('opens in a new tab'));
     }
-
-    await user.keyboard('{Escape}');
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    expect(button).toHaveFocus();
   });
 
-  it('closes on a click outside it', async () => {
-    const user = userEvent.setup();
-    renderWithProviders(
-      <>
-        <NavBar />
-        <p>outside</p>
-      </>
-    );
-    const button = screen.getByRole('button', { name: 'Developer' });
-    await user.click(button);
-    expect(button).toHaveAttribute('aria-expanded', 'true');
-    await user.click(screen.getByText('outside'));
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('lists the developer links in the mobile menu too', async () => {
+  it('are listed in the mobile menu too', async () => {
     const user = userEvent.setup();
     renderWithProviders(<NavBar />);
+    expect(screen.getAllByRole('link', { name: /^Developer/ })).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Toggle menu' }));
-    expect(screen.getAllByRole('link', { name: /Portfolio/ }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('link', { name: /GitHub/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: /^Developer/ })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: /^GitHub/ })).toHaveLength(2);
   });
 });

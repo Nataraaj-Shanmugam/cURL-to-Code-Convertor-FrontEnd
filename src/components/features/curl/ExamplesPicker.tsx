@@ -5,8 +5,8 @@ import { EXAMPLE_CURLS } from "@/constants/curl";
 interface ExamplesPickerProps {
   /** Called with the full cURL text of the example the person chose. */
   onUse: (curl: string) => void;
-  /** The example already in the input, untouched; its chip shows as chosen. */
-  loadedCurl?: string | null;
+  /** Examples already in the input boxes, untouched; their chips show as chosen. */
+  loadedCurls?: readonly string[];
 }
 
 /**
@@ -14,11 +14,11 @@ interface ExamplesPickerProps {
  * whole command can be read, so there is no separate preview. Tapping another chip while an
  * untouched example is in the input swaps it (the playground decides where an example goes).
  */
-export default function ExamplesPicker({ onUse, loadedCurl = null }: ExamplesPickerProps) {
+export default function ExamplesPicker({ onUse, loadedCurls = [] }: ExamplesPickerProps) {
   return (
     <ul aria-label="Example commands" className="flex flex-wrap gap-2">
       {EXAMPLE_CURLS.map((item) => {
-        const chosen = item.curl === loadedCurl;
+        const chosen = loadedCurls.includes(item.curl);
         return (
           <li key={item.label}>
             <button
