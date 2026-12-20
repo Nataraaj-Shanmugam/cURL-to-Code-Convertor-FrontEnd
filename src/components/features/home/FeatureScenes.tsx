@@ -10,10 +10,10 @@ import { MethodBadge } from "@/components/ui/method-badge";
 
 const MONO = "font-mono text-[11px] leading-[1.15rem]";
 
-function Back({ children, className = "" }: { children: ReactNode; className?: string }) {
+function Back({ children, className = "p-3" }: { children: ReactNode; className?: string }) {
   return (
     <div
-      className={`rounded-lg border border-border bg-card/95 p-3 shadow-md [transform:translateZ(0)] ${className}`}
+      className={`rounded-lg border border-border bg-card/95 shadow-md [transform:translateZ(0)] ${className}`}
     >
       {children}
     </div>
@@ -31,7 +31,7 @@ function Front({
 }) {
   return (
     <div
-      className={`absolute rounded-lg border border-primary/30 bg-card shadow-xl shadow-primary/10 transition-transform duration-500 [transform:translateZ(var(--lift,28px))] ${className}`}
+      className={`absolute rounded-lg border border-primary/30 bg-card shadow-xl shadow-primary/10 [transform:translateZ(var(--lift,28px))] ${className}`}
       style={style}
     >
       {children}
@@ -41,7 +41,7 @@ function Front({
 
 function Window({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Back className="p-0">
+    <Back className="">
       <div className="flex items-center gap-1.5 border-b border-border px-3 py-1.5">
         <span className="h-2 w-2 rounded-full bg-red-400/80" />
         <span className="h-2 w-2 rounded-full bg-amber-400/80" />
@@ -117,14 +117,14 @@ export function TestsScene() {
           .when().post(&quot;/users&quot;){"\n"}
           .then().log().all(){"\n"}
           {"      "}
-          <span className="text-foreground">.statusCode(201)</span>;
+          <span className="text-foreground">.statusCode(200)</span>;
         </pre>
       </Window>
       <Front className="-bottom-5 right-3 flex items-center gap-2 border-success/40 px-2.5 py-1.5">
         <CheckCircle2 className="h-4 w-4 text-success" />
         <span className={`${MONO} text-foreground`}>createUser</span>
         <span className="rounded bg-success/15 px-1.5 font-mono text-[10px] font-semibold text-success">
-          201 · 142 ms
+          200 · 142 ms
         </span>
       </Front>
     </div>
@@ -147,6 +147,11 @@ export function JsonScene() {
           <div className="flex items-center gap-1 pl-4">
             <ChevronDown className="h-3 w-3 text-muted-foreground" />
             <span className="text-primary">address</span>
+          </div>
+          <div className="pl-8">
+            <span className="rounded bg-primary/10 px-1 text-foreground">
+              city: &quot;Chennai&quot;
+            </span>
           </div>
           <div className="pl-8 text-muted-foreground">zip: &quot;600001&quot;</div>
           <div className="pl-4 text-muted-foreground">tags: [2]</div>
@@ -192,15 +197,15 @@ export function SecretsScene() {
 export function BuildScene() {
   const files = [
     { name: "pom.xml", line: "<artifactId>rest-assured</artifactId>" },
-    { name: "package.json", line: '"@playwright/test": "^1.50"' },
-    { name: "requirements.txt", line: "pytest==8.3\nrequests==2.32" },
+    { name: "package.json", line: '"@playwright/test": "^1.66.0"' },
+    { name: "requirements.txt", line: "requests>=2.32,<3\npytest>=8" },
   ];
   return (
     <div className="relative h-36 [transform-style:preserve-3d]">
       {files.map((f, i) => (
         <div
           key={f.name}
-          className="absolute left-0 right-0 rounded-lg border border-border bg-card p-2.5 shadow-lg transition-transform duration-500"
+          className="absolute left-0 right-0 rounded-lg border border-border bg-card p-2.5 shadow-lg"
           style={{
             top: `${i * 34}px`,
             transform: `translateZ(calc(var(--lift, 28px) * ${i * 0.6}))`,

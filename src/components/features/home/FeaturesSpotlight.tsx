@@ -99,7 +99,7 @@ export default function FeaturesSpotlight({ labelledBy }: { labelledBy: string }
           {...hoverProps()}
         >
           <div className="relative w-full max-w-[25rem] [transform-style:preserve-3d] [transform:rotateX(6deg)_rotateY(-12deg)]">
-            <div className="absolute inset-0 rounded-2xl border border-border bg-card/60 [transform:translate3d(20px,-16px,-60px)]" />
+            <div className="absolute inset-0 rounded-2xl border border-border bg-card/60 [transform:translate3d(10px,-10px,-60px)] lg:[transform:translate3d(20px,-16px,-60px)]" />
             <div className="relative rounded-2xl border border-primary/30 bg-card p-5 pb-9 shadow-2xl [transform-style:preserve-3d]">
               <div className="mb-3 flex items-center gap-2 text-muted-foreground">
                 <CurrentIcon className="h-4 w-4 text-primary" />
@@ -121,7 +121,7 @@ export default function FeaturesSpotlight({ labelledBy }: { labelledBy: string }
             {FEATURE_ITEMS.map((f, i) => (
               <p
                 key={f.id}
-                aria-hidden={i !== active}
+                aria-hidden={i !== active || undefined}
                 className={`text-center text-sm leading-relaxed text-muted-foreground [grid-area:1/1] sm:text-base ${i === active ? "" : "invisible"}`}
               >
                 {f.line}
@@ -137,7 +137,7 @@ export default function FeaturesSpotlight({ labelledBy }: { labelledBy: string }
                   ? "Move through the features automatically"
                   : "Stop moving through the features"
               }
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               {paused ? (
                 <Play className="h-4 w-4" aria-hidden="true" />

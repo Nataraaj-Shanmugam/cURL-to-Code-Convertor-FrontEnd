@@ -99,7 +99,7 @@ export default function Home() {
             </p>
           </div>
           <Suspense
-            fallback={<div className="h-[39rem] sm:h-[37rem] lg:h-[23rem]" aria-hidden="true" />}
+            fallback={<div className="h-[38rem] sm:h-[36rem] lg:h-[23rem]" aria-hidden="true" />}
           >
             <FeaturesSpotlight labelledBy="powerful-features" />
           </Suspense>
