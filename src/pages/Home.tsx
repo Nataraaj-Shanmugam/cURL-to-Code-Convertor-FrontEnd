@@ -82,7 +82,7 @@ export default function Home() {
             </p>
           </div>
           <Suspense
-            fallback={<div className="min-h-[85rem] md:min-h-[27rem]" aria-hidden="true" />}
+            fallback={<div className="min-h-[40rem] lg:min-h-[30rem]" aria-hidden="true" />}
           >
             <Showcase3D />
           </Suspense>

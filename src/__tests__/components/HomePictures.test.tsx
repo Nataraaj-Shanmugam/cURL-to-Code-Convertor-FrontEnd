@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, within } from "@testing-library/react";
 import HeroStack3D from "@/components/features/home/HeroStack3D";
 import Showcase3D from "@/components/features/home/Showcase3D";
+import { LIVE_CURLS, LIVE_LANGUAGES, tokenize } from "@/components/features/home/liveToolScript";
 import { TARGET_SNIPPETS } from "@/components/features/home/targetSnippets";
 import { HOW_IT_WORKS_STEPS } from "@/components/features/home/HowItWorks";
 import HowItWorksRing, { RING_MS } from "@/components/features/home/HowItWorksRing";
@@ -26,72 +27,150 @@ describe("Home pictures", () => {
     expect(container.querySelectorAll(".cycle-first")).toHaveLength(4);
   });
 
-  it("suites stage: three stations in order, each caption readable and each picture hidden", () => {
-    const { getByTestId } = render(<Showcase3D />);
-    const stage = getByTestId("suites-stage");
-    const list = within(stage).getByRole("list");
-    // Only the three stations are list items to assistive technology; the dots between them are hidden.
-    const stations = within(list).getAllByRole("listitem");
-    expect(stations.map((s) => within(s).getByRole("heading", { level: 3 }).textContent)).toEqual([
-      "Many APIs at once",
-      "Five languages",
-      "One-click download",
-    ]);
-    const flows = list.querySelectorAll(':scope > li[aria-hidden="true"]');
-    expect(flows).toHaveLength(2);
-    // Each picture's moving parts sit inside the hidden picture.
-    const parts = [".animate-layer-breathe", ".animate-drum-turn", ".animate-file-drop"];
-    stations.forEach((station, i) => {
-      const picture = station.querySelector('[aria-hidden="true"]')!;
-      const part = station.querySelector(parts[i]!) as HTMLElement;
-      expect(picture).toContainElement(part);
+  describe("built for whole API suites: the live tool window", () => {
+    const setMotion = (reduce: boolean) => {
+      window.matchMedia = ((q: string) => ({
+        matches: reduce && q.includes("reduce"),
+        media: q,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as typeof window.matchMedia;
+    };
+    const original = window.matchMedia;
+    const shown = (c: HTMLElement) =>
+      (c.querySelector("[data-page][data-on]") as HTMLElement | null)?.dataset.page;
+    const lit = (c: HTMLElement) =>
+      [...c.querySelectorAll(".live-point")].findIndex((p) => p.hasAttribute("data-on"));
+    const live = (c: HTMLElement, name: string) =>
+      c.querySelector<HTMLElement>(`[data-live="${name}"]`)!;
+
+    it("keeps the three points readable beside a window hidden from assistive technology", () => {
+      const { getByTestId, getAllByRole } = render(<Showcase3D />);
+      expect(getByTestId("live-tool")).toHaveAttribute("aria-hidden", "true");
+      const items = getAllByRole("listitem");
+      expect(items.map((li) => within(li).getByRole("heading", { level: 3 }).textContent)).toEqual([
+        "Many APIs at once",
+        "Five languages",
+        "One-click download",
+      ]);
+      expect(items[2]).toHaveTextContent("mvn test or gradle test");
     });
-    expect(stations[2]).toHaveTextContent("mvn test or gradle test");
-  });
 
-  it("five languages: a drum with one language on each face, REST Assured at the front at rest", () => {
-    const { getByText } = render(<Showcase3D />);
-    const station = getByText("Five languages").closest("li")!;
-    const drum = station.querySelector(".animate-drum-turn")!;
-    const faces = [...drum.children] as HTMLElement[];
-    expect(faces.map((f) => f.textContent)).toEqual([
-      "REST Assured",
-      "Java HttpClient",
-      "Playwright TS",
-      "Playwright Java",
-      "pytest",
-    ]);
-    // Five faces 72 degrees apart; the drum rests at 0, so the first face is in front without animation.
-    expect(faces.map((f) => f.style.transform.match(/rotateX\((-?\d+)deg\)/)?.[1])).toEqual([
-      "0",
-      "-72",
-      "-144",
-      "-216",
-      "-288",
-    ]);
-    expect((drum as HTMLElement).style.transform).toBe("rotateX(0deg)");
-  });
+    it("with reduced motion, shows the finished result and nothing moves", () => {
+      setMotion(true);
+      vi.useFakeTimers();
+      try {
+        const { container } = render(<Showcase3D />);
+        act(() => vi.advanceTimersByTime(20000));
+        expect(shown(container)).toBe("result");
+        expect(lit(container)).toBe(2);
+        expect(live(container, "pointer")).not.toBeVisible();
+        const typed = [...container.querySelectorAll('[data-live="term"]')].map(
+          (t) => t.firstElementChild!.textContent
+        );
+        expect(typed).toEqual([...LIVE_CURLS]);
+        expect(container.querySelector(".live-caret:not([hidden])")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+        window.matchMedia = original;
+      }
+    });
 
-  it("one-click download: the project's files drop one by one into an api-tests.zip box", () => {
-    const { getByText } = render(<Showcase3D />);
-    const station = getByText("One-click download").closest("li")!;
-    expect(station).toHaveTextContent("api-tests.zip");
-    const files = [...station.querySelectorAll<HTMLElement>(".animate-file-drop")];
-    expect(files.map((f) => f.textContent)).toEqual([
-      "ApiTest.java",
-      "pom.xml",
-      "build.gradle",
-      ".env.example",
-    ]);
-    expect(files.map((f) => f.style.getPropertyValue("--i"))).toEqual(["0", "1", "2", "3"]);
-  });
+    it("plays the tool: types the commands, parses, runs down the five languages and downloads the .zip", async () => {
+      setMotion(false);
+      vi.useFakeTimers();
+      try {
+        const { container } = render(<Showcase3D />);
+        const seen = new Set<string>();
+        const typedAll = () =>
+          [...container.querySelectorAll('[data-live="term"]')].every(
+            (t, i) => t.firstElementChild!.textContent === LIVE_CURLS[i]
+          );
+        for (let t = 0; t < 26000; t += 100) {
+          await act(() => vi.advanceTimersByTimeAsync(100));
+          const page = shown(container);
+          seen.add(`${page}:${lit(container)}`);
+          if (page === "play" && typedAll()) seen.add("typed");
+          if (page === "generate") seen.add(`lang:${live(container, "selected").textContent}`);
+          if (live(container, "download").hasAttribute("data-on"))
+            seen.add(`dl:${live(container, "download-state").textContent}`);
+        }
+        expect([...seen]).toEqual(
+          expect.arrayContaining([
+            "play:0",
+            "typed",
+            "batch:0",
+            "generate:1",
+            "result:2",
+            "dl:Done",
+            ...LIVE_LANGUAGES.map((l) => `lang:${l.name}`),
+          ])
+        );
+        // Each language's preview shows only while it is picked.
+        expect(container.querySelectorAll('[data-live="preview"]:not([hidden])')).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
 
-  it("many APIs: request cards in layers over the sources they come from", () => {
-    const { getByText } = render(<Showcase3D />);
-    const station = getByText("Many APIs at once").closest("li")!;
-    const cards = station.querySelectorAll(".animate-layer-breathe");
-    expect(cards).toHaveLength(4);
-    for (const source of ["cURL", "Postman", "OpenAPI"]) expect(station).toHaveTextContent(source);
+    it("waits while it is off screen", async () => {
+      class OffScreen {
+        constructor(private cb: IntersectionObserverCallback) {}
+        observe(el: Element) {
+          this.cb(
+            [{ isIntersecting: false, target: el } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver
+          );
+        }
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return [];
+        }
+      }
+      const originalIO = globalThis.IntersectionObserver;
+      const swap = (v: typeof IntersectionObserver) => {
+        globalThis.IntersectionObserver = v;
+        window.IntersectionObserver = v;
+      };
+      swap(OffScreen as unknown as typeof IntersectionObserver);
+      setMotion(false);
+      vi.useFakeTimers();
+      try {
+        const { container, unmount } = render(<Showcase3D />);
+        await act(() => vi.advanceTimersByTimeAsync(10000));
+        expect(shown(container)).toBe("play");
+        expect(container.querySelector('[data-live="term"]')!.firstElementChild!.textContent).toBe(
+          ""
+        );
+        unmount();
+        await act(() => vi.advanceTimersByTimeAsync(5000));
+      } finally {
+        vi.useRealTimers();
+        swap(originalIO);
+      }
+    });
+
+    it("colours strings, comments, keywords and numbers in the code", () => {
+      expect(tokenize('// note\n@Test public void a() { get("/x", 200); }')).toEqual([
+        { text: "// note", kind: "c" },
+        { text: "\n" },
+        { text: "@Test", kind: "k" },
+        { text: " " },
+        { text: "public", kind: "k" },
+        { text: " " },
+        { text: "void", kind: "k" },
+        { text: " a() { get(" },
+        { text: '"/x"', kind: "s" },
+        { text: ", " },
+        { text: "200", kind: "n" },
+        { text: "); }" },
+      ]);
+    });
   });
 
   describe("how it works ring", () => {
