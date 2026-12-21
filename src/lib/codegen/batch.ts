@@ -21,7 +21,7 @@ import {
   type TestCase,
 } from "./targets/info";
 import { emitRestAssured } from "./emitters/restAssured";
-import { sanitizeJavaName } from "./java";
+import { JAVA_ENV_HELPER, sanitizeJavaName } from "./java";
 import { generatePom } from "./pom";
 import { pomOptions, restAssuredOptions } from "./index";
 import { testngSuiteFile } from "./targets/javaProject";
@@ -151,6 +151,9 @@ const POM_PROJECT = {
   description: "Automated REST API tests using REST Assured",
 };
 
+/** Whether a REST Assured method reads a secret through the class's env() helper. */
+const usesEnvHelper = (body: string): boolean => /\benv\("/.test(body);
+
 /** The generation config for one request of the batch. */
 export function batchItemConfig(job: BatchJob, item: BatchJobItem): CodeGenerationConfig {
   const s = job.settings;
@@ -222,7 +225,11 @@ export function generateBatchItem(
       secrets: job.settings.secretsAsEnv ? "env" : "inline",
       registry,
     });
-    const result = emitRestAssured(model, restAssuredOptions(item.parsed, config, format));
+    const result = emitRestAssured(model, {
+      ...restAssuredOptions(item.parsed, config, format),
+      // The assembled class declares env() once (environment, then .env).
+      envHelper: true,
+    });
     return {
       ok: true,
       name: item.name,
@@ -382,6 +389,7 @@ export function assembleBatch(
     `public class ${className} {`,
     "",
     methods.join("\n\n"),
+    ...(methods.some(usesEnvHelper) ? ["", ...JAVA_ENV_HELPER] : []),
     "}",
     "",
   ].join("\n");
@@ -403,8 +411,8 @@ function batchPom(job: BatchJob, formats: DataFormat[]): string {
 function envList(registry: SecretPart[]): string {
   return registry.length
     ? [
-        "# Environment variables the generated tests read. Set them before running them;",
-        "# never commit real values.",
+        "# Secrets the generated tests read. Set each one as an environment variable, or copy this file",
+        "# to .env in the folder you run the tests from and fill in the values. Never commit real values.",
         ...registry.map((secret) => `${secret.env}=`),
         "",
       ].join("\n")
@@ -432,6 +440,7 @@ function assemblePerRequest(
       `public class ${className} {`,
       "",
       result.body.replace(/^\n+|\n+$/g, ""),
+      ...(usesEnvHelper(result.body) ? ["", ...JAVA_ENV_HELPER] : []),
       "}",
       "",
     ].join("\n");

@@ -263,18 +263,27 @@ describe("secrets as environment variables", () => {
     const res = gen(curl, { secretsAsEnv: true });
     const out = res.generated_code!;
     expect(out).not.toContain(TOKEN);
-    expect(out).toContain(
-      'String apiToken = Objects.requireNonNull(System.getenv("API_TOKEN"), "Set the API_TOKEN environment variable");'
-    );
+    expect(out).toContain('String apiToken = env("API_TOKEN");');
+    // The full class declares env(): the environment first, then a .env file
+    expect(out).toContain("private static String env(String name) {");
+    expect(out).toContain('java.nio.file.Paths.get(".env")');
     expect(out).toContain('headers.put("Authorization", "Bearer " + apiToken);');
     expect(out).toContain('request.auth().preemptive().basic("bob", apiPassword);');
     expect(out).toContain('request.cookie("theme", "dark");');
-    expect(out).toContain("import java.util.Objects;");
+    expect(out).not.toContain("import java.util.Objects;");
     expect(out).toContain('.blacklistHeader("Authorization", "X-Api-Key")');
     // log().all() would print the secret query string and cookies
     expect(out).toContain("request.log().method().log().headers().log().body();");
     expect(res.env_example).toContain("API_TOKEN=\n");
     expect(res.env_example).not.toContain(TOKEN);
+  });
+
+  it("reads the environment directly in a method snippet, which goes into the user's own class", () => {
+    const out = code(curl, { secretsAsEnv: true, option: "method" });
+    expect(out).toContain(
+      'String apiToken = Objects.requireNonNull(System.getenv("API_TOKEN"), "Set the API_TOKEN environment variable");'
+    );
+    expect(out).not.toContain("private static String env(");
   });
 
   it("logs the parts without secrets in the given/when/then style", () => {
@@ -404,5 +413,60 @@ describe("javaValue", () => {
 
   it("gives null for an object in a mixed list", () => {
     expect(javaValue(new BodyObject(), "Object")).toBe("null");
+  });
+});
+
+describe("Content-Type and body encoding as curl sends them", () => {
+  const ENCODER = 'EncoderConfig.encoderConfig().defaultContentCharset("UTF-8")';
+  it("stops REST Assured adding a charset to form, XML and other non-JSON types", () => {
+    for (const curl of [
+      "curl https://api.example.com/f -H 'Content-Type: application/x-www-form-urlencoded' -d 'a=1&b=2'",
+      "curl -X PUT https://api.example.com/x -H 'Content-Type: application/xml' -d '<a>1</a>'",
+      "curl https://api.example.com/t -H 'Content-Type: text/plain' -d 'héllo'",
+    ]) {
+      for (const useFluentApi of [false, true]) {
+        const out = code(curl, { useFluentApi });
+        expect(out).toContain(ENCODER);
+        expect(out).toContain(".appendDefaultContentCharsetToContentTypeIfUndefined(false))");
+        expect(out).toContain("import io.restassured.config.EncoderConfig;");
+      }
+    }
+  });
+
+  it("leaves JSON, multipart, a type with its own charset and a bodyless request alone", () => {
+    for (const curl of [
+      "curl https://api.example.com/j -H 'Content-Type: application/json' -d '{\"a\":1}'",
+      "curl https://api.example.com/m -F 'name=x'",
+      "curl https://api.example.com/c -H 'Content-Type: text/plain; charset=UTF-8' -d 'x'",
+      "curl https://api.example.com/g",
+    ])
+      expect(code(curl)).not.toContain("EncoderConfig");
+  });
+
+  it("re-applies -k in a method snippet whose only config is the encoder", () => {
+    const out = code(
+      "curl -k https://api.example.com/x -H 'Content-Type: application/xml' -d '<a/>'",
+      {
+        option: "method",
+      }
+    );
+    expect(out).toContain(ENCODER);
+    expect(out).toContain(".sslConfig(SSLConfig.sslConfig().relaxedHTTPSValidation())");
+  });
+});
+
+describe("XML responses", () => {
+  it("leaves the XML assertion as a commented example, so a JSON or empty response does not fail the test", () => {
+    const curl =
+      "curl -X PUT https://api.example.com/x -H 'Content-Type: application/xml' -d '<a>1</a>'";
+    for (const useFluentApi of [false, true]) {
+      const out = code(curl, { useFluentApi });
+      expect(out).toContain(
+        '// Assert.assertNotNull(response.xmlPath().get(""), "XML response should not be null");'
+      );
+      expect(out).not.toMatch(/^\s*Assert\.assertNotNull\(.*xmlPath/m);
+      expect(out).not.toContain("XmlPath xmlPath");
+      expect(out).not.toContain("import io.restassured.path.xml.XmlPath;");
+    }
   });
 });

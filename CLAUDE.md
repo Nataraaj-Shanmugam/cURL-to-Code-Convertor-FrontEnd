@@ -49,7 +49,7 @@ Each route's title, description, canonical URL and robots tag come from `src/lib
 **Parsing and generation** (all in the browser):
 - `src/lib/curl/` — tokenizer and parser, a port of the 3.0 back end's. `src/lib/utils/parseCurlBatch.ts` wraps it for one or many commands and never throws.
 - `src/lib/codegen/` — request model (`model.ts`), REST Assured emitter (`emitters/restAssured.ts`), POJO and POM generators, batch generation (`batch.ts`, `runBatch.ts`). `generateResponse()` returns the 3.0 back end's response shape.
-- `src/lib/codegen/targets/` — the other four targets (`javaHttpClient`, `playwrightTs`, `playwrightJava`, `pytest`), their shared helpers (`common.ts`) and the target list (`info.ts`). CI compiles and runs every target's output against a mock server (`scripts/targets/`).
+- `src/lib/codegen/targets/` — the other four targets (`javaHttpClient`, `playwrightTs`, `playwrightJava`, `pytest`), their shared helpers (`common.ts`) and the target list (`info.ts`). CI builds what Download All saves for every target (REST Assured included) with Maven, Gradle, npm and pytest, and runs it against a mock server (`scripts/targets/`), also with the secrets only in a `.env` file. Java projects download as one .zip in Maven layout with a `build.gradle` (`src/lib/utils/gradle.ts`).
 - Build-time CSP: `scripts/cspMeta.ts` adds `connect-src 'self'; script-src 'self'` as a meta tag to production builds.
 
 **Deployment:** merging into `master` does not deploy. `preprod` builds a Vercel preview, and the live site changes only when that deployment is promoted to Production (see `docs/RELEASE.md`). `master` gets one squashed commit per release.

@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MASK, redactText } from "@/lib/utils/redaction";
 import {
-  downloadAllFiles,
   downloadTextFile,
+  ENV_FILE_HINT,
   ENV_FILE_NAME,
+  downloadPlan,
   resultFiles,
   type GeneratedResult,
   type ResultTab,
@@ -56,17 +57,24 @@ export default function ResultPanel({
   const redact = (text: string, placeholder?: string) =>
     redactText(text, { knownSecrets: secretValues, ...(placeholder ? { placeholder } : {}) });
 
-  // A target other than REST Assured names its own files; REST Assured's tabs are built from its fields.
-  const tabs: { id: ResultTab; label: string }[] = result.files
-    ? result.files.map((f) => ({ id: f.tab, label: f.label ?? f.name }))
-    : [{ id: "test", label: testTabLabel }];
-  if (!result.files) {
-    if (result.pojoCode) tabs.push({ id: "pojo", label: "POJO Classes" });
-    if (result.pomXml)
-      tabs.push({ id: "pom", label: result.pomIsFull ? "pom.xml" : "Dependencies (pom.xml)" });
-    if (result.testngXml) tabs.push({ id: "testng", label: "testng.xml" });
-    if (result.envExample) tabs.push({ id: "env", label: ENV_FILE_NAME });
-  }
+  // One tab per file. A target other than REST Assured labels its own files; REST Assured's labels are set here.
+  const restAssuredLabel = (f: (typeof files)[number]): string =>
+    f.tab === "test"
+      ? testTabLabel
+      : f.tab === "pojo"
+        ? "POJO Classes"
+        : f.tab === "pom"
+          ? result.pomIsFull
+            ? "pom.xml"
+            : "Dependencies (pom.xml)"
+          : f.tab === "env"
+            ? ENV_FILE_NAME
+            : f.name;
+  const tabs: { id: ResultTab; label: string }[] = files.map((f) => ({
+    id: f.tab,
+    label: result.files ? (f.label ?? f.name) : restAssuredLabel(f),
+  }));
+  const plan = useMemo(() => downloadPlan(result, zipName), [result, zipName]);
 
   // A new result may not have the tab that was open (a REST Assured POJO tab, say): show its test file then.
   const file = files.find((f) => f.tab === activeTab) ?? files[0];
@@ -96,16 +104,16 @@ export default function ResultPanel({
   const forDownload = (content: string) => (redactDownload ? redact(content) : content);
   const downloadOne = () => file && downloadTextFile(file.name, forDownload(file.content));
   const downloadAll = () => {
-    if (zipName) {
+    if (plan.zip) {
       downloadZip(
-        zipName,
-        downloadAllFiles(result).map((f) => ({ name: f.name, content: forDownload(f.content) }))
+        plan.zip,
+        plan.files.map((f) => ({ name: f.path, content: forDownload(f.content) }))
       );
       return;
     }
-    downloadAllFiles(result).forEach((f, i) => {
+    plan.files.forEach((f, i) => {
       // Browsers drop a burst of programmatic downloads, so space them out.
-      setTimeout(() => downloadTextFile(f.name, forDownload(f.content)), i * 200);
+      setTimeout(() => downloadTextFile(f.path, forDownload(f.content)), i * 200);
     });
   };
 
@@ -121,7 +129,9 @@ export default function ResultPanel({
     (tabId === "testng"
       ? result.testngHint
       : tabId === "env"
-        ? "The test reads these environment variables instead of keeping the secrets in the code. Set each one before you run the tests."
+        ? result.option === "method" && !result.files && !result.testCode.includes(" env(")
+          ? "The method reads these environment variables instead of keeping the secrets in the code. Set each one before you run the test."
+          : ENV_FILE_HINT
         : undefined);
   const shown = hasSecrets && !revealed ? masked : raw;
 
@@ -216,10 +226,10 @@ export default function ResultPanel({
               Download
             </Button>
           )}
-          {downloadAllFiles(result).length > 1 && (
+          {plan.files.length > 1 && (
             <Button variant="outline" size="sm" onClick={downloadAll}>
               <DownloadCloud className="w-4 h-4 mr-2" />
-              {zipName ? "Download All (.zip)" : "Download All"}
+              {plan.zip ? "Download All (.zip)" : "Download All"}
             </Button>
           )}
         </div>
@@ -232,7 +242,9 @@ export default function ResultPanel({
             />
             Redact secrets in downloaded files
             <span className="text-xs text-muted-foreground">
-              (off: files contain the real values so the tests can run)
+              {result.envExample
+                ? "(off: values written in the code stay as they are; secrets read from the environment are never in the files)"
+                : "(off: files contain the real values so the tests can run)"}
             </span>
           </label>
         )}

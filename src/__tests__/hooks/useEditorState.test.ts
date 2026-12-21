@@ -15,6 +15,26 @@ describe('parseBodyData (normalisation)', () => {
     expect(parseBodyData(form).data).toBe('a=1&b=2');
   });
 
+  it('keeps a JSON body as text when a number would lose digits as a JavaScript number', () => {
+    for (const body of [
+      '{"id":12345678901234567890,"ratio":0.1}',
+      '{"ids":[1,-9007199254740993]}',
+      '{"amount":0.12345678901234567890}',
+      '{"amount":10.0}',
+      '{"n":1e2}',
+      '{"b":1,"2":2}',
+      '{"b":1,"\\u0032":2}',
+    ]) {
+      const parsed = { ...mockParsedCurl, data: body } as unknown as ParsedCurl;
+      expect(parseBodyData(parsed).data).toBe(body);
+    }
+  });
+
+  it('still parses a JSON body whose numbers fit a JavaScript number', () => {
+    const parsed = { ...mockParsedCurl, data: '{"1":"a","id":9007199254740991,"ratio":0.1,"n":-2.5,"b":2}' } as unknown as ParsedCurl;
+    expect(parseBodyData(parsed).data).toEqual({ id: 9007199254740991, ratio: 0.1, n: -2.5, 1: 'a', b: 2 });
+  });
+
   it('keeps a JSON scalar string (not an object) as a string', () => {
     const scalar = { ...mockParsedCurl, data: '42' } as unknown as ParsedCurl;
     expect(parseBodyData(scalar).data).toBe('42');

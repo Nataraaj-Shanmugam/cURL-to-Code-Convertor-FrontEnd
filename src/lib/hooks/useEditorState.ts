@@ -4,6 +4,7 @@ import { deepEqual } from "@/lib/utils/deepEqual";
 import { type FieldPath, toPathId } from "@/lib/utils/fieldPath";
 import { normalizeParsedCurl, syncRequestUrl } from "@/lib/utils/requestUrl";
 import { isLargeBody } from "@/lib/utils/bodySize";
+import { jsonLosesDigits } from "@/lib/codegen/values";
 
 interface EditingState {
   [key: string]: boolean;
@@ -25,14 +26,16 @@ const MAX_HISTORY = 50;
 
 // Load-time normalisation: fill in url/base_url/endpoint/query_params the parser left out (see
 // normalizeParsedCurl), and if body data is a JSON string, parse it into an object for node-level
-// editing. An empty input stays empty (the editor shows its empty state).
+// editing. A body that a JavaScript object would change stays text (jsonLosesDigits: a 20-digit id,
+// 10.0 or 1e2, an integer-like key moved first), so the generated code sends it exactly as given. An
+// empty input stays empty (the editor shows its empty state).
 export const parseBodyData = (data: ParsedCurl | undefined): ParsedCurl => {
   const raw = JSON.parse(JSON.stringify(data || {})) as ParsedCurl;
   const clone = Object.keys(raw).length > 0 ? normalizeParsedCurl(raw) : raw;
   if (typeof clone.data === "string") {
     try {
       const parsed = JSON.parse(clone.data) as unknown;
-      if (typeof parsed === "object" && parsed !== null) {
+      if (typeof parsed === "object" && parsed !== null && !jsonLosesDigits(clone.data)) {
         clone.data = parsed as object;
       }
     } catch {

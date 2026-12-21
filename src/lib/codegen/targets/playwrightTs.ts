@@ -229,11 +229,34 @@ function emitTest(
 }
 
 const ENV_HELPER = [
-  "/** Reads a secret from the environment; the test fails with a clear message when it is not set. */",
+  "/**",
+  " * Reads a secret from an environment variable, or from a .env file in the folder the tests run from",
+  " * (copy .env.example to .env and fill it in; keep .env out of version control).",
+  " */",
   "function env(name: string): string {",
-  "  const value = process.env[name];",
-  "  if (value === undefined) throw new Error(`Set the ${name} environment variable`);",
+  "  const value = process.env[name] || dotEnv()[name];",
+  "  if (!value) throw new Error(`Set the ${name} environment variable or add it to a .env file`);",
   "  return value;",
+  "}",
+  "",
+  "let dotEnvValues: Record<string, string> | undefined;",
+  "",
+  "/** The NAME=value lines of .env, read once; empty when there is no .env file. */",
+  "function dotEnv(): Record<string, string> {",
+  "  if (dotEnvValues) return dotEnvValues;",
+  "  const values: Record<string, string> = {};",
+  '  if (existsSync(".env")) {',
+  '    for (const line of readFileSync(".env", "utf8").split(/\\r?\\n/)) {',
+  '      const entry = line.trim().replace(/^export\\s+/, "");',
+  '      const eq = entry.indexOf("=");',
+  '      if (entry.startsWith("#") || eq < 1) continue;',
+  "      const raw = entry.slice(eq + 1).trim();",
+  "      // \"quoted\" or 'quoted' (an optional # comment after it), else up to a # comment",
+  "      const quoted = /^([\"'])(.*?)\\1(?:\\s+#.*)?$/.exec(raw);",
+  '      values[entry.slice(0, eq).trim()] = quoted ? quoted[2]! : raw.replace(/(^|\\s+)#.*$/, "");',
+  "    }",
+  "  }",
+  "  return (dotEnvValues = values);",
   "}",
 ];
 
@@ -255,7 +278,11 @@ export function emit(
   const fileBase = kebabCase(suite) || "api-test";
   const code = [
     'import { test, expect } from "@playwright/test";',
-    ...(needs.readFile ? ['import { readFileSync } from "node:fs";'] : []),
+    ...(needs.readFile || testSecrets(tests).length
+      ? [
+          `import { ${testSecrets(tests).length ? "existsSync, " : ""}readFileSync } from "node:fs";`,
+        ]
+      : []),
     "",
     ...(testSecrets(tests).length ? [...ENV_HELPER, ""] : []),
     `test.describe(${tsString(suite)}, () => {`,

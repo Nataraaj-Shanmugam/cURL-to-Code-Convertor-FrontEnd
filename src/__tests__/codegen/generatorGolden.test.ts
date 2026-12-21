@@ -64,6 +64,14 @@ function normaliseOld(code: string, retrySkipped: boolean, contentType?: string)
       `        // Set content type (from the Content-Type header)\n        request.contentType(${JSON.stringify(contentType)});`
     );
   }
+  // 3.0 asserted that every XML response parses as XML; 3.1 leaves that as a commented example, since an API
+  // can answer an XML request with JSON or an empty 204.
+  out = out
+    .replace(/^ {8}XmlPath xmlPath = response\.xmlPath\(\);\n/m, "")
+    .replace(
+      / {8}\/\/ XML-specific assertions\n {8}\/\/ Example: Verify root element exists\n {8}(\w+)\.assertNotNull\(xmlPath\.get\(""\), /,
+      '        // Example XML assertion (customize as needed; it fails when the response is not XML)\n        // $1.assertNotNull(response.xmlPath().get(""), '
+    );
   // 3.0 used challenged Basic auth (credentials only after a 401); 3.1 sends them up front, as curl does.
   out = out.replace(/\.auth\(\)\.basic\(/g, ".auth().preemptive().basic(");
   if (retrySkipped) {

@@ -22,12 +22,22 @@ export {
   type TargetInfo,
 } from "./targets/info";
 
-/** Lines of the .env.example file: the variable names only, never the values from the cURL command. */
-export function envExample(model: RequestModel): string {
+/**
+ * Lines of the .env.example file: the variable names only, never the values from the cURL command. A full
+ * class reads a .env file too (its env() helper); a method snippet reads only the environment.
+ */
+export function envExample(model: RequestModel, dotEnv = false): string {
   if (!model.secrets.length) return "";
   return [
-    "# Environment variables the generated test reads. Set them before running it;",
-    "# never commit real values.",
+    ...(dotEnv
+      ? [
+          "# Secrets the generated test reads. Set each one as an environment variable, or copy this file",
+          "# to .env in the folder you run the test from and fill in the values. Never commit real values.",
+        ]
+      : [
+          "# Environment variables the generated test reads. Set them before running it;",
+          "# never commit real values.",
+        ]),
     ...model.secrets.map((s) => `${s.env}=`),
     "",
   ].join("\n");
@@ -112,7 +122,7 @@ export function generateResponse(
     response.pomXml = generatePom(pomOptions(config, config.needPojo, format, false));
   else if (config.option === "method")
     response.pom_dependencies = generatePom(pomOptions(config, hasPojo, format, true));
-  const env = envExample(model);
+  const env = envExample(model, config.option === "full");
   if (env) response.env_example = env;
   return response;
 }

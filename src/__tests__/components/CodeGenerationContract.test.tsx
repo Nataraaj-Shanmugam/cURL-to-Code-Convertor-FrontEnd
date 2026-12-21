@@ -255,10 +255,9 @@ describe("restored options (QR-2, QR-4, QR-5, T20)", () => {
       );
       expect(screen.getByText(/runs testng\.xml/)).toBeInTheDocument();
 
-      await user.click(screen.getByRole("button", { name: "Download All" }));
-      await waitFor(() =>
-        expect(downloaded).toEqual(["ApiTest.java", "RequestBody.java", "pom.xml", "testng.xml"])
-      );
+      // A Java project is one .zip (its layout is checked in codeGeneration.test.ts)
+      await user.click(screen.getByRole("button", { name: "Download All (.zip)" }));
+      await waitFor(() => expect(downloaded).toEqual(["ApiTest.zip"]));
     });
 
     it("lets a Method-only result be downloaded", async () => {
@@ -424,7 +423,7 @@ describe("test style options", () => {
     expect(panel.textContent).toContain("System.getenv(");
 
     await user.click(screen.getByRole("tab", { name: ".env.example" }));
-    expect(screen.getByText(/reads these environment variables/)).toBeInTheDocument();
+    expect(screen.getByText(/copy this file to \.env and fill in the values/)).toBeInTheDocument();
     expect(screen.getByRole("tabpanel").textContent).toMatch(/[A-Z_]+=/);
     expect(screen.getByRole("tabpanel").textContent).not.toContain(token);
   });
