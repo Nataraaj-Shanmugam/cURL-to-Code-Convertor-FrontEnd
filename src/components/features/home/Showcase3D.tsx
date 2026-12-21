@@ -8,6 +8,7 @@ import {
   Layers,
   Play,
   RotateCcw,
+  ShieldCheck,
   Terminal,
   Upload,
 } from "lucide-react";
@@ -186,6 +187,7 @@ export default function Showcase3D() {
       q("parse-one").hidden = filled > 1;
       q("parse-all").hidden = filled < 2;
       q("parse-count").textContent = `Parse All (${filled})`;
+      q("parse").toggleAttribute("data-disabled", filled === 0);
     };
 
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -428,6 +430,11 @@ export default function Showcase3D() {
                     </div>
                   </div>
                 ))}
+                <p className="mb-0 mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
+                  Your cURL never leaves your browser: it is parsed and turned into code on this
+                  page.
+                </p>
                 <div className="mt-2.5 flex items-center gap-2">
                   <Btn live="parse" className="h-8 px-3.5">
                     <span data-live="parse-one" className="live-parse">
@@ -488,7 +495,9 @@ export default function Showcase3D() {
                   <div className="flex-1 p-3">
                     <div className="rounded-lg border bg-card">
                       <div className="border-b px-3 py-2">
-                        <div className="text-[12.5px] font-semibold">Edit Parsed Request</div>
+                        <div className="text-[12.5px] font-semibold text-primary">
+                          Edit Parsed Request
+                        </div>
                         <div className="text-[10px] text-muted-foreground">
                           Edit values, manage sections, and generate code
                         </div>
@@ -538,7 +547,7 @@ export default function Showcase3D() {
                     </div>
                     <Label>Language &amp; framework</Label>
                     <Select live="lang-select">
-                      <span data-live="lang" />
+                      <span data-live="lang">{TARGETS[0]!.label}</span>
                       <div
                         data-live="lang-menu"
                         className="live-menu absolute inset-x-0 top-[30px] z-10 rounded-md border bg-background p-1 shadow-xl"
@@ -557,7 +566,9 @@ export default function Showcase3D() {
                     <p
                       data-live="lang-description"
                       className="mb-2.5 mt-1 min-h-[14px] text-[10px] text-muted-foreground"
-                    />
+                    >
+                      {TARGETS[0]!.description}
+                    </p>
                     <Label>Files</Label>
                     <Select>
                       <span>One file for all requests</span>
@@ -575,7 +586,7 @@ export default function Showcase3D() {
                       <div>
                         <Label>pom.xml</Label>
                         <Select live="pom-select">
-                          <span data-live="pom" />
+                          <span data-live="pom">{LIVE_POM_OPTIONS[0]}</span>
                           <div
                             data-live="pom-menu"
                             className="live-menu absolute inset-x-0 top-[30px] z-10 rounded-md border bg-background p-1 shadow-xl"
@@ -603,12 +614,12 @@ export default function Showcase3D() {
                       {[
                         "Check the status code",
                         "Log requests and responses",
-                        "Read secrets from environment variables",
                         "given / when / then style",
+                        "Read secrets from environment variables",
                       ].map((o, i) => (
                         <div key={o} className="flex items-center gap-[7px] text-[11px]">
-                          <span className={i < 3 ? "live-check" : "live-check live-unchecked"}>
-                            {i < 3 ? "✓" : ""}
+                          <span className={i !== 2 ? "live-check" : "live-check live-unchecked"}>
+                            {i !== 2 ? "✓" : ""}
                           </span>
                           {o}
                         </div>
@@ -626,9 +637,9 @@ export default function Showcase3D() {
                       {LIVE_RESULT_TABS.map((t, i) => (
                         <span
                           key={t}
-                          className={`rounded px-2 py-0.5 text-[10.5px] ${
+                          className={`rounded px-2 py-0.5 text-[10.5px] font-medium ${
                             i === 0
-                              ? "bg-background font-semibold text-foreground shadow-sm"
+                              ? "bg-primary text-primary-foreground shadow-sm"
                               : "text-muted-foreground"
                           }`}
                         >

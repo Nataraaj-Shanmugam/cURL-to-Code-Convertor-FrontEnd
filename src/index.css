@@ -301,6 +301,10 @@
     transition: transform 0.12s, filter 0.12s;
   }
 
+  .live-btn[data-disabled] {
+    opacity: 0.5;
+  }
+
   .live-btn[data-press] {
     transform: scale(0.94);
     filter: brightness(1.12);
@@ -332,7 +336,8 @@
   }
 
   .live-nav[data-on] {
-    color: hsl(var(--foreground));
+    color: hsl(var(--primary));
+    box-shadow: 0 2px 0 hsl(var(--primary));
   }
 
   .live-overlay {

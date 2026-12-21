@@ -2,7 +2,19 @@ import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, within } from "@testing-library/react";
 import HeroStack3D from "@/components/features/home/HeroStack3D";
 import Showcase3D from "@/components/features/home/Showcase3D";
-import { LIVE_CURLS, LIVE_ZIP, tokenize } from "@/components/features/home/liveToolScript";
+import {
+  LIVE_CURLS,
+  LIVE_RESULT,
+  LIVE_RESULT_TABS,
+  LIVE_ROWS,
+  LIVE_ZIP,
+  tokenize,
+} from "@/components/features/home/liveToolScript";
+import { parseCurl } from "@/lib/curl/parser";
+import { parseBodyData } from "@/lib/hooks/useEditorState";
+import { suggestMethodNames } from "@/lib/hooks/useBatchEditor";
+import { DEFAULT_BATCH_SETTINGS, generateBatch } from "@/lib/codegen/batch";
+import { downloadPlan, resultFiles, resultFromBatch } from "@/lib/utils/codeGeneration";
 import { TARGETS } from "@/lib/codegen/targets/info";
 import { TARGET_SNIPPETS } from "@/components/features/home/targetSnippets";
 import { HOW_IT_WORKS_STEPS } from "@/components/features/home/HowItWorks";
@@ -104,6 +116,14 @@ describe("Home pictures", () => {
           const result = live(container, "dialog").hasAttribute("data-on");
           seen.add(`${page}${result ? "+result" : ""}:${lit(container)}`);
           seen.add(`path:${live(container, "path").textContent}`);
+          if (page === "play" && !live(container, "term").firstElementChild!.textContent) {
+            seen.add(`start:${live(container, "filled").textContent}`);
+            if (
+              !live(container, "parse-one").hidden &&
+              live(container, "parse").hasAttribute("data-disabled")
+            )
+              seen.add("start:Parse cURL, disabled");
+          }
           if (page === "play" && typedAll()) {
             seen.add("typed");
             seen.add(`filled:${live(container, "filled").textContent}`);
@@ -135,6 +155,8 @@ describe("Home pictures", () => {
             "pom:Full project file",
             "generate+result:2",
             "dl:Done",
+            "start:0 of 3 commands filled",
+            "start:Parse cURL, disabled",
             "filled:3 commands",
             "button:Parse All (3)",
             "overlay:false",
@@ -192,6 +214,45 @@ describe("Home pictures", () => {
         swap(originalIO);
         window.matchMedia = original;
       }
+    });
+
+    it("shows the generator's real output for these commands", () => {
+      // As the Playground and the Batch Editor do: parse, normalise the bodies, suggest the method names.
+      const items = LIVE_CURLS.map((curl, i) => ({
+        id: String(i),
+        originalCurl: curl,
+        parsed: parseBodyData(parseCurl(curl)),
+        name: "",
+      }));
+      const names = suggestMethodNames(items);
+      const r = generateBatch({
+        className: "BatchApiTest",
+        settings: { ...DEFAULT_BATCH_SETTINGS, pom: "full" },
+        items: items.map((it) => ({
+          id: it.id,
+          name: it.id,
+          parsed: it.parsed,
+          methodName: names[it.id]!,
+          statusCode: "200",
+        })),
+      });
+      const result = resultFromBatch(r, "BatchApiTest", "testng");
+      expect(result.testCode).toContain(LIVE_RESULT);
+      expect(LIVE_ROWS.map((row) => row.path)).toEqual(items.map((it) => it.parsed.endpoint));
+      expect(resultFiles(result).map((f) => f.name)).toEqual([
+        "BatchApiTest.java",
+        "pom.xml",
+        "build.gradle",
+        "testng.xml",
+        ".env.example",
+      ]);
+      expect(LIVE_RESULT_TABS.slice(1)).toEqual([
+        "pom.xml",
+        "build.gradle",
+        "testng.xml",
+        ".env.example",
+      ]);
+      expect(downloadPlan(result).zip).toBe(LIVE_ZIP);
     });
 
     it("colours strings, comments, keywords and numbers in the code", () => {
