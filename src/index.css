@@ -195,38 +195,14 @@
   50%      { transform: translateY(-10px); }
 }
 
-/* Built for whole API suites. The request cards drift apart and back in depth. */
-@keyframes layer-breathe {
-  0%, 100% { transform: translateZ(var(--z, 0px)); }
-  50%      { transform: translateZ(calc(var(--z, 0px) * 2.4 + 6px)); }
+/* Built for whole API suites: the live tool window's caret and the pointer's click ring. */
+@keyframes live-blink {
+  50% { opacity: 0; }
 }
 
-/* The language drum turns one face (72deg) every 2s, resting 1.6s on each; at rest REST Assured faces front. */
-@keyframes drum-turn {
-  0%, 16%   { transform: rotateX(0deg); }
-  20%, 36%  { transform: rotateX(72deg); }
-  40%, 56%  { transform: rotateX(144deg); }
-  60%, 76%  { transform: rotateX(216deg); }
-  80%, 96%  { transform: rotateX(288deg); }
-  100%      { transform: rotateX(360deg); }
-}
-
-/* The project's files drop into the .zip box one after another; at rest every file stands in the box. */
-@keyframes file-drop {
-  0%        { transform: translateZ(var(--z, 0px)) translateY(-56px); opacity: 0; }
-  10%, 82%  { transform: translateZ(var(--z, 0px)); opacity: 1; }
-  92%, 100% { transform: translateZ(var(--z, 0px)); opacity: 0; }
-}
-
-/* Dots running along the line from one station to the next: across on wide screens, down on narrow ones. */
-@keyframes flow-dots {
-  from { background-position: 0 0; }
-  to   { background-position: 12px 0; }
-}
-
-@keyframes flow-dots-y {
-  from { background-position: 0 0; }
-  to   { background-position: 0 12px; }
+@keyframes live-ring {
+  0%   { opacity: 0.9; transform: scale(0.3); }
+  100% { opacity: 0; transform: scale(1.8); }
 }
 
 /* One item of a set lit at a time. Each item runs the same loop, started `--i` slots later:
@@ -284,26 +260,195 @@
     animation-delay: calc(var(--i, 0) * 2.4s);
   }
 
-  .animate-layer-breathe {
-    animation: layer-breathe 6s ease-in-out infinite;
-    animation-delay: calc(var(--i, 0) * 0.15s);
+  /* Built for whole API suites: the live tool window (Showcase3D.tsx). Its script sets data-on, data-press and
+     data-click; reduced motion turns every transition and animation here off. */
+  .live-frame {
+    transform: rotateX(6deg) rotateY(-9deg);
+    transition: transform 0.6s ease;
   }
 
-  .animate-drum-turn {
-    animation: drum-turn 10s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+  .live-frame:hover {
+    transform: rotateX(2deg) rotateY(-3deg);
   }
 
-  .animate-file-drop {
-    animation: file-drop 6s ease-out infinite backwards;
-    animation-delay: calc(var(--i, 0) * 0.6s);
+  /* Hidden pages keep their layout (the pointer reads offsets) but leave find-in-page. */
+  .live-page {
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(8px);
+    transition: opacity 0.35s, transform 0.35s, visibility 0s 0.35s;
+    pointer-events: none;
   }
 
-  .animate-flow-dots {
-    animation: flow-dots 0.8s linear infinite;
+  .live-page[data-on] {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition: opacity 0.35s, transform 0.35s, visibility 0s;
   }
 
-  .animate-flow-dots-y {
-    animation: flow-dots-y 0.8s linear infinite;
+  /* The Generate dialog shows its settings, then (data-on) the generated code. */
+  .live-dialog .live-result,
+  .live-dialog[data-on] .live-config {
+    display: none;
+  }
+
+  .live-dialog[data-on] .live-result {
+    display: block;
+  }
+
+  .live-btn {
+    transition: transform 0.12s, filter 0.12s;
+  }
+
+  .live-btn[data-disabled] {
+    opacity: 0.5;
+  }
+
+  .live-btn[data-press] {
+    transform: scale(0.94);
+    filter: brightness(1.12);
+  }
+
+  .live-caret {
+    display: inline-block;
+    width: 6px;
+    height: 13px;
+    margin-left: 1px;
+    vertical-align: -2px;
+    background: hsl(var(--primary));
+    animation: live-blink 1s steps(1) infinite;
+  }
+
+  .live-caret[hidden] {
+    display: none;
+  }
+
+  /* The two labels of the Parse button; only the one without [hidden] shows. */
+  .live-parse:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .live-nav {
+    color: hsl(var(--muted-foreground));
+  }
+
+  .live-nav[data-on] {
+    color: hsl(var(--primary));
+    box-shadow: 0 2px 0 hsl(var(--primary));
+  }
+
+  .live-overlay {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s, visibility 0s 0.3s;
+  }
+
+  .live-overlay[data-on] {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.3s, visibility 0s;
+  }
+
+  .live-check {
+    display: inline-grid;
+    place-items: center;
+    width: 13px;
+    height: 13px;
+    border-radius: 3px;
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
+    font-size: 9px;
+  }
+
+  .live-unchecked {
+    background: hsl(var(--background));
+    border: 1px solid hsl(var(--border));
+  }
+
+  .live-menu {
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 0.2s, transform 0.2s;
+  }
+
+  .live-menu[data-on] {
+    opacity: 1;
+    transform: none;
+  }
+
+  .live-option[data-on] {
+    background: hsl(var(--accent));
+    color: hsl(var(--accent-foreground));
+    font-weight: 600;
+  }
+
+  .live-download {
+    opacity: 0;
+    transform: translateY(-12px);
+    transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.4, 1), opacity 0.25s;
+  }
+
+  .live-download[data-on] {
+    opacity: 1;
+    transform: none;
+  }
+
+  .live-progress {
+    width: 0;
+    transition: width 1s ease-out;
+  }
+
+  .live-download[data-on] .live-progress {
+    width: 100%;
+  }
+
+  .live-pointer {
+    transition: transform 0.75s cubic-bezier(0.45, 0.05, 0.25, 1);
+    filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.35));
+    pointer-events: none;
+  }
+
+  .live-pointer[hidden] {
+    display: none;
+  }
+
+  .live-ring {
+    position: absolute;
+    left: -9px;
+    top: -9px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid hsl(var(--primary));
+    opacity: 0;
+  }
+
+  .live-pointer[data-click] .live-ring {
+    animation: live-ring 0.45s ease-out;
+  }
+
+  .live-point {
+    transition: background-color 0.35s, border-color 0.35s, box-shadow 0.35s;
+  }
+
+  .live-point[data-on] {
+    background: hsl(var(--card));
+    border-color: hsl(var(--border));
+    box-shadow: 0 10px 24px -16px rgb(0 0 0 / 0.3);
+  }
+
+  .live-num {
+    background: hsl(var(--accent));
+    color: hsl(var(--accent-foreground));
+    transition: background-color 0.35s, color 0.35s;
+  }
+
+  .live-point[data-on] .live-num {
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
   }
 
   .text-balance {
