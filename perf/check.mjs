@@ -34,7 +34,7 @@ function run(cmd, cmdArgs, env = {}) {
 }
 
 if (!flag('skip-build')) {
-  run(join(ROOT, 'node_modules/.bin/vite'), ['build', '--config', 'perf/vite.perf.config.ts', '--mode', 'perf'], { VITE_CURL_CRAFT_API_URL: 'http://127.0.0.1:8000' });
+  run(join(ROOT, 'node_modules/.bin/vite'), ['build', '--config', 'perf/vite.perf.config.ts', '--mode', 'perf']);
 } else if (!existsSync(join(ROOT, 'dist-perf'))) { console.error('--skip-build but dist-perf is missing'); process.exit(2); }
 
 const bundle = measureBundle();

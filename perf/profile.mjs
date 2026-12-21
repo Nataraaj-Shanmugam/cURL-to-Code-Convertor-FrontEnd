@@ -22,7 +22,7 @@ const DIST = 'dist-perf-profile';
 
 if (!args.includes('--no-build') || !existsSync(join(ROOT, DIST))) {
   const r = spawnSync(join(ROOT, 'node_modules/.bin/vite'), ['build', '--config', 'perf/vite.perf.config.ts', '--mode', 'perf'],
-    { cwd: ROOT, stdio: 'inherit', env: { ...process.env, PERF_PROFILE: '1', VITE_CURL_CRAFT_API_URL: 'http://127.0.0.1:8000' } });
+    { cwd: ROOT, stdio: 'inherit', env: { ...process.env, PERF_PROFILE: '1'} });
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 

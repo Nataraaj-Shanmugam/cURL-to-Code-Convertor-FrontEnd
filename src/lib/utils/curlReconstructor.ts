@@ -68,8 +68,9 @@ function credentialsOf(parsed: ParsedCurl): { user: string; mode?: string } | nu
   const type = String(auth.type ?? auth.auth_type ?? auth.scheme ?? "").toLowerCase();
   const username = auth.username ?? auth.user ?? auth.login;
   const password = auth.password ?? auth.pass ?? auth.pwd;
-  if (isBlank(username)) return null;
-  const user = String(username);
+  // `-u :TOKEN` has no user name and still carries a password.
+  if (isBlank(username) && isBlank(password)) return null;
+  const user = isBlank(username) ? "" : String(username);
   const full = user.includes(":") || isBlank(password) ? user : `${user}:${String(password)}`;
   return { user: full, mode: type };
 }

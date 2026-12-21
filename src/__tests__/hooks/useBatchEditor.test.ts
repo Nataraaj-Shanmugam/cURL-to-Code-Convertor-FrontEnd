@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
-import { server } from '../mocks/server';
-import { useBatchEditor, uniqueName, isItemEdited } from '@/lib/hooks/useBatchEditor';
+import { useBatchEditor, uniqueName, isItemEdited, suggestMethodNames } from '@/lib/hooks/useBatchEditor';
 import { parseCurlBatch } from '@/lib/utils/parseCurlBatch';
 import type { ParsedCurl } from '@/types/curl';
 import type { ParsedCurlEntry } from '@/types/batch';
@@ -45,25 +43,10 @@ describe('useBatchEditor', () => {
       expect(result.current.selectedItem).toBeUndefined();
     });
 
-    it('is seeded from items that were parsed asynchronously, failures excluded', async () => {
+    it('is seeded from items parsed before the page rendered, failures excluded', () => {
       // Regression: items parsed after the page rendered used to be dropped by a lazy initialiser,
       // leaving "No Requests". Items now arrive already parsed, so the first render has them.
-      server.use(
-        http.post('*/api/parse', async ({ request }) => {
-          const { curl } = (await request.json()) as { curl: string };
-          await new Promise((resolve) => setTimeout(resolve, 20));
-          if (curl.includes('garbage')) {
-            return HttpResponse.json(
-              { success: false, error: { code: 'PARSE_ERROR', message: 'Invalid cURL command format' } },
-              { status: 422 },
-            );
-          }
-          const endpoint = '/' + curl.split('/').pop();
-          return HttpResponse.json({ success: true, data: { method: 'GET', base_url: 'https://a.com', endpoint } });
-        }),
-      );
-
-      const { items, failures } = await parseCurlBatch([
+      const { items, failures } = parseCurlBatch([
         'curl https://a.com/one',
         'curl invalid-curl-garbage',
         'curl https://a.com/two',
@@ -82,7 +65,7 @@ describe('useBatchEditor', () => {
         useBatchEditor([GET_USERS(), GET_USERS(), POST_ORDERS(), GET_USERS()]),
       );
 
-      expect(result.current.items.map((i) => i.config.methodName)).toEqual([
+      expect(Object.values(suggestMethodNames(result.current.items))).toEqual([
         'testGet_users',
         'testGet_users_2',
         'testPost_orders',
@@ -96,7 +79,7 @@ describe('useBatchEditor', () => {
         useBatchEditor([GET_USERS(), entry('GET', '/users_2'), GET_USERS()]),
       );
 
-      const names = result.current.items.map((i) => i.config.methodName);
+      const names = Object.values(suggestMethodNames(result.current.items));
       expect(new Set(names).size).toBe(3);
       expect(names[0]).toBe('testGet_users');
       expect(names[1]).toBe('testGet_users_2');
@@ -108,7 +91,7 @@ describe('useBatchEditor', () => {
         useBatchEditor([entry('GET', ''), entry('GET', ''), entry('POST', '/a/{id}/b')]),
       );
 
-      const names = result.current.items.map((i) => i.config.methodName);
+      const names = Object.values(suggestMethodNames(result.current.items));
       expect(new Set(names).size).toBe(3);
       names.forEach((n) => expect(n).toMatch(/^[a-zA-Z_$][a-zA-Z0-9_$]*$/));
     });
@@ -151,8 +134,6 @@ describe('useBatchEditor', () => {
       expect(result.current.items[0]).toBe(a); // untouched, same reference
       expect(result.current.items[1]!.parsed.endpoint).toBe('/orders/v2');
       expect(result.current.items[1]!.name).toBe('POST /orders/v2');
-      // A method name the user may have customised is not regenerated.
-      expect(result.current.items[1]!.config.methodName).toBe('testPost_orders');
     });
 
     it('edits made while another item is selected still land on the right item', () => {
@@ -168,15 +149,13 @@ describe('useBatchEditor', () => {
       expect(result.current.selectedId).toBe(b!.id);
     });
 
-    it('updateItem merges config changes without touching other fields', () => {
+    it('updateItem merges changes without touching other fields', () => {
       const { result } = renderHook(() => useBatchEditor([GET_USERS()]));
       const item = result.current.items[0]!;
 
-      act(() =>
-        result.current.updateItem(item.id, { config: { ...item.config, statusCode: '201' } }),
-      );
+      act(() => result.current.updateItem(item.id, { name: 'Renamed' }));
 
-      expect(result.current.items[0]!.config.statusCode).toBe('201');
+      expect(result.current.items[0]!.name).toBe('Renamed');
       expect(result.current.items[0]!.parsed).toBe(item.parsed);
     });
   });
@@ -271,7 +250,7 @@ describe('useBatchEditor', () => {
       const { result } = renderHook(() => useBatchEditor([GET_USERS(), GET_USERS(), GET_USERS()]));
       act(() => result.current.removeItem(result.current.items[0]!.id));
 
-      const names = result.current.items.map((i) => i.config.methodName);
+      const names = Object.values(suggestMethodNames(result.current.items));
       expect(new Set(names).size).toBe(names.length);
     });
   });
@@ -320,7 +299,7 @@ describe('useBatchEditor', () => {
 
       act(() => result.current.addItem(GET_USERS()));
 
-      expect(result.current.items.map((i) => i.config.methodName)).toEqual(['testGet_users', 'testGet_users_2']);
+      expect(Object.values(suggestMethodNames(result.current.items))).toEqual(['testGet_users', 'testGet_users_2']);
       expect(result.current.selectedId).toBe(result.current.items[1]!.id);
     });
 

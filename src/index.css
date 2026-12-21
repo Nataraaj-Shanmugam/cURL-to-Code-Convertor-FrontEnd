@@ -184,6 +184,71 @@
   to   { opacity: 1; transform: none; }
 }
 
+/* Home page 3D pictures: a slow bob for the hero stack. */
+@keyframes scene-in {
+  from { transform: translateY(14px) rotateX(-10deg); }
+  to   { transform: none; }
+}
+
+@keyframes float-3d {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-10px); }
+}
+
+/* One item of a set lit at a time. Each item runs the same loop, started `--i` slots later:
+   cycle-3 is three 3s slots (the hero's cURL → editor → test), cycle-5 five 2.4s slots (the five targets).
+   Items rest at opacity 0, so without animation (reduced motion) nothing is lit; .cycle-first marks the
+   item that stays lit then. */
+@keyframes cycle-3 {
+  0%, 30%   { opacity: 1; }
+  33%, 100% { opacity: 0; }
+}
+
+/* The download picture's loop (6s): the bar fills while the files check in one by one, then all fade for the
+   next round. Rows and bar rest visible and full outside the animation, so with reduced motion the .zip shows
+   full with every file in it. */
+@keyframes zip-fill {
+  0%        { transform: scaleX(0); }
+  55%, 85%  { transform: scaleX(1); }
+  100%      { transform: scaleX(1); opacity: 0; }
+}
+
+/* One keyframe set per file row, so all four share one 6s loop with the bar: row n checks in at about
+   n x 13% and all fade together at the end. */
+@keyframes zip-file-1 {
+  0%, 2%    { opacity: 0; transform: translateX(-6px); }
+  8%, 85%   { opacity: 1; transform: none; }
+  100%      { opacity: 0; }
+}
+
+@keyframes zip-file-2 {
+  0%, 15%   { opacity: 0; transform: translateX(-6px); }
+  21%, 85%  { opacity: 1; transform: none; }
+  100%      { opacity: 0; }
+}
+
+@keyframes zip-file-3 {
+  0%, 28%   { opacity: 0; transform: translateX(-6px); }
+  34%, 85%  { opacity: 1; transform: none; }
+  100%      { opacity: 0; }
+}
+
+@keyframes zip-file-4 {
+  0%, 41%   { opacity: 0; transform: translateX(-6px); }
+  47%, 85%  { opacity: 1; transform: none; }
+  100%      { opacity: 0; }
+}
+
+@keyframes arrow-bob {
+  0%, 100% { transform: translateY(-1px); }
+  50%      { transform: translateY(2px); }
+}
+
+@keyframes cycle-5 {
+  0%, 18%   { opacity: 1; }
+  20%, 100% { opacity: 0; }
+}
+
 /* ===========================
    Custom Utilities
 =========================== */
@@ -202,6 +267,40 @@
 
   .animate-fade-up {
     animation: fade-up 0.4s ease-out both;
+  }
+
+  /* A new scene rising into a 3D window: transform only, because opacity under 1 would flatten its layers. */
+  .animate-scene-in {
+    animation: scene-in 0.45s ease-out both;
+  }
+
+  .animate-float-3d {
+    animation: float-3d 7s ease-in-out infinite;
+  }
+
+  .animate-cycle-3 {
+    opacity: 0;
+    animation: cycle-3 9s linear infinite;
+    animation-delay: calc(var(--i, 0) * 3s);
+  }
+
+  .animate-cycle-5 {
+    opacity: 0;
+    animation: cycle-5 12s linear infinite;
+    animation-delay: calc(var(--i, 0) * 2.4s);
+  }
+
+  .animate-zip-fill {
+    animation: zip-fill 6s ease-out infinite;
+  }
+
+  .animate-zip-file:nth-child(1) { animation: zip-file-1 6s ease-out infinite; }
+  .animate-zip-file:nth-child(2) { animation: zip-file-2 6s ease-out infinite; }
+  .animate-zip-file:nth-child(3) { animation: zip-file-3 6s ease-out infinite; }
+  .animate-zip-file:nth-child(4) { animation: zip-file-4 6s ease-out infinite; }
+
+  .animate-arrow-bob {
+    animation: arrow-bob 1.2s ease-in-out infinite;
   }
 
   .text-balance {
@@ -247,6 +346,11 @@
    state changes still happen, just instantly (animation fill modes keep end states visible).
 =========================== */
 @media (prefers-reduced-motion: reduce) {
+  .animate-cycle-3.cycle-first,
+  .animate-cycle-5.cycle-first {
+    opacity: 1;
+  }
+
   *,
   ::before,
   ::after {

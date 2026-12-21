@@ -1,4 +1,4 @@
-import { memo, useState, useCallback, useRef } from "react";
+import { memo, useState, useCallback, useEffect, useRef } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +21,8 @@ interface ImportDialogProps {
 }
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+// Wait for a pause in typing before parsing, so a large paste isn't parsed on every keystroke.
+export const PASTE_DEBOUNCE_MS = 250;
 
 function formatBadge(format: ImportFormat | null) {
   if (!format || format === "unknown") {
@@ -64,6 +66,22 @@ function ImportDialog({
   const envFileInputRef = useRef<HTMLInputElement>(null);
   // The parsed source stays around so a Postman environment added later can re-resolve the variables.
   const sourceRef = useRef<{ format: ImportFormat; data: PostmanCollection | OpenApiSpec } | null>(null);
+  // Each parse gets a number; a result that comes back after a newer parse started is dropped.
+  const parseSeqRef = useRef(0);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelPending = () => {
+    if (debounceRef.current !== null) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    parseSeqRef.current += 1;
+    setIsParsing(false);
+  };
+
+  useEffect(() => () => {
+    if (debounceRef.current !== null) clearTimeout(debounceRef.current);
+  }, []);
 
   const convert = (
     format: ImportFormat,
@@ -85,14 +103,17 @@ function ImportDialog({
   };
 
   const processText = useCallback(async (text: string) => {
+    const seq = ++parseSeqRef.current;
     if (!text.trim()) {
       resetState();
+      setIsParsing(false);
       return;
     }
     setIsParsing(true);
     setError(null);
     try {
       const result = await parseInput(text);
+      if (seq !== parseSeqRef.current) return;
       if (result.error || !result.data) {
         setError(result.error || "Unknown error");
         setDetectedFormat(result.format);
@@ -109,9 +130,10 @@ function ImportDialog({
       setRequests(parsed);
       setSelected(new Set(parsed.map((r) => r.id)));
     } catch (e) {
+      if (seq !== parseSeqRef.current) return;
       setError(e instanceof Error ? e.message : "Failed to parse");
     } finally {
-      setIsParsing(false);
+      if (seq === parseSeqRef.current) setIsParsing(false);
     }
   }, []);
 
@@ -137,8 +159,16 @@ function ImportDialog({
 
   const handlePasteChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-      setPasteText(e.target.value);
-      processText(e.target.value);
+      const text = e.target.value;
+      setPasteText(text);
+      if (debounceRef.current !== null) clearTimeout(debounceRef.current);
+      // Mark any parse already running as stale straight away, and hold the import until the new text is parsed.
+      parseSeqRef.current += 1;
+      setIsParsing(text.trim() !== "");
+      debounceRef.current = setTimeout(() => {
+        debounceRef.current = null;
+        void processText(text);
+      }, PASTE_DEBOUNCE_MS);
     },
     [processText]
   );
@@ -152,8 +182,12 @@ function ImportDialog({
         return;
       }
       const text = await file.text();
+      if (debounceRef.current !== null) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
       setPasteText(text);
-      processText(text);
+      void processText(text);
     },
     [processText]
   );
@@ -185,6 +219,7 @@ function ImportDialog({
       onImportMultiple(curls);
     }
     onOpenChange(false);
+    cancelPending();
     resetState();
     setPasteText("");
     setEnvText("");
@@ -193,6 +228,7 @@ function ImportDialog({
 
   const handleClose = () => {
     onOpenChange(false);
+    cancelPending();
     resetState();
     setPasteText("");
     setEnvText("");
@@ -213,6 +249,7 @@ function ImportDialog({
   const selectedRequests = requests.filter((r) => selected.has(r.id));
   const unresolvedRequests = requests.filter((r) => (r.unresolvedVariables?.length ?? 0) > 0);
   const unresolvedNames = Array.from(new Set(unresolvedRequests.flatMap((r) => r.unresolvedVariables ?? [])));
+  const hostNotes = Array.from(new Set(requests.flatMap((r) => (r.hostNote ? [r.hostNote] : []))));
   const selectedUnresolved = selectedRequests.filter((r) => (r.unresolvedVariables?.length ?? 0) > 0).length;
 
   const selectedCount = selected.size;
@@ -336,6 +373,17 @@ function ImportDialog({
           </div>
         )}
 
+        {hostNotes.length > 0 && (
+          <div
+            role="status"
+            data-testid="placeholder-host"
+            className="flex items-start gap-2 p-3 bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 rounded-md text-sm border border-yellow-500/30 shrink-0"
+          >
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>{hostNotes.join(" ")}</span>
+          </div>
+        )}
+
         {unresolvedNames.length > 0 && (
           <div
             role="status"
@@ -440,7 +488,7 @@ function ImportDialog({
             </Button>
             <Button
               onClick={handleImport}
-              disabled={selectedCount === 0}
+              disabled={selectedCount === 0 || isParsing}
               className="gap-2"
             >
               <Upload className="w-4 h-4" />

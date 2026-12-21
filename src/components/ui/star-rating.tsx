@@ -36,7 +36,7 @@ function StarRating({ value, onChange, labels, max = 5, className, "aria-label":
           value={String(star)}
           aria-label={`${labels[star]} — ${star} out of ${max}`}
           onMouseEnter={() => setHovered(star)}
-          className="rounded p-1 transition-transform hover:scale-110 pointer-coarse:p-2"
+          className="rounded p-1 transition-transform hover:scale-110 [@media(pointer:coarse)]:p-2"
         >
           <Star
             aria-hidden="true"

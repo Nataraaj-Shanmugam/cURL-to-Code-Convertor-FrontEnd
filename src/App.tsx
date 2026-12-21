@@ -7,14 +7,13 @@ import NotFound from "@/pages/NotFound";
 import Feedback from "@/pages/Feedback";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { Toaster } from "sonner";
-import { BackendStatusProvider } from "@/contexts/BackendStatusContext";
 import RouteEffects from "@/components/layout/RouteEffects";
-import RateLimitNotice from "@/components/layout/RateLimitNotice";
 import { PageHeadingLevelProvider } from "@/components/layout/PageHeading";
 
 const Playground = lazy(() => import("@/pages/Playground"));
 const EditorPage = lazy(() => import("@/pages/EditorPage"));
 const BatchEditorPage = lazy(() => import("@/pages/BatchEditorPage"));
+const Docs = lazy(() => import("@/pages/Docs"));
 
 /**
  * Shown while a route's chunk loads. It carries an (sr-only) <h1> so the page is never without one;
@@ -50,8 +49,6 @@ export default function App() {
   return (
     <ErrorBoundary>
     <ThemeProvider attribute="class" defaultTheme="system" storageKey="ui-theme">
-      {/* Inside App (not main.tsx) so it works with either router setup; starts the wake-up check on every route. */}
-      <BackendStatusProvider>
       <AppLayout>
         <RouteEffects />
         <div key={location.pathname} className="animate-page-enter">
@@ -61,15 +58,14 @@ export default function App() {
               <Route path="/playground" element={<Playground />} />
               <Route path="/editor" element={<EditorPage />} />
               <Route path="/batch-editor" element={<BatchEditorRoute />} />
+              <Route path="/docs" element={<Docs />} />
               <Route path="/feedback" element={<Feedback />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
         </div>
       </AppLayout>
-      </BackendStatusProvider>
       <Toaster richColors position="top-right" />
-      <RateLimitNotice />
     </ThemeProvider>
     </ErrorBoundary>
   );

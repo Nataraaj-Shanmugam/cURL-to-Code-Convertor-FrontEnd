@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useId } from "react";
+import { downloadZip } from "@/lib/utils/zip";
 import { CheckCircle2, Copy, Download, DownloadCloud, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -6,6 +7,7 @@ import { MASK, redactText } from "@/lib/utils/redaction";
 import {
   downloadAllFiles,
   downloadTextFile,
+  ENV_FILE_NAME,
   resultFiles,
   type GeneratedResult,
   type ResultTab,
@@ -15,7 +17,9 @@ import { RevealToggle } from "../editor/SecretValue";
 
 const TAB_CLASS = (active: boolean) =>
   `px-4 py-2 text-sm font-medium rounded-md transition-all ${
-    active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground hover:bg-muted"
+    active
+      ? "bg-primary text-primary-foreground shadow-sm"
+      : "text-muted-foreground hover:text-foreground hover:bg-muted"
   }`;
 
 interface ResultPanelProps {
@@ -24,6 +28,8 @@ interface ResultPanelProps {
   secretValues: readonly string[];
   /** Label of the test-code tab (the batch dialog shows one combined class). */
   testTabLabel?: string;
+  /** When set, "Download All" saves one .zip with this name instead of one download per file. */
+  zipName?: string;
 }
 
 /**
@@ -31,7 +37,14 @@ interface ResultPanelProps {
  * "Copy with secrets", downloads. Shared by the single and the batch code generation dialogs so both
  * handle secrets the same way.
  */
-export default function ResultPanel({ result, secretValues, testTabLabel = "Test Code" }: ResultPanelProps) {
+export default function ResultPanel({
+  result,
+  secretValues,
+  testTabLabel = "Test Code",
+  zipName,
+}: ResultPanelProps) {
+  // The live code and the Generate Code dialog can both show a result, so tab ids are made unique.
+  const uid = useId();
   const files = useMemo(() => resultFiles(result), [result]);
   const [activeTab, setActiveTab] = useState<ResultTab>("test");
   const [revealed, setRevealed] = useState(false);
@@ -43,18 +56,30 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
   const redact = (text: string, placeholder?: string) =>
     redactText(text, { knownSecrets: secretValues, ...(placeholder ? { placeholder } : {}) });
 
-  const tabs: { id: ResultTab; label: string }[] = [{ id: "test", label: testTabLabel }];
-  if (result.pojoCode) tabs.push({ id: "pojo", label: "POJO Classes" });
-  if (result.pomXml) tabs.push({ id: "pom", label: result.pomIsFull ? "pom.xml" : "Dependencies (pom.xml)" });
-  if (result.testngXml) tabs.push({ id: "testng", label: "testng.xml" });
+  // A target other than REST Assured names its own files; REST Assured's tabs are built from its fields.
+  const tabs: { id: ResultTab; label: string }[] = result.files
+    ? result.files.map((f) => ({ id: f.tab, label: f.label ?? f.name }))
+    : [{ id: "test", label: testTabLabel }];
+  if (!result.files) {
+    if (result.pojoCode) tabs.push({ id: "pojo", label: "POJO Classes" });
+    if (result.pomXml)
+      tabs.push({ id: "pom", label: result.pomIsFull ? "pom.xml" : "Dependencies (pom.xml)" });
+    if (result.testngXml) tabs.push({ id: "testng", label: "testng.xml" });
+    if (result.envExample) tabs.push({ id: "env", label: ENV_FILE_NAME });
+  }
 
-  const file = files.find((f) => f.tab === activeTab);
+  // A new result may not have the tab that was open (a REST Assured POJO tab, say): show its test file then.
+  const file = files.find((f) => f.tab === activeTab) ?? files[0];
+  const tabId = file?.tab ?? "test";
   const raw = file?.content ?? "";
-  const masked = useMemo(() => redactText(raw, { knownSecrets: secretValues, placeholder: MASK }), [raw, secretValues]);
+  const masked = useMemo(
+    () => redactText(raw, { knownSecrets: secretValues, placeholder: MASK }),
+    [raw, secretValues]
+  );
   const hasSecrets = masked !== raw;
   const anySecrets = useMemo(
     () => files.some((f) => redactText(f.content, { knownSecrets: secretValues }) !== f.content),
-    [files, secretValues],
+    [files, secretValues]
   );
 
   const copy = async (mode: "redacted" | "raw") => {
@@ -71,13 +96,33 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
   const forDownload = (content: string) => (redactDownload ? redact(content) : content);
   const downloadOne = () => file && downloadTextFile(file.name, forDownload(file.content));
   const downloadAll = () => {
+    if (zipName) {
+      downloadZip(
+        zipName,
+        downloadAllFiles(result).map((f) => ({ name: f.name, content: forDownload(f.content) }))
+      );
+      return;
+    }
     downloadAllFiles(result).forEach((f, i) => {
       // Browsers drop a burst of programmatic downloads, so space them out.
       setTimeout(() => downloadTextFile(f.name, forDownload(f.content)), i * 200);
     });
   };
 
-  const language = activeTab === "pom" || activeTab === "testng" ? "xml" : "java";
+  const language = file?.language
+    ? file.language
+    : tabId === "env"
+      ? undefined
+      : tabId === "pom" || tabId === "testng"
+        ? "xml"
+        : "java";
+  const hint =
+    file?.hint ??
+    (tabId === "testng"
+      ? result.testngHint
+      : tabId === "env"
+        ? "The test reads these environment variables instead of keeping the secrets in the code. Set each one before you run the tests."
+        : undefined);
   const shown = hasSecrets && !revealed ? masked : raw;
 
   return (
@@ -87,22 +132,26 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
           <p className="font-medium text-yellow-700 dark:text-yellow-400 mb-1">Warnings:</p>
           <ul className="list-disc list-inside text-yellow-600 dark:text-yellow-300 text-xs space-y-0.5">
             {result.warnings.map((w, i) => (
-              <li key={i}>{w}</li>
+              <li key={i}>{redactText(w, { knownSecrets: secretValues, placeholder: MASK })}</li>
             ))}
           </ul>
         </div>
       )}
 
-      <div role="tablist" aria-label="Generated output tabs" className="flex gap-1 mb-4 border-b bg-muted/50 rounded-t-md p-1 flex-wrap">
+      <div
+        role="tablist"
+        aria-label="Generated output tabs"
+        className="flex gap-1 mb-4 border-b bg-muted/50 rounded-t-md p-1 flex-wrap"
+      >
         {tabs.map((t) => (
           <button
             key={t.id}
             role="tab"
-            id={`tab-${t.id}`}
-            aria-selected={activeTab === t.id}
-            aria-controls={`tabpanel-${t.id}`}
+            id={`${uid}tab-${t.id}`}
+            aria-selected={tabId === t.id}
+            aria-controls={`${uid}tabpanel-${t.id}`}
             onClick={() => setActiveTab(t.id)}
-            className={TAB_CLASS(activeTab === t.id)}
+            className={TAB_CLASS(tabId === t.id)}
           >
             {t.label}
           </button>
@@ -114,13 +163,24 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
           {hasSecrets ? (
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground mr-auto">
               <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{revealed ? "Secrets are visible on screen." : "Secrets are masked on screen."}</span>
-              <RevealToggle label="generated code" revealed={revealed} onToggle={() => setRevealed((r) => !r)} />
+              <span>
+                {revealed ? "Secrets are visible on screen." : "Secrets are masked on screen."}
+              </span>
+              <RevealToggle
+                label="generated code"
+                revealed={revealed}
+                onToggle={() => setRevealed((r) => !r)}
+              />
             </div>
           ) : (
             <span className="mr-auto text-xs text-muted-foreground font-mono">{file?.name}</span>
           )}
-          <Button variant="outline" size="sm" onClick={() => copy("redacted")} className={copied === "redacted" ? "text-primary" : ""}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => copy("redacted")}
+            className={copied === "redacted" ? "text-primary" : ""}
+          >
             {copied === "redacted" ? (
               <>
                 <CheckCircle2 className="w-4 h-4 mr-2" />
@@ -134,7 +194,12 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
             )}
           </Button>
           {hasSecrets && (
-            <Button variant="outline" size="sm" onClick={() => copy("raw")} className={copied === "raw" ? "text-primary" : ""}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => copy("raw")}
+              className={copied === "raw" ? "text-primary" : ""}
+            >
               {copied === "raw" ? (
                 <>
                   <CheckCircle2 className="w-4 h-4 mr-2" />
@@ -154,7 +219,7 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
           {downloadAllFiles(result).length > 1 && (
             <Button variant="outline" size="sm" onClick={downloadAll}>
               <DownloadCloud className="w-4 h-4 mr-2" />
-              Download All
+              {zipName ? "Download All (.zip)" : "Download All"}
             </Button>
           )}
         </div>
@@ -166,14 +231,16 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
               aria-label="Redact secrets in downloaded files"
             />
             Redact secrets in downloaded files
-            <span className="text-xs text-muted-foreground">(off: files contain the real values so the tests can run)</span>
+            <span className="text-xs text-muted-foreground">
+              (off: files contain the real values so the tests can run)
+            </span>
           </label>
         )}
-        {activeTab === "testng" && <p className="px-3 py-2 text-xs text-muted-foreground border-b">{result.testngHint}</p>}
+        {hint && <p className="px-3 py-2 text-xs text-muted-foreground border-b">{hint}</p>}
         <div
           role="tabpanel"
-          id={`tabpanel-${activeTab}`}
-          aria-labelledby={`tab-${activeTab}`}
+          id={`${uid}tabpanel-${tabId}`}
+          aria-labelledby={`${uid}tab-${tabId}`}
           className="flex flex-1 min-h-0 flex-col"
         >
           {/* SECURITY: Rendered via prism-react-renderer which uses React children
@@ -181,7 +248,7 @@ export default function ResultPanel({ result, secretValues, testTabLabel = "Test
           <CodeBlock
             code={shown}
             language={language}
-            label={`Generated ${tabs.find((t) => t.id === activeTab)?.label ?? "code"}`}
+            label={`Generated ${tabs.find((t) => t.id === tabId)?.label ?? "code"}`}
             copyable={false}
             className="flex min-h-0 flex-1 flex-col"
             preClassName="min-h-0 max-h-none flex-1 rounded-none border-0 p-6"

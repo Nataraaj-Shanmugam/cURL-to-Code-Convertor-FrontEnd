@@ -1,11 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
 import ParsedCurlEditor from '@/components/features/curl/ParsedCurlEditor';
 import { render } from '../test-utils';
-import { server } from '../mocks/server';
-import { mockParsedCurl, mockParsedCurlStringBody } from '../mocks/handlers';
+import { mockParsedCurl, mockParsedCurlStringBody } from '../fixtures/parsedCurl';
 import type { ParsedCurl } from '@/types/curl';
 
 const baseParsed: ParsedCurl = {
@@ -130,12 +128,8 @@ describe('ParsedCurlEditor', () => {
   });
 
   describe('body edits', () => {
-    it('deletes a body field locally even when the backend would reject it (flag off by default)', async () => {
-      server.use(
-        http.post('*/api/body/delete', () =>
-          HttpResponse.json({ success: false, error: { message: 'Node not found at path' } })
-        )
-      );
+    it('deletes a body field locally, with no network call', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
       const user = userEvent.setup();
       render(<ParsedCurlEditor initialData={baseParsed} />);
 
@@ -145,7 +139,8 @@ describe('ParsedCurlEditor', () => {
       await waitFor(() => {
         expect(screen.queryByRole('button', { name: /Delete name/i })).not.toBeInTheDocument();
       });
-      expect(screen.queryByText(/Body API error/i)).not.toBeInTheDocument();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
     });
   });
 

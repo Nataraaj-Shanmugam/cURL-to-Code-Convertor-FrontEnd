@@ -1,82 +1,23 @@
-import {
-  Code2,
-  Edit3,
-  FileJson,
-  Zap,
-  CheckCircle2,
-  ArrowRight,
-  Sparkles,
-  Download,
-  Eye,
-  Settings,
-  Copy,
-  GitBranch,
-  Github,
-  ExternalLink,
-  Package,
-} from "lucide-react";
-import { useNavigate } from 'react-router-dom';
+import { Code2, ArrowRight, BookOpen } from "lucide-react";
+import { lazy, Suspense } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
-import { GITHUB_URL } from "@/constants/links";
+
+// The hero picture is decorative and the five code snippets in it are text-heavy, so it loads just after the
+// first paint (into a box of its final size, so nothing shifts) and stays out of the initial chunk.
+const HeroStack3D = lazy(() => import("@/components/features/home/HeroStack3D"));
+// Below the fold, so it loads after the first paint and stays out of the initial chunk.
+const Showcase3D = lazy(() => import("@/components/features/home/Showcase3D"));
+// Below the fold too: the ring and its four step pictures load after the first paint, into a box of their height.
+const HowItWorksRing = lazy(() => import("@/components/features/home/HowItWorksRing"));
+// Below the fold too: the features window and its seven scenes load after the first paint.
+const FeaturesSpotlight = lazy(() => import("@/components/features/home/FeaturesSpotlight"));
 
 export default function Home() {
   const navigate = useNavigate();
 
-  const features = [
-    {
-      icon: Code2,
-      title: "Smart cURL Parsing",
-      description: "Paste any cURL command and instantly parse it into structured, editable components with full support for headers, body, auth, and more.",
-    },
-    {
-      icon: Edit3,
-      title: "Visual Editor",
-      description: "Edit every aspect of your request through an intuitive accordion-based interface. Modify headers, query params, request body, and configurations inline.",
-    },
-    {
-      icon: Zap,
-      title: "Code Generation",
-      description: "Generate production-ready REST Assured test code with custom class names, assertions, logging, and automatic POJO creation from your request body.",
-    },
-    {
-      icon: FileJson,
-      title: "Advanced Body Editor",
-      description: "Navigate complex nested JSON structures with expandable/collapsible views, path visualization, and inline editing for all data types.",
-    },
-    {
-      icon: GitBranch,
-      title: "POJO Generation",
-      description: "Automatically create Java POJOs from your request body with Lombok annotations, ready to use in your generated test classes.",
-    },
-    {
-      icon: Package,
-      title: "Maven Dependencies",
-      description: "Get a complete pom.xml with all required REST Assured, Jackson, and Lombok dependencies — copy and paste into your project.",
-    },
-  ];
-
-  const steps = [
-    { icon: Copy, text: "Paste your cURL command", detail: "From Postman, Chrome DevTools, or any source" },
-    { icon: Eye, text: "Review & Edit", detail: "Modify any part of the request visually" },
-    { icon: Settings, text: "Configure Generation", detail: "Set class names, assertions, and options" },
-    { icon: Download, text: "Export Code", detail: "Get REST Assured tests + POJOs + dependencies" }
-  ];
-
-  const capabilities = [
-    "All HTTP methods (GET, POST, PUT, PATCH, DELETE)",
-    "Headers, cookies, and authentication",
-    "Query parameters and path variables",
-    "JSON, form-data, and raw body types",
-    "SSL/TLS and network configurations",
-    "Full test class or method-only generation",
-    "Automatic POJO creation with Lombok",
-    "Complete Maven dependencies (pom.xml)",
-    "Light & dark theme support",
-    "Export to JSON for backup"
-  ];
-
-  const handleGetStarted = () => navigate('/playground');
+  const handleGetStarted = () => navigate("/playground");
 
   return (
     <div className="min-h-screen">
@@ -95,12 +36,13 @@ export default function Home() {
 
               <div className="space-y-4">
                 <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight font-mono">
-                  <span className="text-foreground">cURLCraft</span>{" "}
+                  <span className="text-foreground">Curl Craft</span>{" "}
                   <span className="text-primary">Assured</span>
                 </h1>
 
                 <p className="text-lg md:text-xl text-muted-foreground max-w-lg font-sans">
-                  Transform cURL commands into production-ready REST Assured tests with an intelligent visual editor
+                  Turn cURL commands into ready-to-run API tests for REST Assured, Java HttpClient,
+                  Playwright and pytest, with a visual editor in between
                 </p>
               </div>
 
@@ -110,165 +52,105 @@ export default function Home() {
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </Button>
                 <Button asChild variant="outline" size="lg" className="gap-2 text-base">
-                  <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
-                    <Github className="w-4 h-4" aria-hidden="true" />
+                  <Link to="/docs">
+                    <BookOpen className="w-4 h-4" aria-hidden="true" />
                     Documentation
-                    <ExternalLink className="w-3.5 h-3.5 opacity-70" aria-hidden="true" />
-                    <span className="sr-only"> (opens GitHub in a new tab)</span>
-                  </a>
+                  </Link>
                 </Button>
               </div>
             </div>
 
-            {/* Right: Terminal preview */}
-            <div className="hidden md:block animate-hero-right">
-              <div className="rounded-xl border border-border bg-card shadow-2xl shadow-primary/5 overflow-hidden">
-                <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/60 border-b border-border">
-                  <div className="flex gap-1.5">
-                    <span className="w-3 h-3 rounded-full bg-red-400/70" />
-                    <span className="w-3 h-3 rounded-full bg-yellow-400/70" />
-                    <span className="w-3 h-3 rounded-full bg-green-400/70" />
-                  </div>
-                  <span className="text-xs text-muted-foreground font-mono ml-2">terminal</span>
-                </div>
-                <div className="p-5 font-mono text-sm leading-relaxed text-muted-foreground">
-                  <p><span className="text-primary">$</span> curl -X POST \</p>
-                  <p className="pl-4">"https://api.example.com/users" \</p>
-                  <p className="pl-4">-H <span className="text-accent-foreground">"Content-Type: application/json"</span> \</p>
-                  <p className="pl-4">-H <span className="text-accent-foreground">"Authorization: Bearer token"</span> \</p>
-                  <p className="pl-4">-d <span className="text-accent-foreground">'{`{"name": "John"}`}'</span></p>
-                  <p className="mt-3 text-xs text-muted-foreground">→ Generates REST Assured test code instantly</p>
-                </div>
-              </div>
+            {/* Right: the request moving from cURL to editor to test, in 3D; it stands in for a screenshot */}
+            <div className="mx-auto w-full max-w-md md:max-w-none animate-hero-right">
+              <Suspense fallback={<div className="h-[384px] sm:h-[464px]" aria-hidden="true" />}>
+                <HeroStack3D />
+              </Suspense>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Features Grid */}
+      {/* Highlights in 3D */}
       <FadeInSection>
-        <section className="container mx-auto px-4 py-16">
+        <section className="container mx-auto px-4 py-16" aria-labelledby="highlights-heading">
           <div className="text-center mb-12">
-            <h2 className="text-3xl md:text-4xl font-bold mb-3">
+            <h2 id="highlights-heading" className="text-3xl md:text-4xl font-bold mb-3">
+              Built for whole API suites
+            </h2>
+            <p className="text-muted-foreground text-lg font-sans">
+              From one request to a collection, in the language your team tests in
+            </p>
+          </div>
+          <Suspense fallback={<div className="min-h-[22rem]" aria-hidden="true" />}>
+            <Showcase3D />
+          </Suspense>
+        </section>
+      </FadeInSection>
+
+      {/* Powerful Features: one window that shows each feature at work */}
+      <FadeInSection>
+        <section className="container mx-auto px-4 py-16" aria-labelledby="powerful-features">
+          <div className="text-center mb-10">
+            <h2 id="powerful-features" className="text-3xl md:text-4xl font-bold mb-3">
               Powerful Features
             </h2>
             <p className="text-muted-foreground text-lg font-sans">
-              Everything you need to convert cURL to REST Assured
+              Everything you need to turn cURL into API tests
             </p>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-4xl mx-auto">
-            {features.map((feature, index) => {
-              const Icon = feature.icon;
-              return (
-                <div
-                  key={index}
-                  className="group rounded-xl border bg-card p-6 hover:border-primary/40 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 flex flex-col gap-4 animate-fade-up"
-                  style={{ animationDelay: `${index * 70}ms` }}
-                >
-                  <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center group-hover:bg-primary/20 transition-colors">
-                    <Icon className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-semibold mb-1.5 font-mono text-foreground">{feature.title}</h3>
-                    <p className="text-muted-foreground text-xs font-sans leading-relaxed">{feature.description}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <Suspense
+            fallback={<div className="h-[38rem] sm:h-[36rem] lg:h-[23rem]" aria-hidden="true" />}
+          >
+            <FeaturesSpotlight labelledBy="powerful-features" />
+          </Suspense>
         </section>
       </FadeInSection>
 
       {/* How It Works */}
       <FadeInSection>
-      <section className="container mx-auto px-4 py-16">
-        <div className="bg-muted/40 rounded-2xl p-8 md:p-12">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl md:text-4xl font-bold mb-3">
-              How It Works
-            </h2>
-            <p className="text-muted-foreground text-lg font-sans">
-              Four simple steps to generate your test code
-            </p>
-          </div>
-
-          <div className="grid md:grid-cols-4 gap-0 max-w-6xl mx-auto">
-            {steps.map((step, index) => {
-              const Icon = step.icon;
-              return (
-                <div key={index} className="relative flex flex-col items-center px-4">
-                  {/* Step number + icon circle */}
-                  <div className="relative z-10 w-14 h-14 rounded-full bg-primary/10 border-2 border-primary/30 flex items-center justify-center mb-4">
-                    <Icon className="w-6 h-6 text-primary" />
-                    <span className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-[10px] font-mono shadow-sm">
-                      {index + 1}
-                    </span>
-                  </div>
-                  {/* Connecting line */}
-                  {index < steps.length - 1 && (
-                    <div className="hidden md:block absolute top-7 left-[calc(50%+28px)] w-[calc(100%-56px)] right-0">
-                      <div className="h-px bg-border w-full" />
-                      <ArrowRight className="absolute -right-2 -top-1.5 w-3 h-3 text-muted-foreground" />
-                    </div>
-                  )}
-                  {/* Text */}
-                  <h3 className="font-semibold mb-1 text-sm font-mono text-center">{step.text}</h3>
-                  <p className="text-xs text-muted-foreground font-sans text-center">{step.detail}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-      </FadeInSection>
-
-      {/* Capabilities */}
-      <FadeInSection>
-      <section className="container mx-auto px-4 py-16">
-        <div className="max-w-4xl mx-auto">
-          <div className="rounded-xl border bg-card text-card-foreground shadow-sm">
-            <div className="p-8">
-              <div className="flex items-center gap-3 mb-6">
-                <Sparkles className="w-6 h-6 text-primary" />
-                <h2 className="text-2xl md:text-3xl font-bold">
-                  What You Can Do
-                </h2>
-              </div>
-              <div className="grid md:grid-cols-2 gap-3">
-                {capabilities.map((capability, index) => (
-                  <div key={index} className="flex items-start gap-3">
-                    <CheckCircle2 className="w-4 h-4 text-primary flex-shrink-0 mt-1" />
-                    <span className="text-sm text-muted-foreground font-sans">{capability}</span>
-                  </div>
-                ))}
-              </div>
+        {/* No side padding of its own below 640px: the page already has a 16px gutter, and the ring needs the room.
+            max-sm: because .container sets its own padding after plain px-* utilities. */}
+        <section className="container mx-auto py-16 max-sm:px-0">
+          <div
+            data-testid="how-it-works-panel"
+            className="bg-muted/40 rounded-2xl px-4 py-8 sm:p-8 md:p-12"
+          >
+            <div className="text-center mb-12">
+              <h2 id="how-it-works" className="text-3xl md:text-4xl font-bold mb-3">
+                How It Works
+              </h2>
+              <p className="text-muted-foreground text-lg font-sans">
+                Four simple steps to generate your test code
+              </p>
             </div>
+
+            <Suspense fallback={<div className="h-[31rem] md:h-[33rem]" />}>
+              <HowItWorksRing labelledBy="how-it-works" />
+            </Suspense>
           </div>
-        </div>
-      </section>
+        </section>
       </FadeInSection>
 
       {/* CTA Section */}
       <FadeInSection>
-      <section className="container mx-auto px-4 py-16 pb-24">
-        <div className="max-w-3xl mx-auto">
-          <div className="rounded-xl border-2 border-primary/20 bg-accent/30 text-card-foreground">
-            <div className="p-10 text-center">
-              <h2 className="text-3xl md:text-4xl font-bold mb-3">
-                Ready to Transform Your Testing Workflow?
-              </h2>
-              <p className="text-lg text-muted-foreground mb-8 font-sans">
-                Start converting your cURL commands to REST Assured tests in seconds
-              </p>
-              <Button onClick={handleGetStarted} size="lg" className="gap-2 text-base group">
-                Open Playground
-                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-              </Button>
+        <section className="container mx-auto px-4 py-16 pb-24">
+          <div className="max-w-3xl mx-auto">
+            <div className="rounded-xl border-2 border-primary/20 bg-accent/30 text-card-foreground">
+              <div className="p-10 text-center">
+                <h2 className="text-3xl md:text-4xl font-bold mb-3">
+                  Ready to Transform Your Testing Workflow?
+                </h2>
+                <p className="text-lg text-muted-foreground mb-8 font-sans">
+                  Start turning your cURL commands into API tests in seconds
+                </p>
+                <Button onClick={handleGetStarted} size="lg" className="gap-2 text-base group">
+                  Open Playground
+                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
       </FadeInSection>
     </div>
   );

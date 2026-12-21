@@ -81,7 +81,7 @@ function CodeBlock({ code, display, label, copyText, copyable = true, language, 
           type="button"
           onClick={handleCopy}
           aria-label={`Copy ${label.toLowerCase()}`}
-          className="absolute right-2 top-2 inline-flex h-7 items-center gap-1 rounded bg-slate-800 px-2 text-xs font-medium text-slate-50 hover:bg-slate-700 pointer-coarse:h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute right-2 top-2 inline-flex h-7 items-center gap-1 rounded bg-slate-800 px-2 text-xs font-medium text-slate-50 hover:bg-slate-700 [@media(pointer:coarse)]:h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {copied ? <Check className="h-3 w-3" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
           {copied ? "Copied" : "Copy"}

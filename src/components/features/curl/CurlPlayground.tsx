@@ -1,20 +1,28 @@
 import { useState, useEffect, useCallback, useRef, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
-import { isApiError } from "@/lib/api/apiClient";
 import { EXAMPLE_CURLS } from "@/constants/curl";
 import { Alert } from "@/components/ui/alert";
-import { MethodBadge } from "@/components/ui/method-badge";
-import { Terminal, Play, RotateCcw, ChevronRight, Loader2, Upload, Plus, X, Layers, ShieldCheck, Copy } from "lucide-react";
+import ExamplesPicker from "@/components/features/curl/ExamplesPicker";
+import {
+  Terminal,
+  Play,
+  RotateCcw,
+  Upload,
+  Plus,
+  X,
+  Layers,
+  ShieldCheck,
+  Copy,
+  BookOpen,
+} from "lucide-react";
 import ImportDialog from "@/components/features/import/ImportDialog";
 import { parseCurlBatch, parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import type { BatchParseFailure } from "@/types/batch";
-import { useBackendStatus } from "@/contexts/BackendStatusContext";
-import BackendWaitNotice from "@/components/features/backend/BackendWaitNotice";
-import BackendStatusBanner from "@/components/features/backend/BackendStatusBanner";
 import { isBlockedByModal } from "@/lib/utils/shortcuts";
 import { redactCurlString } from "@/lib/utils/redaction";
 import { copyToClipboard } from "@/lib/utils/notify";
+import { modifierKey } from "@/lib/utils/platform";
 import type { FeedbackLocationState } from "@/constants/feedback";
 
 let nextId = 1;
@@ -26,6 +34,65 @@ type Entry = { id: number; value: string };
 
 const lineCount = (text: string) => text.split("\n").length;
 
+const EXAMPLE_TEXTS = new Set<string>(EXAMPLE_CURLS.map((e) => e.curl));
+
+/** Mac keyboards say ⌘; Windows, Linux and the rest press Ctrl. */
+const MOD = modifierKey();
+const KBD_CLASS = "font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border";
+
+// Keys that only move focus or reach a modifier; any other key in a box makes it the box being worked in.
+const NAV_KEYS = new Set(["Tab", "Shift", "Escape", "Control", "Alt", "Meta"]);
+
+/** A box holding an example nobody has edited. */
+const isUntouchedExample = (e: Entry) => EXAMPLE_TEXTS.has(e.value.trim());
+
+/** A box an example may go into without losing anything: empty, or holding an example nobody has edited. */
+const canTakeExample = (e: Entry) => !e.value.trim() || isUntouchedExample(e);
+
+/**
+ * The box the next example goes into, the same with one box or several: the box being worked in (the one last
+ * clicked, typed in, added or filled by a pick) when it is empty or holds an untouched example, so a second pick
+ * replaces the first; else the first empty box; else the last box still holding an untouched example; else null,
+ * meaning a new box is added, which happens only when every box holds typed text (nothing typed is overwritten).
+ */
+function exampleTarget(entries: readonly Entry[], activeId: number | null): number | null {
+  const active = entries.find((e) => e.id === activeId);
+  if (active && canTakeExample(active)) return active.id;
+  const empty = entries.find((e) => !e.value.trim());
+  if (empty) return empty.id;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (isUntouchedExample(entries[i]!)) return entries[i]!.id;
+  }
+  return null;
+}
+
+/** Puts an example where exampleTarget says; returns the new boxes and the box that now holds the example. */
+function placeExample(
+  prev: readonly Entry[],
+  curl: string,
+  activeId: number | null
+): { entries: Entry[]; targetId: number } {
+  // Already in a box: nothing to add. Keep the target where it was unless that box holds typed text, so a
+  // stray tap on a chosen chip doesn't send the next pick somewhere else.
+  const existing = prev.find((e) => e.value.trim() === curl);
+  if (existing) {
+    const active = prev.find((e) => e.id === activeId);
+    return {
+      entries: [...prev],
+      targetId: active && canTakeExample(active) ? active.id : existing.id,
+    };
+  }
+  const target = exampleTarget(prev, activeId);
+  if (target === null) {
+    const added = createEntry(curl);
+    return { entries: [...prev, added], targetId: added.id };
+  }
+  return {
+    entries: prev.map((e) => (e.id === target ? { ...e, value: curl } : e)),
+    targetId: target,
+  };
+}
+
 /**
  * "Report this cURL" on a parse error: opens /feedback as a bug report with the command available
  * to attach. Only the redacted text goes into the route state (history.state outlives a reload),
@@ -34,7 +101,11 @@ const lineCount = (text: string) => text.split("\n").length;
 function ReportCurlLink({ curl }: { curl: string }) {
   const state: FeedbackLocationState = { category: "bug", curlCommand: redactCurlString(curl) };
   return (
-    <Link to="/feedback" state={state} className="font-medium underline underline-offset-2 hover:no-underline">
+    <Link
+      to="/feedback"
+      state={state}
+      className="font-medium underline underline-offset-2 hover:no-underline"
+    >
       Report this cURL
     </Link>
   );
@@ -42,30 +113,20 @@ function ReportCurlLink({ curl }: { curl: string }) {
 
 function CurlPlayground() {
   const [entries, setEntries] = useState<Entry[]>(() => [createEntry()]);
-  const [loading, setLoading] = useState(false);
+  const [showExamples, setShowExamples] = useState(false);
+  // The box being worked in: last clicked, typed in, added, or filled by a pick. Examples go there.
+  const [activeId, setActiveId] = useState<number | null>(null);
+  // Tells screen readers which box a pick went into, since that depends on where the user was working.
+  // The count makes a repeated note a new text, so it is read again.
+  const [pickNote, setPickNote] = useState({ text: "", n: 0 });
+  const announce = (text: string) => setPickNote((prev) => ({ text, n: prev.n + 1 }));
   const [error, setError] = useState("");
-  // True when another attempt could fix the error (network, timeout, waking backend): offer Retry.
-  const [errorRetryable, setErrorRetryable] = useState(false);
-  // A parse requested before the backend was awake, held until it is.
-  const [waitingForBackend, setWaitingForBackend] = useState(false);
-  const waitControllerRef = useRef<AbortController | null>(null);
-  const backend = useBackendStatus();
   // The command whose parse produced `error`, so the error can offer "Report this cURL".
   const [errorCurl, setErrorCurl] = useState("");
   // Parse errors for individual commands in a batch, keyed by entry id.
   const [entryErrors, setEntryErrors] = useState<Record<number, string>>({});
   const [showImportDialog, setShowImportDialog] = useState(false);
   const navigate = useNavigate();
-
-  // A parse can outlive this page; don't navigate on its behalf after the user has left.
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      waitControllerRef.current?.abort();
-    };
-  }, []);
 
   // Desktop only: on a phone, focusing the field would raise the keyboard over the page before anyone has read it.
   const firstInputRef = useRef<HTMLTextAreaElement>(null);
@@ -80,26 +141,18 @@ function CurlPlayground() {
   // Blank entries are ignored: what decides single vs. batch is how many commands were filled in.
   const isBatchParse = filledEntries.length > 1;
 
-  // Parse one curl → editor
+  // Parse one curl → editor. Parsing runs in the browser and is synchronous.
   const handleParseSingle = useCallback(
-    async (rawCurl: string) => {
+    (rawCurl: string) => {
       const curl = rawCurl.trim();
       if (!curl) return;
 
-      setLoading(true);
       setError("");
-      setErrorRetryable(false);
       setEntryErrors({});
 
-      const outcome = await parseCurlCommand(curl);
-      // The user may have left the Playground while this was in flight: don't pull them back.
-      if (!mountedRef.current) return;
-      setLoading(false);
-
+      const outcome = parseCurlCommand(curl);
       if (!outcome.ok) {
-        // Includes a "success" response without data, which must not open a previously saved request.
         setError(outcome.message);
-        setErrorRetryable(outcome.retryable ?? false);
         setErrorCurl(curl);
         return;
       }
@@ -112,27 +165,23 @@ function CurlPlayground() {
   );
 
   // Parse several curls → batch editor. Parsing happens here, before navigating, so the batch
-  // editor is handed finished items instead of having to wait on (and re-seed from) an async parse.
+  // editor is handed finished items.
   const parseBatch = useCallback(
-    async (batch: Entry[]) => {
+    (batch: Entry[]) => {
       // Remember each command's position in the list the user sees; blanks are skipped.
       const sources = batch
         .map((entry, position) => ({ entry, position, curl: entry.value.trim() }))
         .filter((source) => source.curl);
       if (sources.length === 0) return;
       if (sources.length === 1) {
-        await handleParseSingle(sources[0]!.curl);
+        handleParseSingle(sources[0]!.curl);
         return;
       }
 
-      setLoading(true);
       setError("");
-      setErrorRetryable(false);
       setEntryErrors({});
 
-      const { items, failures } = await parseCurlBatch(sources.map((s) => s.curl));
-      if (!mountedRef.current) return;
-      setLoading(false);
+      const { items, failures } = parseCurlBatch(sources.map((s) => s.curl));
 
       // Report failures against the position the user sees ("Command 3"), not the filtered one.
       const located: BatchParseFailure[] = failures.map((failure) => ({
@@ -148,7 +197,6 @@ function CurlPlayground() {
         });
         setEntryErrors(byEntry);
         setError(`None of the ${sources.length} cURL commands could be parsed.`);
-        setErrorRetryable(failures.some((failure) => failure.retryable));
         setErrorCurl("");
         return;
       }
@@ -158,50 +206,14 @@ function CurlPlayground() {
     [handleParseSingle, navigate]
   );
 
-  // The commands as they are now; a parse held for a waking backend sends the latest text.
-  const entriesRef = useRef(entries);
-  entriesRef.current = entries;
-
   // Smart parse: one filled command → editor, several → batch editor
-  const handleParse = useCallback(async () => {
-    if (loading) return; // the Ctrl/Cmd+Enter shortcut bypasses the disabled button
-
-    if (backend.status !== "ready") {
-      // Hold the parse until the backend is awake instead of letting it fail or time out.
-      const controller = new AbortController();
-      waitControllerRef.current = controller;
-      setLoading(true);
-      setWaitingForBackend(true);
-      setError("");
-      setErrorRetryable(false);
-      try {
-        await backend.waitUntilReady(controller.signal);
-      } catch (err) {
-        if (!mountedRef.current) return;
-        setLoading(false);
-        if (!(isApiError(err) && err.kind === "aborted")) {
-          setError(err instanceof Error ? err.message : "The generator isn't available right now.");
-          setErrorRetryable(true);
-        }
-        return;
-      } finally {
-        if (waitControllerRef.current === controller) waitControllerRef.current = null;
-        if (mountedRef.current) setWaitingForBackend(false);
-      }
-      if (!mountedRef.current) return;
-      setLoading(false);
-    }
-
-    await parseBatch(entriesRef.current);
-  }, [backend, loading, parseBatch]);
-
-  const cancelWaiting = () => waitControllerRef.current?.abort();
+  const handleParse = useCallback(() => parseBatch(entries), [entries, parseBatch]);
 
   const handleReset = () => {
     setEntries((prev) => [{ id: prev[0]?.id ?? nextId++, value: "" }]);
     setError("");
-    setErrorRetryable(false);
     setEntryErrors({});
+    setPickNote((prev) => ({ text: "", n: prev.n }));
   };
 
   const updateEntry = (id: number, value: string) => {
@@ -216,7 +228,10 @@ function CurlPlayground() {
   };
 
   const addEntry = () => {
-    setEntries((prev) => [...prev, createEntry()]);
+    const added = createEntry();
+    setEntries((prev) => [...prev, added]);
+    // The new box is where the next example goes.
+    setActiveId(added.id);
   };
 
   const removeEntry = (id: number) => {
@@ -251,18 +266,19 @@ function CurlPlayground() {
 
   const allEmpty = entries.every((e) => !e.value.trim());
   const hasEmpty = entries.some((e) => !e.value.trim());
+  // Every example still in a box, untouched, shows as chosen.
+  const loadedExamples = entries.filter(isUntouchedExample).map((e) => e.value.trim());
+  // A single box holding an untouched example keeps the list open, so a wrong pick is one tap to swap. With
+  // several boxes a pick opens the list itself (see onUse), so it stays after the last box is filled and the
+  // Examples button can close it.
+  const examplesAlwaysShown =
+    allEmpty || (isMulti && hasEmpty) || (!isMulti && loadedExamples.length > 0);
+  // With several boxes and the examples showing, mark the box the next pick goes into (null: a new box).
+  const pickTarget =
+    isMulti && (examplesAlwaysShown || showExamples) ? exampleTarget(entries, activeId) : undefined;
 
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6 bg-grid min-h-[calc(100vh-12rem)]">
-      {/* Screen-reader live region for async status; errors are announced by their own alerts */}
-      <div aria-live="polite" aria-atomic="true" className="sr-only">
-        {waitingForBackend
-          ? "The generator is waking up. Your cURL will be parsed as soon as it is ready."
-          : loading
-          ? "Parsing cURL command\u2026"
-          : ""}
-      </div>
-
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -272,7 +288,8 @@ function CurlPlayground() {
           <div>
             <h1 className="text-2xl font-bold font-mono">cURL Playground</h1>
             <p className="text-sm text-muted-foreground">
-              Paste {isMulti ? "multiple cURL commands" : "a cURL command"} to parse and generate test code
+              Paste {isMulti ? "multiple cURL commands" : "a cURL command"} to parse and generate
+              test code
             </p>
           </div>
         </div>
@@ -289,15 +306,14 @@ function CurlPlayground() {
         )}
       </div>
 
-      {/* Why Parse may wait or fail (waking / unavailable); the held-parse notice below replaces it while waiting. */}
-      <BackendStatusBanner id="backend-status-banner" hidden={waitingForBackend} />
-
       {/* cURL inputs */}
       <div className="space-y-3">
         {entries.map((entry, idx) => (
           <div
             key={entry.id}
-            className="rounded-lg border border-border overflow-hidden shadow-sm group/card transition-shadow hover:shadow-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background"
+            className={`rounded-lg border overflow-hidden shadow-sm group/card transition-shadow hover:shadow-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background ${
+              entry.id === pickTarget ? "border-primary/60" : "border-border"
+            }`}
           >
             <div className="flex items-center gap-2 px-4 py-2 bg-muted/50 border-b border-border">
               <div className="flex gap-1.5">
@@ -307,13 +323,29 @@ function CurlPlayground() {
               </div>
               {/* leading-5 = the height of the Copy button that appears with text, so typing or pasting the
                   first character does not grow this bar and shift the page (FE-PERF-4). */}
-              <label htmlFor={`curl-input-${entry.id}`} className="text-xs leading-5 text-muted-foreground font-mono ml-2">
+              <label
+                htmlFor={`curl-input-${entry.id}`}
+                className="text-xs leading-5 text-muted-foreground font-mono ml-2"
+              >
                 {commandLabel(idx)}
               </label>
+              {entry.id === pickTarget && (
+                // A dot on phones, where the header has no room for the words; the words stay for screen readers.
+                <span className="inline-flex items-center text-xs leading-5 font-medium text-primary">
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-primary sm:hidden"
+                  />
+                  <span className="sr-only sm:not-sr-only">Examples go here</span>
+                </span>
+              )}
               <div className="flex-1" />
               {entry.value.trim() && (
                 <>
-                  <span className="text-xs text-muted-foreground font-mono" data-testid="line-count">
+                  <span
+                    className={`${entry.id === pickTarget ? "hidden sm:inline " : ""}text-xs text-muted-foreground font-mono`}
+                    data-testid="line-count"
+                  >
                     {lineCount(entry.value)} {lineCount(entry.value) === 1 ? "line" : "lines"}
                   </span>
                   <button
@@ -331,7 +363,7 @@ function CurlPlayground() {
                 <button
                   type="button"
                   onClick={() => removeEntry(entry.id)}
-                  className="opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity -my-1 -mr-2 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:opacity-100"
+                  className="opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity -my-1 -mr-2 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:opacity-100"
                   title="Remove this cURL"
                   aria-label={`Remove ${commandLabel(idx)}`}
                 >
@@ -343,14 +375,26 @@ function CurlPlayground() {
               id={`curl-input-${entry.id}`}
               ref={idx === 0 ? firstInputRef : undefined}
               value={entry.value}
-              onChange={(e) => updateEntry(entry.id, e.target.value)}
+              onChange={(e) => {
+                updateEntry(entry.id, e.target.value);
+                setActiveId(entry.id);
+              }}
+              // The box being worked in is the one clicked or typed in, not merely focused: tabbing to the
+              // examples passes through every later box, and that must not move the target. A click, not a
+              // pointer down, so a swipe that scrolls the page over a box on a phone doesn't move it either.
+              onClick={() => setActiveId(entry.id)}
+              onKeyDown={(e) => {
+                if (!NAV_KEYS.has(e.key)) setActiveId(entry.id);
+              }}
               placeholder={
                 idx === 0
                   ? `$ curl -X POST "https://api.example.com/data" \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer <token>" \\\n  -d '{"key": "value"}'`
                   : `$ curl -X GET "https://api.example.com/resource" \\\n  -H "Accept: application/json"`
               }
               className={`w-full resize-y p-4 font-mono text-sm focus:outline-none bg-card text-foreground placeholder:text-muted-foreground leading-relaxed ${
-                isMulti ? "min-h-[100px] sm:min-h-[120px]" : "min-h-[160px] sm:min-h-[220px] lg:min-h-[280px]"
+                isMulti
+                  ? "min-h-[100px] sm:min-h-[120px]"
+                  : "min-h-[160px] sm:min-h-[220px] lg:min-h-[280px]"
               }`}
               spellCheck={false}
               aria-invalid={entryErrors[entry.id] ? true : undefined}
@@ -379,45 +423,31 @@ function CurlPlayground() {
           <span className="text-sm font-medium">Add another cURL</span>
         </button>
 
-        <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="curl-data-notice">
+        <p
+          className="flex items-start gap-1.5 text-xs text-muted-foreground"
+          data-testid="curl-data-notice"
+        >
           <ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            Your cURL is sent to the cURLCraft backend to be parsed (and later to generate code). This page doesn&apos;t
-            store it beyond your browser session.
+            Your cURL never leaves your browser: it is parsed and turned into code on this page, and
+            kept only for your browser session.
           </span>
         </p>
       </div>
 
       {/* Actions */}
       <div className="flex items-center gap-3 flex-wrap">
-        <Button
-          onClick={handleParse}
-          disabled={loading || !hasAnyContent}
-          aria-describedby={
-            !waitingForBackend && (backend.status === "waking" || backend.status === "unavailable")
-              ? "backend-status-banner"
-              : undefined
-          }
-          size="lg"
-          className="gap-2"
-        >
-          {loading ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : isBatchParse ? (
-            <Layers className="w-4 h-4" />
-          ) : (
-            <Play className="w-4 h-4" />
-          )}
-          {waitingForBackend
-            ? "Waiting for generator..."
-            : loading
-            ? "Parsing..."
-            : isBatchParse
-              ? `Parse All (${filledEntries.length})`
-              : "Parse cURL"}
+        <Button onClick={handleParse} disabled={!hasAnyContent} size="lg" className="gap-2">
+          {isBatchParse ? <Layers className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          {isBatchParse ? `Parse All (${filledEntries.length})` : "Parse cURL"}
         </Button>
 
-        <Button variant="outline" onClick={handleReset} disabled={allEmpty && entries.length === 1} className="gap-2">
+        <Button
+          variant="outline"
+          onClick={handleReset}
+          disabled={allEmpty && entries.length === 1}
+          className="gap-2"
+        >
           <RotateCcw className="w-4 h-4" />
           Reset
         </Button>
@@ -427,15 +457,30 @@ function CurlPlayground() {
           Import
         </Button>
 
-        <span className="text-xs text-muted-foreground hidden sm:inline" aria-label="Keyboard shortcut: Control or Command plus Enter">
-          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">{"\u2318"}</kbd>
+        {!examplesAlwaysShown && (
+          <Button
+            variant="outline"
+            onClick={() => setShowExamples((v) => !v)}
+            aria-expanded={showExamples}
+            aria-controls="playground-examples"
+            className="gap-2"
+          >
+            <BookOpen className="w-4 h-4" aria-hidden="true" />
+            Examples
+          </Button>
+        )}
+
+        {/* Only where there is a keyboard: hidden on touch screens and small widths. */}
+        <span
+          className="hidden text-xs text-muted-foreground sm:inline [@media(pointer:coarse)]:hidden"
+          aria-label={`Keyboard shortcut: ${MOD.name} plus Enter`}
+        >
+          <kbd className={KBD_CLASS}>{MOD.label}</kbd>
           {" + "}
-          <kbd className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px] border border-border">{"\u21B5"}</kbd>
+          <kbd className={KBD_CLASS}>Enter</kbd>
+          <span aria-hidden="true"> to parse</span>
         </span>
       </div>
-
-      {/* Waiting for a waking backend */}
-      {waitingForBackend && <BackendWaitNotice onCancel={cancelWaiting} />}
 
       {/* Error */}
       {error && (
@@ -443,11 +488,6 @@ function CurlPlayground() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{error}</span>
             {errorCurl && <ReportCurlLink curl={errorCurl} />}
-            {errorRetryable && (
-              <Button variant="outline" size="sm" onClick={() => void handleParse()} disabled={loading}>
-                Retry
-              </Button>
-            )}
           </div>
         </Alert>
       )}
@@ -459,50 +499,54 @@ function CurlPlayground() {
         onImportSingle={(c) => {
           setEntries([createEntry(c)]);
           setError("");
+          setPickNote((prev) => ({ text: "", n: prev.n }));
         }}
         onImportMultiple={(curls) => {
           // Show the imported commands, then parse them like Parse All would: a command that
           // fails is reported next to its own input instead of silently disappearing.
           const imported = curls.map((curl) => createEntry(curl));
           setEntries(imported);
+          setPickNote((prev) => ({ text: "", n: prev.n }));
           void parseBatch(imported);
         }}
       />
 
-      {/* Example commands — show when all empty, or in multi-mode with any empty entry */}
-      {(allEmpty || (isMulti && hasEmpty)) && (
-        <div className="space-y-3">
-          <p className="text-sm font-medium text-muted-foreground">Try an example:</p>
-          <div className="grid grid-cols-2 gap-3">
-            {EXAMPLE_CURLS.map((example) => (
-              <button
-                key={example.label}
-                onClick={() =>
-                  setEntries((prev) => {
-                    const updated = [...prev];
-                    const emptyIdx = updated.findIndex((e) => !e.value.trim());
-                    if (emptyIdx !== -1) {
-                      updated[emptyIdx] = { ...updated[emptyIdx]!, value: example.curl };
-                    }
-                    return updated;
-                  })
-                }
-                className="group flex flex-col gap-2.5 p-4 rounded-lg border border-border bg-card hover:border-primary/40 hover:shadow-md transition-all text-left"
-              >
-                <div className="flex items-center gap-2">
-                  <MethodBadge method={example.method} />
-                  <span className="text-sm font-semibold text-foreground">{example.label}</span>
-                </div>
-                <p className="text-[11px] text-muted-foreground font-mono truncate w-full">{example.curl}</p>
-                <div className="flex items-center gap-1 text-[11px] text-primary opacity-0 group-hover:opacity-100 transition-opacity">
-                  <ChevronRight className="w-3 h-3" />
-                  <span>Use this example</span>
-                </div>
-              </button>
-            ))}
-          </div>
+      {/* Example commands: shown while a box is empty, and from the Examples button once all are filled */}
+      {(examplesAlwaysShown || showExamples) && (
+        <div className="space-y-2" id="playground-examples">
+          <p className="text-xs font-medium text-muted-foreground">
+            Start from an example
+            {pickTarget === null && <span> (the next one adds a new command)</span>}
+          </p>
+          <ExamplesPicker
+            loadedCurls={loadedExamples}
+            onUse={(curl) => {
+              // With several boxes, keep the list open once the boxes are full (the bug: it vanished).
+              if (isMulti) setShowExamples(true);
+              const holder = entries.findIndex((e) => e.value.trim() === curl);
+              const placed = placeExample(entries, curl, activeId);
+              setEntries(placed.entries);
+              setActiveId(placed.targetId);
+              // With one box the change is in plain view; with several, say which box it went into.
+              if (placed.entries.length > 1) {
+                const name = EXAMPLE_CURLS.find((e) => e.curl === curl)?.label ?? "Example";
+                const idx = placed.entries.findIndex((e) => e.id === placed.targetId);
+                const label = (i: number) => `cURL command ${i + 1}`;
+                if (holder >= 0) announce(`${name} is already in ${label(holder)}`);
+                else if (placed.entries.length > entries.length)
+                  announce(`${name} added as ${label(idx)}`);
+                else announce(`${name} put in ${label(idx)}`);
+              }
+            }}
+          />
         </div>
       )}
+      {/* Outside the examples block, so it doesn't unmount (and lose what it said) when the list closes. The
+          trailing space alternates so a repeated note is a new text and is read again. */}
+      <p className="sr-only" aria-live="polite" data-testid="pick-note">
+        {pickNote.text}
+        {pickNote.text && pickNote.n % 2 === 1 ? "\u00a0" : ""}
+      </p>
     </div>
   );
 }

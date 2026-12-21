@@ -1,21 +1,29 @@
-# CurlCraft: cURL-to-Code Convertor (frontend)
+# Curl Craft Assured
 
-CurlCraft turns a cURL command into an editable request and then into REST Assured / TestNG test code.
-Paste or import a request, correct it in a visual editor, preview it, and generate a Java test class,
-a single test method, POJOs and the `pom.xml` dependencies.
+Curl Craft Assured turns a cURL command into an editable request and then into ready-to-run API test
+code. Paste or import a request, correct it in a visual editor, and generate a small test project for one
+of five targets:
+
+| Target | What you get | Run it with |
+|--------|--------------|-------------|
+| Java · REST Assured | Test class (TestNG or JUnit 5), optional POJOs; tick **Generate pom.xml** (Full POM) for a `pom.xml`, plus `testng.xml` with TestNG. In Generate All, set pom.xml to Full | `mvn test` |
+| Java · HttpClient | Test class on the JDK's `java.net.http` client (Java 11+), `pom.xml` (plus `testng.xml` with TestNG) | `mvn test` |
+| Playwright · TypeScript | API spec (no browser download), `package.json` | `npx playwright test` |
+| Playwright · Java | Test class on Playwright's API request context, `pom.xml` (plus `testng.xml` with TestNG) | `mvn test` |
+| Python · pytest | Test module using `requests`, `requirements.txt` | `pytest` |
 
 **Live site:** https://curlcraftassured.vercel.app
 
-The frontend is a React single-page app. All parsing and code generation happen in a separate Python
-backend (FastAPI), so this repository contains no parser or generator logic.
+The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) and code generation
+(`src/lib/codegen/`) run in the browser, so a pasted cURL never leaves the page.
 
 ## Contents
 
 - [Features](#features)
+- [Stack](#stack)
 - [Routes](#routes)
 - [Limits](#limits)
 - [Secrets handling](#secrets-handling)
-- [Backend status](#backend-status)
 - [Getting started](#getting-started)
 - [Environment variables](#environment-variables)
 - [Scripts](#scripts)
@@ -28,17 +36,20 @@ backend (FastAPI), so this repository contains no parser or generator logic.
 
 **Playground (`/playground`)**
 - Paste one cURL command and press Parse (or Ctrl/Cmd + Enter). One filled command opens the editor.
+  Commands copied as bash, Windows cmd or PowerShell are all understood.
 - Add more command boxes and parse them together. Several commands open the Batch Editor; a command
   that fails does not discard the others, and each failure is shown against its command number.
-- Example commands to start from.
+- Example commands show under the input while a box is empty (and from the Examples button once every box
+  is filled). A pick goes into the box you are working in, and the list stays open.
 - On a parse error, "Report this cURL" opens the feedback form with the redacted command attached.
   The form shows what will be attached before it is sent.
 
 **Import (Playground > Import)**
-- Paste or upload (up to 5 MB) a **Postman Collection v2.1**, an **OpenAPI 3 / Swagger** spec, or a
-  cURL command. JSON and YAML are both accepted; the format is detected from the content.
+- Paste or upload (up to 5 MB) a **Postman Collection v2.1** or an **OpenAPI 3 / Swagger 2** spec. JSON and
+  YAML are both accepted; the format is detected from the content.
 - A Postman environment file can be uploaded with a collection to resolve `{{variables}}`.
-- Choose which requests to import. One request opens the editor; several open the Batch Editor.
+- Choose which requests to import. One request is put in the Playground box, ready to parse; several are
+  parsed at once and open in the Batch Editor.
 
 **Parsed request editor (`/editor`)**
 - The parsed request is shown as accordion sections: request details, headers, query parameters, cookies,
@@ -47,31 +58,44 @@ backend (FastAPI), so this repository contains no parser or generator logic.
 - Click a value to edit it inline. The body is a tree (objects, arrays, primitives) with expand and
   collapse controls. Large bodies are previewed and rendered on demand.
 - **Undo / redo**: Ctrl/Cmd + Z and Ctrl/Cmd + Y (or Ctrl/Cmd + Shift + Z), outside text fields.
-- **Preview request** shows the request as it will be sent.
-- **Review Changes** lists every edit made since the original parse, as added, removed and modified rows.
+- **Preview** shows the request as it will be sent.
+- **Changes** lists every edit made since the original parse, as added, removed and modified rows.
 - **Reset** restores the original parse (asks first).
-- **Export JSON** downloads the edited request. You can choose to redact secrets in the file; otherwise
+- **Export** downloads the edited request as JSON. You can choose to redact secrets in the file; otherwise
   the file contains the real secret values.
+- On a wide screen, a live preview of the generated test sits beside the editor.
 - Ctrl/Cmd + G opens code generation.
 
 **Code generation**
-- Output: a full TestNG / REST Assured test class, or the test method only.
-- Options: class and method names, assertions, expected status code, request/response logging, and
-  optional POJO generation (Lombok `@Data` and `@Builder`) for request bodies.
-- Tabs: test code, POJO classes (when enabled), and the `pom.xml` (or dependencies only).
-- Copy any tab or download it; batch generation can download every file.
+- Pick one of the five targets above. The Java targets choose TestNG or JUnit 5 and a Java version.
+- Options: class name, status and response-time assertions, request/response logging, and project
+  coordinates for the build file. REST Assured only: a full test class or the test method only, the
+  given/when/then style, and Lombok POJO classes for a JSON or XML body.
+- "Read secrets from environment variables" is on by default (live code and both Generate dialogs), so
+  credentials stay out of the code; a `.env.example` lists the names to set. Turn it off to inline them. "Copy redacted" masks secrets, and "Copy with secrets" does not; downloads keep the
+  real values unless you tick "Redact secrets in downloaded files".
+- Copy any file, download it, or download all of them.
 - Generation is blocked while the request still contains redacted values (see below).
 
 **Batch Editor (`/batch-editor`)**
 - Edits several parsed requests at once: the list of requests, a per-request editor, an "edited" marker,
   and removal of requests.
-- "Generate All" generates code for the batch: one test class, one method per request. Each method sets its
-  own base URI on its request (`given().baseUri(...)`), so requests to different hosts can share the class.
+- "Generate All" generates code for the batch, for every target. Files: one file for all requests (the
+  default, one method per request) or one file per request, which Download All saves as one `.zip`. Each
+  method sets its own base URL, so requests to different hosts can share a class. Each request's test name
+  and expected status can be changed (default 201 for POST, 204 for DELETE, 200 otherwise).
 
 **Other**
-- Light, dark and system theme.
-- Feedback form (`/feedback`) for bug reports, feature requests and questions.
+- Follows the system theme until you switch; the header toggle swaps light and dark.
+- Documentation page (`/docs`).
+- Feedback form (`/feedback`): shows what will be sent, with secrets removed, then opens it as a
+  prefilled GitHub issue.
 - Unknown routes show a 404 page.
+
+## Stack
+
+React 18, TypeScript (strict), Vite 8, React Router 7, Tailwind CSS 3 with Radix UI, Vitest 5 and
+Playwright. ESLint 10 with typescript-eslint.
 
 ## Routes
 
@@ -81,6 +105,7 @@ backend (FastAPI), so this repository contains no parser or generator logic.
 | `/playground` | cURL input, import and parse |
 | `/editor` | Parsed request editor and code generation |
 | `/batch-editor` | Batch Editor |
+| `/docs` | How to use the app |
 | `/feedback` | Feedback form |
 | anything else | 404 |
 
@@ -90,11 +115,8 @@ restore sends you back to the Playground.
 
 ## Limits
 
-- **cURL command length: 50,000 characters.** The frontend does not check this itself. The backend
-  enforces it (`MAX_CURL_COMMAND_LENGTH`, default 50000) and answers HTTP 413, which the app shows as an
-  error. Batch parsing applies the limit to each command separately.
 - Import files: 5 MB per file (checked in the browser).
-- Up to 5 commands are parsed in parallel in a batch; the rest wait their turn.
+- Batch code generation runs in a web worker, so the page stays responsive, and can be stopped.
 - The editor keeps up to 50 undo steps.
 
 ## Secrets handling
@@ -117,22 +139,6 @@ Credentials are masked everywhere they are shown, and are not kept in browser st
 - **Build:** never put a secret in a `VITE_*` variable. Every such value is written into the shipped
   JavaScript.
 
-## Backend status
-
-The hosted backend sleeps when idle. On every app load (any route) the frontend polls the health endpoint
-and shows the state in the navigation bar and on the Playground:
-
-| Chip | Meaning |
-|------|---------|
-| Checking generator | First probe in progress |
-| Waking generator | Backend is starting; the app waits up to 90 seconds |
-| Generator ready | Backend answered |
-| Generator unavailable | No answer in 90 seconds; **Retry** starts the check again |
-
-A parse started while the backend is waking is held and sent once it is ready, so it is not lost to a
-timeout. Requests use longer timeouts (20 s) until the backend has answered recently, and retry network
-errors and 502/503/504 responses with backoff.
-
 ## Getting started
 
 Requirements: Node.js 20.19 or later (CI uses 22) and npm.
@@ -142,43 +148,20 @@ npm ci           # install exactly what package-lock.json records
 npm run dev      # http://localhost:5173
 ```
 
-`npm run dev` needs no configuration. It calls a backend at `http://127.0.0.1:8000` and loads the
-committed `.env.development`. Run the backend locally, or set `VITE_CURL_CRAFT_API_URL` to another one.
-
-To build for deployment:
+There is no back end and nothing to configure. Parsing, code generation and batch generation (in a web
+worker) all run in the browser, so the app is a static site:
 
 ```bash
-VITE_CURL_CRAFT_API_URL=https://api.example.com npm run build     # mode: production
-VITE_CURL_CRAFT_API_URL=https://api.example.com npm run preprod   # mode: preprod
-npm run preview                                                   # serve dist/ locally
+npm run build     # mode: production, output in dist/
+npm run preprod   # mode: preprod
+npm run preview   # serve dist/ locally
 ```
-
-`build` and `preprod` refuse to run if `VITE_CURL_CRAFT_API_URL` is missing, empty, not an absolute
-http(s) URL, or a loopback address (`localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`). That stops a deployed
-bundle from calling the visitor's own machine. The check is in `scripts/envGuard.ts`.
 
 ## Environment variables
 
-All variables are read in one place, `src/lib/env.ts`. Vite inlines `VITE_*` values at **build time**, so
-set them in the environment that runs the build (on Vercel: Project Settings > Environment Variables,
-for each environment being built), not at runtime.
-
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `VITE_CURL_CRAFT_API_URL` | `http://127.0.0.1:8000` in dev only | Backend base URL. Required for `production` and `preprod` builds (see above). |
-| `VITE_CURL_CRAFT_API_PARSE_ENDPOINT` | `/api/parse` | Parse a cURL command. |
-| `VITE_CURL_CRAFT_API_GENERATE_ENDPOINT` | `/api/generate-from-parsed` | Generate code from parsed data (also used per item by batch generation). Falls back to `VITE_CURL_CRAFT_API_GENERATE_FROM_PARSED_ENDPOINT` when this one is unset; if both are set, this one wins. |
-| `VITE_CURL_CRAFT_API_HEALTH_ENDPOINT` | `/health` | Health check (GET) used by the backend status logic. `.env.development` uses `/api/health`, which the backend also serves. Any 2xx or 4xx answer counts as awake; network errors, timeouts and 5xx do not. |
-| `VITE_CURL_CRAFT_API_FEEDBACK_ENDPOINT` | `/api/feedback` | Submit feedback. |
-| `VITE_CURL_CRAFT_API_BODY_EDIT_ENDPOINT` | `/api/body/edit` | Mirror a body edit to the backend. Used only when the flag below is on. |
-| `VITE_CURL_CRAFT_API_BODY_DELETE_ENDPOINT` | `/api/body/delete` | Mirror a body delete to the backend. Used only when the flag below is on. |
-| `VITE_CURL_CRAFT_BODY_API_ENABLED` | off | Set to `true` to turn on body mirroring. Body edits always apply locally first. A failed mirror call shows a notice and never undoes the edit. The backend in `release/v3.1-backend` does not define the two `/api/body/*` routes, so leave this off unless the backend has them. |
-
-Only `VITE_CURL_CRAFT_API_URL` normally needs setting; the paths default to the backend's routes.
-
-**Master-branch variables that V3 does not read:** `VITE_CURL_CRAFT_API_PARSE_AND_GENERATE_ENDPOINT`,
-`VITE_BE_WARMUP_WAIT_MINS` and `VITE_BE_WARMUP_MAX_RETRIES`. A leftover value has no effect. The warm-up
-now polls the health endpoint for up to 90 seconds, and requests retry on their own.
+None. The app reads no `VITE_*` variable, so a build needs no settings. Variables left over from 3.0
+(`VITE_CURL_CRAFT_API_URL` and the `VITE_CURL_CRAFT_API_*_ENDPOINT` paths) have no effect and can be
+removed from the hosting settings.
 
 ## Scripts
 
@@ -195,38 +178,25 @@ now polls the health endpoint for up to 90 seconds, and requests retry on their 
 | `npm test` | Vitest, once |
 | `npm run test:watch` | Vitest in watch mode |
 | `npm run test:coverage` | Vitest with v8 coverage; fails below 90% statements, branches, functions or lines |
-| `npm run test:e2e` | Playwright, mocked backend (starts the dev server itself) |
+| `npm run test:e2e` | Playwright end-to-end (starts the dev server itself) |
 | `npm run test:e2e:ui` / `:headed` / `:report` | Playwright UI mode, headed browser, last HTML report |
-| `npm run test:e2e:live` | Playwright against the real backend (see [Testing](#testing)) |
 | `npm run perf:build` | Build the perf bundle into `dist-perf/` |
 | `npm run perf:bundle` | Bundle-size budgets only |
 | `npm run perf:web` | Web vitals and stress measurements in Chromium |
 | `npm run perf:profile` | CPU profile of the stress scenarios |
 | `npm run perf:check` | Build, measure and compare against `perf/budgets.json`; exits 1 on a breach |
+| `npm run check:docs` | Repo checks: stale files stay deleted, and CI runs the release gates (`scripts/check-docs-ci.mjs`) |
 
 ## Testing
 
-**Unit and component tests (Vitest, `src/__tests__/`).** React Testing Library for components, and MSW v2
-for the HTTP layer. Run `npm test`, or `npm run test:coverage` for the coverage gate.
+**Unit and component tests (Vitest, `src/__tests__/`).** React Testing Library for components. The app
+makes no network calls, so there is no HTTP mocking. Run `npm test`, or `npm run test:coverage` for the coverage gate.
 
-**Mocked end-to-end (Playwright, `e2e/`).** Runs in Chromium on desktop. Every backend call is mocked in
-`e2e/fixtures.ts`, so no backend is needed. Install the browser once with
-`npx playwright install chromium`, then run `npm run test:e2e`.
+**End-to-end (Playwright, `e2e/`).** Runs in Chromium on desktop against the dev server. Install the
+browser once with `npx playwright install chromium`, then run `npm run test:e2e`.
 
-**Live end-to-end (Playwright, `e2e-live/`).** Runs the real frontend against the real backend, through a
-small gateway (`e2e-live/support/gateway.mjs`) that can also simulate a sleeping host. It needs a backend
-checkout with its Python dependencies installed:
-
-```bash
-CURLCRAFT_BACKEND_DIR=/path/to/backend \
-CURLCRAFT_BACKEND_PYTHON=/path/to/backend/.venv/bin/python \
-npm run test:e2e:live
-```
-
-Both variables are optional. `CURLCRAFT_BACKEND_DIR` defaults to `../be-unit` or
-`../cURL-to-Code-Convertor-BackEnd`; `CURLCRAFT_BACKEND_PYTHON` defaults to that checkout's `.venv`, then
-`python3`. The backend runs with `ENVIRONMENT=development`, so the production-only settings (rate limiting,
-the production CORS origin rules) are not exercised by this suite.
+**Generated code (CI).** The `generated-code` job generates every target's project (`scripts/targets/`)
+and runs it with Maven, npm and pytest against a mock server.
 
 ## Performance budgets
 
@@ -241,39 +211,41 @@ they were derived from, and `docs/testing/performance-report.md` explains the me
 
 ## Deployment
 
-The app is deployed to Vercel. The production branch is `preprod`, and the backend is on Render. The order
-of a release, and how to roll back, are in [`docs/RELEASE.md`](docs/RELEASE.md).
-
-Vercel needs `VITE_CURL_CRAFT_API_URL` set in both the **Production** and **Preview** scopes, because the
-build refuses to run without it.
+The app is deployed to Vercel as a static site. Vercel's production branch is `master`, but its automatic
+builds (and those of feature branches) are skipped in the Vercel project settings, so a merge never
+changes the live site. A push to
+`preprod` builds a preview, and a release goes live when that verified deployment is promoted to Production.
+The order of a release, and how to roll back, are in [`docs/RELEASE.md`](docs/RELEASE.md). No environment
+variables are needed.
 
 ## Project layout
 
 ```
 src/
   App.tsx, main.tsx          Router setup and entry point
-  pages/                     Home, Playground, EditorPage, BatchEditorPage, Feedback, NotFound
+  pages/                     Home, Playground, EditorPage, BatchEditorPage, Docs, Feedback, NotFound
   components/
     features/curl/           Playground, parsed editor (editor/), code generation (codegen/), dialogs
-    features/import/         Import dialog (cURL, Postman, OpenAPI)
-    features/backend/        Backend status chip and wait notice
+    features/import/         Import dialog (Postman, OpenAPI)
+    features/home/           Home page pictures: hero, highlights, Powerful Features window, How It Works ring
     features/feedback/       Feedback form and dialog
     layout/                  App layout, navigation bar, footer, route effects
     ui/                      shadcn/ui primitives and the error boundary
-  contexts/                  Backend status (BackendStatusContext)
   lib/
-    api/                     apiClient.ts (fetch wrapper, ApiError, retries, timeouts) and curl.ts
-    env.ts                   Every VITE_* variable, read in one place
-    hooks/                   Editor, batch editor, body API and section hooks
+    curl/                    cURL tokenizer and parser (browser port of the 3.0 back end's)
+    codegen/                 Request model, the five targets (targets/), POJO and POM generators, batch runner
+    seo/                     Per-route title, description, canonical URL and robots
+    feedback/                Builds the prefilled GitHub issue for feedback
+    hooks/                   Editor, batch editor and section hooks
     parsers/                 cURL text, Postman, OpenAPI, import detection
     utils/                   Redaction, storage, code generation, diff, shortcuts, notifications
   constants/                 Example commands, method colours, feedback categories, links
   types/                     Shared TypeScript types
-  __tests__/                 Vitest suites, MSW handlers and fixtures
-e2e/                         Mocked Playwright suites
-e2e-live/                    Live Playwright suites and backend support
+  workers/                   Batch generation web worker
+  __tests__/                 Vitest suites and fixtures
+e2e/                         Playwright suites
 perf/                        Budgets, baseline and measurement scripts
-scripts/                     Build-time env guard and repo checks
+scripts/                     Production CSP meta, router alias, repo checks, target run harness (targets/)
 docs/                        Test matrices, performance report, release runbook
 ```
 

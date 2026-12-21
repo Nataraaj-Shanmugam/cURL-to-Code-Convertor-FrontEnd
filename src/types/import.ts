@@ -11,6 +11,8 @@ export interface ImportedRequest {
   unresolvedVariables?: string[];
   /** Things that could not be carried over (unsupported auth type, ...). */
   warnings?: string[];
+  /** OpenAPI only: the spec had no absolute host, so a placeholder host was used. Says so in plain words. */
+  hostNote?: string;
 }
 
 // Minimal Postman Collection v2.x types

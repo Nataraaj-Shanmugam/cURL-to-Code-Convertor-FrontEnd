@@ -36,26 +36,43 @@ interface RevealToggleProps {
   label: string;
   revealed: boolean;
   onToggle: () => void;
+  /** Why the value is hidden ("the name looks like a secret"), added to the tooltip. */
+  reason?: string;
   className?: string;
   /** Id of the element whose text this toggle reveals. */
   controls?: string;
 }
 
 /** Eye button for a masked secret. The label stays fixed; `aria-pressed` carries the state. */
-export function RevealToggle({ label, revealed, onToggle, className, controls }: RevealToggleProps) {
+export function RevealToggle({
+  label,
+  revealed,
+  onToggle,
+  reason,
+  className,
+  controls,
+}: RevealToggleProps) {
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      className={cn("h-7 w-7 shrink-0 pointer-coarse:h-10 pointer-coarse:w-10", className)}
+      className={cn("h-7 w-7 shrink-0 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10", className)}
       aria-label={`Reveal value of ${label}`}
       aria-pressed={revealed}
       aria-controls={controls}
-      title={revealed ? `Hide value of ${label}` : `Reveal value of ${label}`}
+      title={
+        revealed
+          ? `Hide value of ${label}`
+          : `Reveal value of ${label}${reason ? ` (hidden because ${reason})` : ""}`
+      }
       onClick={onToggle}
     >
-      {revealed ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+      {revealed ? (
+        <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+      ) : (
+        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
     </Button>
   );
 }
@@ -73,7 +90,14 @@ interface MaskedTextProps {
 }
 
 /** A block of text with secrets masked and one reveal toggle for the whole block. */
-function MaskedTextImpl({ label, text, maskedText, as = "pre", className, scrollable = false }: MaskedTextProps) {
+function MaskedTextImpl({
+  label,
+  text,
+  maskedText,
+  as = "pre",
+  className,
+  scrollable = false,
+}: MaskedTextProps) {
   const [revealed, setRevealed] = useState(false);
   const id = useId();
   const hasSecret = maskedText !== text;
@@ -85,14 +109,19 @@ function MaskedTextImpl({ label, text, maskedText, as = "pre", className, scroll
         className={cn(
           "flex-1 min-w-0",
           scrollable && "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          className,
+          className
         )}
         {...(scrollable ? { tabIndex: 0, role: "region", "aria-label": label } : {})}
       >
         {hasSecret && !revealed ? <MaskedString text={maskedText} /> : text}
       </Tag>
       {hasSecret && (
-        <RevealToggle label={label} revealed={revealed} onToggle={() => setRevealed((r) => !r)} controls={id} />
+        <RevealToggle
+          label={label}
+          revealed={revealed}
+          onToggle={() => setRevealed((r) => !r)}
+          controls={id}
+        />
       )}
     </div>
   );

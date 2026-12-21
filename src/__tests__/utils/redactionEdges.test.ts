@@ -58,12 +58,13 @@ describe('redaction: value helpers', () => {
     expect(redactAuthorizationValue(input)).toBe(expected);
   });
   it.each([
-    ['a=1; b=2', `a=${R}; b=${R}`],
+    ['a=1; b=2', 'a=1; b=2'],
+    ['sid=1; b=k9f3m2q8z1', `sid=${R}; b=${R}`],
     ['sid=abc; Path=/; HttpOnly; Secure', `sid=${R}; Path=/; HttpOnly; Secure`],
-    ['a=; b=2', `a=; b=${R}`],
+    ['a=; sid=2', `a=; sid=${R}`],
     ['flagonly', 'flagonly'],
     ['', ''],
-    ['a= spaced ', `a= ${R}`],
+    ['token= spaced ', `token= ${R}`],
     ['Max-Age=10; Expires=Wed', 'Max-Age=10; Expires=Wed'],
   ])('redactCookieString(%j)', (input, expected) => {
     expect(redactCookieString(input)).toBe(expected);
@@ -83,8 +84,9 @@ describe('redaction: value helpers', () => {
   it.each([
     ['Authorization', 'Bearer abc', `Bearer ${R}`],
     ['proxy-authorization', 'Basic xyz', `Basic ${R}`],
-    ['Cookie', 'a=1', `a=${R}`],
-    ['Set-Cookie', 'a=1; Path=/', `a=${R}; Path=/`],
+    ['Cookie', 'sid=1', `sid=${R}`],
+    ['Cookie', 'theme=dark', 'theme=dark'],
+    ['Set-Cookie', 'sid=1; Path=/', `sid=${R}; Path=/`],
     ['X-Api-Key', 'k', R],
     ['Referer', 'https://h.test/?token=t', `https://h.test/?token=${R}`],
     ['Accept', 'text/html', 'text/html'],
@@ -161,8 +163,8 @@ describe('redaction: parsed curl sections', () => {
     expect(list.headers).toEqual([{ name: 'Authorization', value: `Bearer ${R}` }, 'junk']);
   });
   it('cookies as string and as object', () => {
-    expect(red({ cookies: 'a=1; b=2' }).cookies).toBe(`a=${R}; b=${R}`);
-    expect(red({ cookies: { a: '1', b: 2 } }).cookies).toEqual({ a: R, b: R });
+    expect(red({ cookies: 'a=1; sid=2' }).cookies).toBe(`a=1; sid=${R}`);
+    expect(red({ cookies: { a: '1', sid: 2, c: 1234567890123456, n: null, o: { x: 1 } } }).cookies).toEqual({ a: '1', sid: R, c: R, n: null, o: { x: R } });
   });
   it('query_params and form_data keyed records', () => {
     const r = red({ query_params: { token: 'abc', page: '1' }, form_data: { password: 'p', name: 'n' } });
@@ -275,7 +277,8 @@ describe('redaction: fields, masking and discovery', () => {
     ['data.user.name', 'n', false],
     ['data.items[0].token', 't', true],
     ['query_params.token', 't', true],
-    ['cookies', 'a=1', true],
+    ['cookies', 'sid=1', true],
+    ['cookies', 'theme=dark', false],
     ['headers.Authorization', null, false],
     ['headers.Authorization', undefined, false],
   ])('isSecretField(%s)', (path, value, expected) => {
@@ -288,7 +291,7 @@ describe('redaction: fields, masking and discovery', () => {
     expect(redactFieldValue('data.a.b.token', 'p')).toBe(R);
   });
   it('listSecretFields finds nested secret locations with labels', () => {
-    const fields = listSecretFields(parsed({ headers: { Authorization: 'Bearer abcdef', Accept: 'x' }, data: { users: [{ password: 'p' }] }, cookies: 'a=1' }));
+    const fields = listSecretFields(parsed({ headers: { Authorization: 'Bearer abcdef', Accept: 'x' }, data: { users: [{ password: 'p' }] }, cookies: 'sid=1' }));
     const labels = fields.map((f) => f.label);
     expect(labels).toEqual(expect.arrayContaining(['headers.Authorization', 'cookies']));
     expect(labels.some((l) => l.includes('password'))).toBe(true);
@@ -328,7 +331,7 @@ describe('redaction: fields, masking and discovery', () => {
 describe('redactText: free-text patterns (generated code, logs, raw HTTP)', () => {
   it.each([
     ['REST Assured cookie', '.cookie("sid", "abcdef")', '.cookie("sid", "' + R + '")'],
-    ['REST Assured cookies pairs', '.cookies("a", "1", "b", "2")', '.cookies("a", "' + R + '", "b", "' + R + '")'],
+    ['REST Assured cookies pairs', '.cookies("a", "1", "sid", "2")', '.cookies("a", "1", "sid", "' + R + '")'],
     ['REST Assured basic', '.auth().basic("bob", "pw")', '.auth().basic("' + R + '", "' + R + '")'],
     ['REST Assured oauth2', '.oauth2("tok")', '.oauth2("' + R + '")'],
     ['setter', 'setPassword("hunter22")', 'setPassword("' + R + '")'],
@@ -339,7 +342,7 @@ describe('redactText: free-text patterns (generated code, logs, raw HTTP)', () =
     ['java local', 'String token = "abc123";', 'String token = "' + R + '";'],
     ['non-secret name untouched', 'String name = "bob";', 'String name = "bob";'],
     ['authorization header line', 'Authorization: Bearer abc', 'Authorization: Bearer ' + R],
-    ['cookie header line', 'Cookie: a=1; b=2', 'Cookie: a=' + R + '; b=' + R],
+    ['cookie header line', 'Cookie: a=1; sid=2', 'Cookie: a=1; sid=' + R],
     ['set-cookie header line', 'Set-Cookie: sid=1; Path=/', 'Set-Cookie: sid=' + R + '; Path=/'],
     ['header literal pair', '.header("Authorization", "Bearer abc")', '.header("Authorization", "Bearer ' + R + '")'],
     ['concatenated literal value', '.header("Authorization", "Bearer " + "abc")', '.header("Authorization", "Bearer ' + R + '")'],

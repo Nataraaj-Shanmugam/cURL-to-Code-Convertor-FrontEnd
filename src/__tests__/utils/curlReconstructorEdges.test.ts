@@ -107,7 +107,7 @@ describe('reconstructCurl: credentials', () => {
     ['numeric username', { auth_config: { username: 0 } }, ["-u '0'"], []],
     ['digest via auth_type', { auth_config: { auth_type: 'DIGEST', username: 'u', password: 'p' } }, ['--digest', "-u 'u:p'"], []],
     ['ntlm via scheme', { auth_config: { scheme: 'ntlm', username: 'u', password: 'p' } }, ['--ntlm'], []],
-    ['blank username', { auth_config: { username: '', password: 'p' } }, [], ['-u']],
+    ['blank username', { auth_config: { username: '', password: 'p' } }, ["-u ':p'"], []],
     ['non-object non-string', { auth_config: 5 }, [], ['-u']],
     ['array auth', { auth_config: ['a'] }, [], ['-u']],
   ])('%s', (_n, extra, has, hasNot) => {

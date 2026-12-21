@@ -3,8 +3,8 @@
  *  - outDir dist-perf (never touches dist/),
  *  - a plugin that records the rendered size of every source module per chunk (perf/results/modules.json),
  *  - PERF_PROFILE=1: unminified + sourcemaps, so CPU profiles can be mapped back to src/ files.
- * Use `--mode perf`: the env guard only blocks loopback API URLs in production/preprod modes, and the
- * bundle is otherwise the production one (minified, tree-shaken, same chunking).
+ * Use `--mode perf`: the bundle is the production one (minified, tree-shaken, same chunking), but the
+ * production CSP meta is left out.
  */
 import { mergeConfig, defineConfig, type Plugin } from 'vite';
 import { mkdirSync, writeFileSync } from 'node:fs';

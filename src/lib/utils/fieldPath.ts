@@ -206,20 +206,5 @@ export const compareForDeletion = (a: PathSegments, b: PathSegments): number => 
   return b.length - a.length;
 };
 
-/**
- * The path in the body API's notation (`items[0].sku`), relative to `segments[0]`'s value: array
- * indices use brackets, object keys are joined with `.`.
- */
-export const toBracketPath = (root: unknown, segments: PathSegments): string => {
-  let out = "";
-  let node: unknown = root;
-  for (const segment of segments) {
-    if (Array.isArray(node)) out += `[${segment}]`;
-    else out += out ? `.${segment}` : segment;
-    node = childOf(node, segment);
-  }
-  return out;
-};
-
 /** Plain dot-joined form, for display and for redaction rules that look at key names. */
 export const toDisplayPath = (segments: PathSegments): string => segments.join(".");

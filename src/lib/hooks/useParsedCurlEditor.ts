@@ -1,7 +1,6 @@
 import { useLayoutEffect, useCallback, useMemo } from "react";
 import type { ParsedCurl } from "@/types/curl";
 import { useEditorState } from "./useEditorState";
-import { useBodyApi } from "./useBodyApi";
 import { useSectionManager, VALID_SECTIONS, getParsedField } from "./useSectionManager";
 import { deepEqual } from "@/lib/utils/deepEqual";
 import {
@@ -15,12 +14,32 @@ import {
   hasPath,
   isSafePath,
   setAtPath,
-  toBracketPath,
   toPathId,
   toSegments,
 } from "@/lib/utils/fieldPath";
 
 export { VALID_SECTIONS, getParsedField };
+
+/**
+ * After a delete, a section left with no entries (the last header, the last query parameter…) is removed rather
+ * than shown empty. The body (`data`) is kept: an empty JSON object can be the body the user wants to send.
+ * Returns the keys removed from `root`, which the caller has already copied.
+ */
+export const pruneEmptySections = (root: ParsedCurl, keys: Iterable<string>): string[] => {
+  const record = root as unknown as Record<string, unknown>;
+  const removed: string[] = [];
+  for (const key of new Set(keys)) {
+    if (!(key in VALID_SECTIONS)) continue;
+    const value = record[key];
+    const empty = Array.isArray(value)
+      ? value.length === 0
+      : !!value && typeof value === "object" && Object.keys(value).length === 0;
+    if (!empty) continue;
+    delete record[key];
+    removed.push(key);
+  }
+  return removed;
+};
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -57,10 +76,6 @@ const getActiveFlags = (flagsObj: unknown): string[] => {
     .filter(([, val]) => val === true)
     .map(([key]) => key);
 };
-
-// The body API addresses nodes as `data.items[0].sku`.
-const bodyApiPath = (parsed: ParsedCurl, segments: string[]): string =>
-  `data.${toBracketPath(parsed.data, segments.slice(1))}`;
 
 // ── hook ─────────────────────────────────────────────────────────────────────
 
@@ -105,8 +120,6 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
   );
   const isDirty = hasCommittedChanges || hasPendingEdits;
 
-  const bodyApi = useBodyApi(() => parsed.data);
-  const { bodyApiLoading, bodyApiError, editBodyNode, deleteBodyNode } = bodyApi;
 
   const sectionManager = useSectionManager(parsed, setParsed, hasActiveFlags, hasValidData);
   const {
@@ -133,6 +146,14 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
     handleAddSection,
     saveNewSection,
   } = sectionManager;
+
+  /** Drops removed sections from the open list too; a section stays visible while it is open. */
+  const closeSections = useCallback(
+    (keys: string[]) => {
+      if (keys.length) setOpenSections(prev => prev.filter(s => !keys.includes(s)));
+    },
+    [setOpenSections],
+  );
 
   // Initialize open sections on mount, before the first paint: opening them after it moved the
   // whole editor down (layout shift, FE-PERF-4).
@@ -202,15 +223,11 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
         return;
       }
 
-      // The edit is local and final. The backend call (flag-gated) is advisory, so it starts
-      // after the state update and its failure only surfaces as a notice.
-      if (segments[0] === "data" && segments.length > 1) void editBodyNode(bodyApiPath(parsed, segments), finalValue);
-
       setParsed(newParsed);
       closeEditor();
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [editing, editedValues, parsed, editBodyNode, setParsed],
+    [editing, editedValues, parsed, setParsed],
   );
 
   const deleteSelected = useCallback(() => {
@@ -225,7 +242,11 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
         draft.prepare(segments);
         if (deleteAtPath(newParsed, segments)) changed = true;
       });
-    if (changed) setParsed(newParsed);
+    if (changed) {
+      const sections = [...selected].map(id => String(decodePath(id)[0]));
+      closeSections(pruneEmptySections(newParsed, sections));
+      setParsed(newParsed);
+    }
     setSelected(new Set());
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, parsed, setParsed]);
@@ -238,9 +259,7 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
       draft.prepare(segments);
       const newParsed = draft.root;
       if (deleteAtPath(newParsed, segments)) {
-        // Local delete is final; the backend call (flag-gated) is advisory and sent with the
-        // pre-delete body, as before.
-        if (segments[0] === "data" && segments.length > 1) void deleteBodyNode(bodyApiPath(parsed, segments));
+        if (segments.length > 1) closeSections(pruneEmptySections(newParsed, [String(segments[0])]));
         setParsed(newParsed);
       }
       // Splicing an array item shifts its siblings' ids, so open editors and selections under that
@@ -261,7 +280,7 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [parsed, deleteBodyNode, setParsed],
+    [parsed, setParsed],
   );
 
   const exportData = useCallback(() => {
@@ -371,9 +390,5 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
     hasActiveFlags,
     getActiveFlags,
     getMissingSections,
-
-    // Body API state
-    bodyApiLoading,
-    bodyApiError,
   };
 };

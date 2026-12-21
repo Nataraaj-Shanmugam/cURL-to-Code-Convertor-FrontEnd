@@ -10,14 +10,24 @@ import type {
   PomGenerationConfig,
 } from "@/types/curl";
 import { javaIdentifierError } from "@/lib/utils/codegenValidation";
+import { buildRequestModel } from "@/lib/codegen/model";
+import {
+  DEFAULT_TARGET,
+  usesJavaFramework,
+  type FileLanguage,
+  type TargetId,
+  type TargetOptions,
+} from "@/lib/codegen/targets/info";
 
-/** The class name the backend uses when a request names none (Method-only mode sends none). */
+/** The class name the generator uses when a request names none (Method-only mode sets none). */
 const DEFAULT_SERVICE_NAME = "ApiTest";
 
 export type JavaVersion = PomGenerationConfig["javaVersion"];
 export type PomType = PomGenerationConfig["pomType"];
 
 export const JAVA_VERSIONS: readonly JavaVersion[] = ["8", "11", "17", "21"];
+
+export type TestFramework = NonNullable<CodeGenerationConfig["testFramework"]>;
 
 /** Methods that carry no request body, so POJO generation is not offered for them (production: isNonBodyMethod). */
 const NON_BODY_METHODS = ["GET", "DELETE", "HEAD", "OPTIONS"];
@@ -27,6 +37,8 @@ export const isNonBodyMethod = (method: string | undefined): boolean =>
 
 /** What the user edits. Text inputs stay strings; they are converted when the request is built. */
 export interface CodeGenForm {
+  /** Language and framework of the generated code. */
+  target: TargetId;
   option: "" | "full" | "method";
   className: string;
   methodName: string;
@@ -47,9 +59,15 @@ export interface CodeGenForm {
   version: string;
   /** null = use the format detected from the request. */
   dataFormatOverride: DataFormat | null;
+  testFramework: TestFramework;
+  /** Write the request as one given().when().then() chain. */
+  fluentStyle: boolean;
+  /** Read tokens, passwords and secret headers from environment variables. */
+  secretsAsEnv: boolean;
 }
 
 export const DEFAULT_FORM: CodeGenForm = {
+  target: DEFAULT_TARGET,
   option: "",
   className: "ApiTest",
   methodName: "testApiRequest",
@@ -68,6 +86,9 @@ export const DEFAULT_FORM: CodeGenForm = {
   artifactId: "rest-assured-tests",
   version: "1.0-SNAPSHOT",
   dataFormatOverride: null,
+  testFramework: "testng",
+  fluentStyle: false,
+  secretsAsEnv: true,
 };
 
 // Production's fixed values for the fields it has no control for.
@@ -87,33 +108,56 @@ export type FormField =
   | "version";
 
 /** Fields that live in the collapsed "Maven & advanced" section. */
-export const ADVANCED_FIELDS: readonly FormField[] = ["maxResponseTimeMs", "groupId", "artifactId", "version"];
+export const ADVANCED_FIELDS: readonly FormField[] = [
+  "maxResponseTimeMs",
+  "groupId",
+  "artifactId",
+  "version",
+];
 
-/** The POM coordinates are asked for only when a full POM is produced for a full class. */
+/** REST Assured has its own generator with POJOs, method snippets and an optional pom; the other targets do not. */
+export const isRestAssured = (form: Pick<CodeGenForm, "target">): boolean =>
+  form.target === "java-restassured";
+
+/** A Java target other than REST Assured: it always writes a full pom.xml. */
+export const isPlainJavaTarget = (form: Pick<CodeGenForm, "target">): boolean =>
+  !isRestAssured(form) && usesJavaFramework(form.target);
+
+/** What is generated: the other targets always write a whole test file. */
+export const effectiveOption = (form: CodeGenForm): CodeGenForm["option"] =>
+  isRestAssured(form) ? form.option : "full";
+
+/** The POM coordinates are asked for when a full POM is produced for a full class. */
 export const needsCoordinates = (form: CodeGenForm): boolean =>
-  form.generatePom && form.option === "full" && form.pomType === "full";
+  isPlainJavaTarget(form) ||
+  (isRestAssured(form) && form.generatePom && form.option === "full" && form.pomType === "full");
 
 export interface FormContext {
   pojoDisabled: boolean;
 }
 
-const identifierError = (value: string): string | undefined => javaIdentifierError(value) ?? undefined;
+const identifierError = (value: string): string | undefined =>
+  javaIdentifierError(value) ?? undefined;
 
 /**
  * Errors for the fields that are in use right now. Derived from the form each time, never stored, so a field that
  * is hidden (class name in Method-only mode, POJO name with POJO off, ...) can never block Generate.
  */
-export function validateForm(form: CodeGenForm, ctx: FormContext): Partial<Record<FormField, string>> {
+export function validateForm(
+  form: CodeGenForm,
+  ctx: FormContext
+): Partial<Record<FormField, string>> {
   const errors: Partial<Record<FormField, string>> = {};
-  if (!form.option) errors.option = "Choose what to generate";
-  if (form.option === "full") {
+  const option = effectiveOption(form);
+  if (!option) errors.option = "Choose what to generate";
+  if (option === "full") {
     const e = identifierError(form.className);
     if (e) errors.className = e;
   }
   const methodError = identifierError(form.methodName);
   if (methodError) errors.methodName = methodError;
 
-  if (form.needPojo && !ctx.pojoDisabled) {
+  if (isRestAssured(form) && form.needPojo && !ctx.pojoDisabled) {
     const e = identifierError(form.pojoClassName);
     if (e) errors.pojoClassName = e;
   }
@@ -144,24 +188,26 @@ export function parseTestGroups(value: string): string[] {
     .filter(Boolean);
 }
 
-/** The config object POSTed to the backend: production's field set plus pojoClassName. */
+/** The config handed to the browser generator (generateResponse in src/lib/codegen). */
 export function buildGenerateConfig(
   form: CodeGenForm,
-  opts: { dataFormat: DataFormat; pojoDisabled: boolean },
+  opts: { dataFormat: DataFormat; pojoDisabled: boolean }
 ): CodeGenerationConfig {
   if (!form.option) throw new Error("A generation type is required");
   const needPojo = form.needPojo && !opts.pojoDisabled;
   const maxMs = Number(form.maxResponseTimeMs);
   const config: CodeGenerationConfig = {
     option: form.option,
-    // The class name is hidden in Method-only mode, so it is neither validated nor sent (the backend defaults it).
+    // The class name is hidden in Method-only mode, so it is neither validated nor set (the generator defaults it).
     ...(form.option === "full" ? { serviceName: form.className.trim() } : {}),
     methodName: form.methodName.trim(),
     assertionRequired: form.assertionRequired,
     statusCode: form.statusCode,
     loggingRequired: form.loggingRequired,
     needPojo,
-    useFluentApi: false,
+    useFluentApi: form.fluentStyle,
+    testFramework: form.testFramework,
+    secretsAsEnv: form.secretsAsEnv,
     includeRetry: false,
     testGroups: parseTestGroups(form.testGroups),
     testPriority: 1,
@@ -181,7 +227,7 @@ export function buildGenerateConfig(
             name: POM_NAME,
             description: POM_DESCRIPTION,
           },
-          includeJunit: false,
+          includeJunit: form.testFramework === "junit5",
           includeAllure: false,
           includeExtent: false,
           includeExcel: false,
@@ -196,9 +242,73 @@ export function buildGenerateConfig(
   return config;
 }
 
+/** The options a target other than REST Assured takes. */
+export function targetOptions(form: CodeGenForm): TargetOptions {
+  const maxMs = Number(form.maxResponseTimeMs);
+  // The REST Assured default artifact name would mislabel another target's project.
+  const artifactId =
+    form.artifactId.trim() === DEFAULT_FORM.artifactId ? "api-tests" : form.artifactId.trim();
+  return {
+    className: form.className.trim() || DEFAULT_SERVICE_NAME,
+    assertStatus: form.assertionRequired,
+    logging: form.loggingRequired,
+    framework: form.testFramework,
+    assertResponseTime: form.assertResponseTime,
+    maxResponseTimeMs: Number.isFinite(maxMs) && maxMs > 0 ? maxMs : 2000,
+    javaVersion: form.javaVersion,
+    project: { groupId: form.groupId.trim(), artifactId, version: form.version.trim() },
+  };
+}
+
+/**
+ * Code for a target other than REST Assured. Its generator is loaded only now, so the targets nobody picks are
+ * never downloaded.
+ */
+export async function generateForTarget(
+  form: CodeGenForm,
+  parsed: ParsedCurl
+): Promise<GeneratedResult> {
+  const { loadTarget } = await import("@/lib/codegen/targets/load");
+  const target = await loadTarget(form.target);
+  const model = buildRequestModel(parsed, { secrets: form.secretsAsEnv ? "env" : "inline" });
+  const opts = targetOptions(form);
+  const out = target.emit(
+    [{ model, name: form.methodName.trim(), statusCode: Number(form.statusCode) || 200 }],
+    opts
+  );
+  return resultFromTarget(out, opts.className, form.methodName.trim());
+}
+
+/** A GeneratedResult that carries a target's files. */
+export function resultFromTarget(
+  out: { files: ResultFile[]; warnings: string[] },
+  serviceName: string,
+  methodName: string
+): GeneratedResult {
+  return {
+    option: "full",
+    serviceName,
+    methodName,
+    testCode: out.files.find((f) => f.tab === "test")?.content ?? "",
+    pojoCode: "",
+    pomXml: "",
+    pomIsFull: false,
+    warnings: out.warnings,
+    envExample: out.files.find((f) => f.tab === "env")?.content ?? "",
+    testngXml: "",
+    testngFileName: "testng.xml",
+    testngHint: "",
+    files: out.files,
+  };
+}
+
 // ── generated result ─────────────────────────────────────────────────────────
 
-export type ResultTab = "test" | "pojo" | "pom" | "testng";
+/** "test", "pojo", "pom", "testng" and "env" for REST Assured; a target's own tab ids (such as "build") otherwise. */
+export type ResultTab = string;
+
+/** File name of the list of environment variables the generated code reads. */
+export const ENV_FILE_NAME = ".env.example";
 
 export interface GeneratedResult {
   option: "full" | "method";
@@ -210,23 +320,30 @@ export interface GeneratedResult {
   /** True when pomXml is a complete project file rather than a dependency list. */
   pomIsFull: boolean;
   warnings: string[];
-  /** testng.xml to go with a full POM; empty otherwise. */
+  /** Names of the environment variables the code reads, one `NAME=` per line; empty when it reads none. */
+  envExample: string;
+  /** testng.xml to go with a full POM for a TestNG test; empty otherwise. */
   testngXml: string;
   testngFileName: string;
   testngHint: string;
+  /** Every file, in tab order, for a target other than REST Assured (which builds its files from the fields). */
+  files?: ResultFile[];
 }
 
-/** Test code, POJOs, POM and warnings from a successful response (production's field names). */
+/**
+ * Test code, POJOs, POM and warnings from a generation response. A method generated on its own already carries the
+ * request's host and -k (the emitter adds them), so it does not run against localhost.
+ */
 export function readGenerateResponse(
   response: CodeGenerationResponse,
-  config: CodeGenerationConfig,
+  config: CodeGenerationConfig
 ): GeneratedResult {
   const testCode = response.generated_code || response.complete_code || "";
   const pojoCode =
-    response.pojo_code || (response.pojo_classes ? Object.values(response.pojo_classes).join("\n\n") : "");
+    response.pojo_code ||
+    (response.pojo_classes ? Object.values(response.pojo_classes).join("\n\n") : "");
   const pomXml = response.pomXml || "";
   const pomIsFull = !!pomXml && config.pomConfig?.pomType === "full";
-  const suite = pomIsFull ? suiteFileFromPom(pomXml) : undefined;
   return {
     option: config.option,
     serviceName: config.serviceName ?? DEFAULT_SERVICE_NAME,
@@ -236,7 +353,30 @@ export function readGenerateResponse(
     pomXml,
     pomIsFull,
     warnings: response.warnings ?? [],
-    testngXml: pomIsFull ? buildTestngXml(testCode, config.serviceName ?? DEFAULT_SERVICE_NAME) : "",
+    envExample: response.env_example ?? "",
+    ...testngFiles(
+      testCode,
+      pomIsFull ? pomXml : "",
+      config.serviceName ?? DEFAULT_SERVICE_NAME,
+      config.testFramework
+    ),
+  };
+}
+
+/**
+ * testng.xml, its file name and where to save it, to go with a full POM (`fullPom`); empty without one, and
+ * empty for a JUnit 5 test, which Maven runs without a suite file.
+ */
+export function testngFiles(
+  testCode: string,
+  fullPom: string,
+  serviceName: string,
+  framework: TestFramework = "testng"
+): Pick<GeneratedResult, "testngXml" | "testngFileName" | "testngHint"> {
+  const withSuite = !!fullPom && framework === "testng";
+  const suite = withSuite ? suiteFileFromPom(fullPom) : undefined;
+  return {
+    testngXml: withSuite ? buildTestngXml(testCode, serviceName) : "",
     testngFileName: suite ? suite.split("/").pop()! : "testng.xml",
     testngHint: suite
       ? `The generated pom.xml runs ${suite}. Save this file at that path, relative to pom.xml, then run mvn test.`
@@ -245,7 +385,8 @@ export function readGenerateResponse(
   };
 }
 
-const TYPE_DECLARATION = /^\s*public\s+(?:(?:abstract|final|static)\s+)*(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)/gm;
+const TYPE_DECLARATION =
+  /^\s*public\s+(?:(?:abstract|final|static)\s+)*(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)/gm;
 
 /** Names of the public top-level types declared in Java source. */
 /** Public top-level type names; nested types (e.g. `public static class Address`) are skipped. */
@@ -278,7 +419,11 @@ function braceDepth(code: string, end: number): number {
 const PACKAGE_DECLARATION = /^\s*package\s+([\w.]+)\s*;/m;
 
 function escapeXml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 /** A TestNG suite that runs the generated test class. */
@@ -308,6 +453,11 @@ export interface ResultFile {
   tab: ResultTab;
   name: string;
   content: string;
+  /** Tab label; the file name when absent. */
+  label?: string;
+  language?: FileLanguage;
+  /** Where to save the file or how to use it. */
+  hint?: string;
 }
 
 /**
@@ -315,6 +465,7 @@ export interface ResultFile {
  * its class does not compile); the {Service}_Test / {Service}_Model names are the fallback.
  */
 export function resultFiles(result: GeneratedResult): ResultFile[] {
+  if (result.files) return result.files;
   const files: ResultFile[] = [];
   if (result.testCode) {
     const type = publicTypeNames(result.testCode)[0];
@@ -339,13 +490,20 @@ export function resultFiles(result: GeneratedResult): ResultFile[] {
       content: result.pomXml,
     });
   }
-  if (result.testngXml) files.push({ tab: "testng", name: result.testngFileName, content: result.testngXml });
+  if (result.testngXml)
+    files.push({ tab: "testng", name: result.testngFileName, content: result.testngXml });
+  if (result.envExample)
+    files.push({ tab: "env", name: ENV_FILE_NAME, content: result.envExample });
   return files;
 }
 
 /** Files that "Download All" saves: a dependency list is a fragment, not a project file, so it is left out. */
 export function downloadAllFiles(result: GeneratedResult): ResultFile[] {
-  return resultFiles(result).filter((f) => f.tab !== "pom" || result.pomIsFull);
+  // A dependencies-only pom (pom-dependencies.xml) is a fragment to paste, not a file to save, in either layout.
+  // Judged by the file itself: a per-request result carries its full pom.xml in `files` without pomIsFull.
+  return (result.files ?? resultFiles(result)).filter(
+    (f) => f.tab !== "pom" || f.name === "pom.xml"
+  );
 }
 
 export function downloadTextFile(name: string, content: string): void {

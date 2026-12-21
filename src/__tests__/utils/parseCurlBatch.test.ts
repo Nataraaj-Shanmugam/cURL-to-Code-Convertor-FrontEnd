@@ -1,110 +1,87 @@
-import { describe, it, expect } from 'vitest';
-import { http, HttpResponse } from 'msw';
-import { server } from '../mocks/server';
-import { parseCurlBatch } from '@/lib/utils/parseCurlBatch';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 
-const parsedFor = (curl: string) => ({
-  method: 'GET',
-  base_url: 'https://a.com',
-  endpoint: '/' + curl.split('/').pop(),
+// Passes through to the real browser parser unless a test sets `override` to throw something odd.
+const control = vi.hoisted(() => ({ override: null as null | (() => never) }));
+vi.mock('@/lib/curl/parser', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/curl/parser')>();
+  return {
+    ...actual,
+    parseCurl: (curl: string) => (control.override ? control.override() : actual.parseCurl(curl)),
+  };
+});
+
+import { parseCurlBatch, parseCurlCommand } from '@/lib/utils/parseCurlBatch';
+
+afterEach(() => {
+  control.override = null;
+});
+
+describe('parseCurlCommand', () => {
+  it('parses a command in the browser', () => {
+    const out = parseCurlCommand('curl -X POST https://api.example.com/users -d \'{"a":1}\'');
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      expect(out.parsed.method).toBe('POST');
+      expect(out.parsed.base_url).toBe('https://api.example.com');
+      expect(out.parsed.endpoint).toBe('/users');
+    }
+  });
+
+  it("returns the parser's own message for a command that does not parse", () => {
+    expect(parseCurlCommand('curl invalid-curl-garbage')).toEqual({ ok: false, message: 'No URL found in cURL command' });
+    expect(parseCurlCommand('')).toEqual({ ok: false, message: 'The cURL command is empty' });
+  });
+
+  it('falls back to a generic message when the error carries none', () => {
+    control.override = () => {
+      throw new Error('');
+    };
+    expect(parseCurlCommand('curl x')).toEqual({ ok: false, message: 'Failed to parse cURL command' });
+    control.override = () => {
+      throw 'a string, not an Error';
+    };
+    expect(parseCurlCommand('curl x')).toEqual({ ok: false, message: 'Failed to parse cURL command' });
+  });
+
+  it('keeps unicode and very long input intact', () => {
+    const value = 'é🔑'.repeat(20_000);
+    const out = parseCurlCommand(`curl 'https://a.test/x' -H 'X-Note: ${value}'`);
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(JSON.stringify(out.parsed)).toContain(value);
+  });
 });
 
 describe('parseCurlBatch', () => {
-  it('returns every command in input order', async () => {
-    server.use(
-      http.post('*/api/parse', async ({ request }) => {
-        const { curl } = (await request.json()) as { curl: string };
-        // Finish out of order: earlier commands are slower.
-        await new Promise((resolve) => setTimeout(resolve, curl.endsWith('/a') ? 40 : 5));
-        return HttpResponse.json({ success: true, data: parsedFor(curl) });
-      }),
-    );
-
-    const { items, failures } = await parseCurlBatch(['curl https://a.com/a', 'curl https://a.com/b']);
-
+  it('returns every command in input order', () => {
+    const { items, failures } = parseCurlBatch(['curl https://a.com/a', 'curl https://a.com/b']);
     expect(failures).toEqual([]);
     expect(items.map((i) => i.parsed.endpoint)).toEqual(['/a', '/b']);
     expect(items.map((i) => i.originalCurl)).toEqual(['curl https://a.com/a', 'curl https://a.com/b']);
   });
 
-  it('keeps successes and reports each failure with its index, command and message', async () => {
-    const { items, failures } = await parseCurlBatch([
+  it('keeps successes and reports each failure with its index, command and message', () => {
+    const { items, failures } = parseCurlBatch([
       'curl https://api.example.com/ok',
       'curl invalid-curl-garbage',
       'curl https://api.example.com/ok2',
-      'curl invalid-curl-garbage again',
+      "curl 'https://a.com",
     ]);
-
-    expect(items).toHaveLength(2);
+    expect(items.map((i) => i.originalCurl)).toEqual(['curl https://api.example.com/ok', 'curl https://api.example.com/ok2']);
     expect(failures).toEqual([
-      { index: 1, curl: 'curl invalid-curl-garbage', message: 'Invalid cURL command format' },
-      { index: 3, curl: 'curl invalid-curl-garbage again', message: 'Invalid cURL command format' },
+      { index: 1, curl: 'curl invalid-curl-garbage', message: 'No URL found in cURL command' },
+      { index: 3, curl: "curl 'https://a.com", message: 'Failed to tokenize cURL command' },
     ]);
   });
 
-  it('treats success:false with HTTP 200 as a failure', async () => {
-    server.use(
-      http.post('*/api/parse', () =>
-        HttpResponse.json({ success: false, error: { code: 'X', message: 'Unsupported option' } }),
-      ),
-    );
-
-    const { items, failures } = await parseCurlBatch(['curl https://a.com/x']);
-
-    expect(items).toEqual([]);
-    expect(failures[0]).toMatchObject({ index: 0, message: 'Unsupported option' });
+  it('handles a large batch', () => {
+    const curls = Array.from({ length: 200 }, (_, i) => `curl https://a.com/${i}`);
+    const { items, failures } = parseCurlBatch(curls);
+    expect(failures).toEqual([]);
+    expect(items).toHaveLength(200);
+    expect(items[199]?.parsed.endpoint).toBe('/199');
   });
 
-  it('reports network errors as failures instead of throwing', async () => {
-    server.use(http.post('*/api/parse', () => HttpResponse.error()));
-
-    const { items, failures } = await parseCurlBatch(['curl https://a.com/x', 'curl https://a.com/y']);
-
-    expect(items).toEqual([]);
-    expect(failures).toHaveLength(2);
-    failures.forEach((f) => expect(f.message).toBeTruthy());
-  });
-
-  it('uses the first element when the parser returns an array, and flags an empty one', async () => {
-    server.use(
-      http.post('*/api/parse', async ({ request }) => {
-        const { curl } = (await request.json()) as { curl: string };
-        return HttpResponse.json({
-          success: true,
-          data: curl.includes('empty') ? [] : [parsedFor(curl), { method: 'POST', base_url: 'x', endpoint: '/ignored' }],
-        });
-      }),
-    );
-
-    const { items, failures } = await parseCurlBatch(['curl https://a.com/one', 'curl https://a.com/empty']);
-
-    expect(items.map((i) => i.parsed.endpoint)).toEqual(['/one']);
-    expect(failures).toHaveLength(1);
-    expect(failures[0]).toMatchObject({ index: 1 });
-  });
-
-  it('never has more than a handful of parses in flight', async () => {
-    let inFlight = 0;
-    let peak = 0;
-    server.use(
-      http.post('*/api/parse', async ({ request }) => {
-        inFlight++;
-        peak = Math.max(peak, inFlight);
-        const { curl } = (await request.json()) as { curl: string };
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        inFlight--;
-        return HttpResponse.json({ success: true, data: parsedFor(curl) });
-      }),
-    );
-
-    const curls = Array.from({ length: 20 }, (_, i) => `curl https://a.com/${i}`);
-    const { items } = await parseCurlBatch(curls);
-
-    expect(items).toHaveLength(20);
-    expect(peak).toBeLessThanOrEqual(5);
-  });
-
-  it('returns empty results for no input', async () => {
-    expect(await parseCurlBatch([])).toEqual({ items: [], failures: [] });
+  it('returns empty results for no input', () => {
+    expect(parseCurlBatch([])).toEqual({ items: [], failures: [] });
   });
 });

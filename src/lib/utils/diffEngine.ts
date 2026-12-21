@@ -60,7 +60,7 @@ export function computeDiff(
   ]);
 
   for (const key of allKeys) {
-    // Backend bookkeeping copies of the body (kept in sync with it) are not request changes.
+    // Parser bookkeeping copies of the body (kept in sync with it) are not request changes.
     if (basePath === "" && INTERNAL_FIELDS.includes(key)) continue;
     // Escaped (see fieldPath.ts) so a key containing "." still reverts the right field.
     const childPath = basePath ? `${basePath}.${encodePath([key])}` : encodePath([key]);

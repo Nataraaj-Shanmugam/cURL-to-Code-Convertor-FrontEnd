@@ -1,0 +1,163 @@
+import type { ReactNode } from "react";
+import { Check, Copy, Download, Eye, Settings } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { MethodBadge } from "@/components/ui/method-badge";
+
+/**
+ * The four How It Works steps and their pictures: one real request carried through the steps, so each shows the
+ * thing the user will actually see (the cURL, the parsed request, the options, the generated test, shortened)
+ * instead of an icon. HowItWorksRing lays them out.
+ *
+ * Each step's title and line are real text; the small window is a picture of that step, named for screen readers
+ * by its label instead of having its code read out character by character.
+ */
+
+// 11px under 640px, where a pane is about 200px wide; 12px from there up.
+const CODE = "font-mono text-[11px] leading-[1.15rem] sm:text-xs sm:leading-5";
+
+function Pane({ title, label, children }: { title: string; label: string; children: ReactNode }) {
+  return (
+    <div
+      role="img"
+      aria-label={label}
+      className="overflow-hidden rounded-lg border border-border bg-background"
+    >
+      <div className="flex items-center gap-1.5 border-b border-border bg-muted/50 px-3 py-1.5">
+        <span className="h-2 w-2 rounded-full bg-border" />
+        <span className="h-2 w-2 rounded-full bg-border" />
+        <span className="h-2 w-2 rounded-full bg-border" />
+        <span className="ml-1.5 truncate font-mono text-[11px] text-muted-foreground">{title}</span>
+      </div>
+      <div className="h-40 px-3 py-2.5">{children}</div>
+    </div>
+  );
+}
+
+function PasteArtefact() {
+  return (
+    <Pane
+      title="Terminal"
+      label="Example: a cURL command that posts a JSON body to the users endpoint"
+    >
+      <pre className={`${CODE} whitespace-pre text-foreground`}>
+        <span className="text-primary">curl</span>
+        {` -X POST \\\n  https://shop.test/users \\\n  `}
+        <span className="text-muted-foreground">--json</span>
+        {` '{"name":"John"}'`}
+      </pre>
+    </Pane>
+  );
+}
+
+function Row({ k, children }: { k: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline gap-2 border-b border-border/60 py-1 last:border-0">
+      <span className="w-12 shrink-0 text-[11px] text-muted-foreground">{k}</span>
+      <span className={`${CODE} min-w-0 break-words text-foreground`}>{children}</span>
+    </div>
+  );
+}
+
+function ReviewArtefact() {
+  return (
+    <Pane
+      title="Request"
+      label="Example: the same request split into method, address, headers and body"
+    >
+      <div className="mb-1.5 flex items-center gap-2">
+        <MethodBadge method="POST" />
+        <span className={`${CODE} text-foreground`}>/users</span>
+      </div>
+      <Row k="Host">shop.test</Row>
+      <Row k="Headers">Content-Type, Accept</Row>
+      <Row k="Body">{'{ "name": "John" }'}</Row>
+    </Pane>
+  );
+}
+
+function ConfigureArtefact() {
+  const languages = ["REST Assured", "Playwright TS", "pytest"];
+  return (
+    <Pane
+      title="Options"
+      label="Example: REST Assured chosen, class name CreateUserTest, status check on"
+    >
+      <div className="flex flex-wrap gap-1.5">
+        {languages.map((name, i) => (
+          <span
+            key={name}
+            className={`rounded-full border px-2 py-0.5 text-[11px] ${
+              i === 0
+                ? "border-primary bg-primary font-medium text-primary-foreground"
+                : "border-border text-muted-foreground"
+            }`}
+          >
+            {name}
+          </span>
+        ))}
+      </div>
+      <div className="mt-3 text-[11px] text-muted-foreground">Class name</div>
+      <div className={`${CODE} mt-1 rounded border border-border px-2 py-0.5 text-foreground`}>
+        CreateUserTest
+      </div>
+      <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-foreground">
+        <span className="flex h-3.5 w-3.5 items-center justify-center rounded-sm bg-primary text-primary-foreground">
+          <Check aria-hidden="true" className="h-2.5 w-2.5" />
+        </span>
+        Check status is 201
+      </div>
+    </Pane>
+  );
+}
+
+function ExportArtefact() {
+  return (
+    <Pane
+      title="CreateUserTest.java"
+      label="Example: the generated REST Assured test that posts the body and expects status 201"
+    >
+      <pre className={`${CODE} whitespace-pre text-foreground`}>
+        <span className="text-primary">given</span>
+        {"()\n  .body(requestBody)\n."}
+        <span className="text-primary">when</span>
+        {'()\n  .post("/users")\n.'}
+        <span className="text-primary">then</span>
+        {"()\n  .statusCode(201);"}
+      </pre>
+    </Pane>
+  );
+}
+
+export interface HowItWorksStep {
+  icon: LucideIcon;
+  text: string;
+  detail: string;
+}
+
+/** The four steps, in order, each with its picture. Exported so the page and the tests share one list. */
+export const HOW_IT_WORKS_STEPS: readonly (HowItWorksStep & { picture: () => ReactNode })[] = [
+  {
+    icon: Copy,
+    text: "Paste your cURL command",
+    detail: "From Postman, Chrome DevTools, or any source",
+    picture: PasteArtefact,
+  },
+  {
+    icon: Eye,
+    text: "Review & Edit",
+    detail: "Modify any part of the request visually",
+    picture: ReviewArtefact,
+  },
+  {
+    icon: Settings,
+    text: "Configure Generation",
+    detail: "Set class names, assertions, and options",
+    picture: ConfigureArtefact,
+  },
+  {
+    icon: Download,
+    text: "Export Code",
+    detail: "Copy or download the tests, POJOs and build files",
+    picture: ExportArtefact,
+  },
+];

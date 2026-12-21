@@ -1,5 +1,10 @@
 # Frontend performance report
 
+> **3.1 note.** Since 3.1 there is no back end: the cURL is parsed, and code generated, on the page. The harness now types
+> real cURL commands (`perf/lib.mjs`) and fails a run that sends anything to an `/api/` path. Parse-to-editor therefore
+> includes parsing, and the old "response to editor" split is gone. The numbers below were measured on 3.0 with a mocked
+> back end; run `node perf/check.mjs --rebaseline` on the reference machine to take a new baseline before relying on them.
+
 Branch `test/fe-perf` (base release/3.0 @16fb4f4). Chromium 1243 headless via Playwright 1.63, `vite preview` of a production-mode
 build (`npm run perf:build`: `--mode perf`, minified, same chunking; the env guard only blocks loopback URLs in production/preprod modes),
 backend mocked at the network layer (`page.route`, so every number is frontend-only). No CPU throttling, 1366x900.
@@ -14,6 +19,22 @@ average 8-12 was 2-4x slower (baseline editor parse-to-editor 404 ms vs 187 ms; 
 1846 ms vs 541 ms). Budgets carry 1.6-2x headroom for that reason; a failing `perf:check` on a busy machine should be re-run before it is believed.
 
 **Run `perf:check` on an idle runner.** Timing budgets are not enforced in CI: CI runs only `perf:check --bundle-only`, which is deterministic. The full check (`npm run perf:check`) belongs on an idle machine. On a loaded machine it failed once with `stress.headers500.typingP95Ms` 201 ms against a budget of 171 ms, and passed on rerun at 144 ms on an idle box.
+
+**Budget change (3.1 bundle, browser code generation).** In 3.1 the cURL parser and the code generator run on the page, so they ship to the browser. The editor chunk now holds the generator (ParsedCurlEditor.js 86 -> 100 KB gzip, measured 97.8), the batch page holds the batch parser hand-off (BatchEditorPage.js 8 -> 9 KB, measured 8.4), the batch web worker carries its own copy of the generator (batchWorker.js, new, 22 KB, measured 20), and total JS rises with them (268 -> 300 KB, measured 294). The initial chunk is unchanged in budget (120 KB) and measured 110 KB: none of this loads on Home or the Playground. The generator is not split out of the editor chunk because the live preview will run it on every edit. A `--rebaseline` resets these to the formula result.
+
+**Budget change (batch layout: one class per request).** Batch generation can now write one test file per request and save them as one .zip. The split runs in the batch worker and the choice sits in the batch dialog, so batchWorker.js (measured 22.34 KB gzip) and BatchEditorPage.js (measured 9.32 KB) each pass their old budget by under 0.4 KB; they are loosened by 1 KB each, to 23 and 10. The zip writer loads with the result panel, not on Home or the Playground, and the initial chunk is unchanged. A `--rebaseline` resets these to the formula result.
+
+**Budget change (3.2: batch .zip and the home page pictures).** The .zip writer and the one-class-per-request batch layout, and the home page's animated pictures (the hero runs the same request through all five targets), add about 1.5 KB gzip of JS in total (measured 345.6 KB against a 345 KB budget), so jsGzipKB is loosened to 348. None of it is in the initial chunk: the hero picture now loads just after the first paint into a box of its final size, and the initial chunk stays within its 120 KB budget. A `--rebaseline` resets this to the formula result.
+
+**Budget change (3.2: How It Works ring).** How It Works on the home page is now a turning 3D ring of the four steps, each showing a picture of that step's real output, with arrow, dot and pause controls. It loads as its own chunk after the first paint (HowItWorksRing.js, measured 3.5 KB gzip, holding the ring, its controls and the four step pictures that used to load with the page), so the initial chunk drops from 119.0 to 117.0 KB against its 120 KB budget (loaded with the page instead, it measured 120.1). Total JS goes from 347.4 KB (the flat cards, before this change) to 350.8 KB against 348, so jsGzipKB is loosened to 352, about 1 KB above the measurement. A `--rebaseline` resets this to the formula result.
+
+**Budget change (3.2: Powerful Features window).** Powerful Features on the home page is now one window, tilted in 3D, that shows each of the seven features at work, beside a tab per feature; the What You Can Do checklist is gone. It loads as its own chunk after the first paint (FeaturesSpotlight.js, 4.5 KB gzip with its seven scenes), so the initial chunk drops from 117.0 to 115.8 KB against its 120 KB budget. Total JS goes from 350.8 KB to 354.7 KB against 352, so jsGzipKB is loosened to 358. A `--rebaseline` resets this to the formula result.
+
+**Budget change (3.1 bundle, four more targets).** The HttpClient, Playwright TypeScript, Playwright Java and pytest generators are separate chunks that load only when a person picks that target, on the page or in the batch worker, so each ships twice (page copy and worker copy). None of them loads on Home, the Playground or the editor until a target other than REST Assured is chosen, and each chunk stays under the 10 KB per-chunk default. Total JS rises with them (300 -> 345 KB, measured 331); the initial chunk is unchanged (budget 120, measured 110).
+
+**Budget change (3.1 bundle, Generate dialog on demand).** The Generate dialog now loads the first time a person opens it, and the generator core moved out of the editor chunk with it. ParsedCurlEditor.js drops from 100 KB to about 72 KB and its budget is tightened to 82. The generator core is one shared chunk that the dialog and the live code both load; the bundler names it after a module in it (ResultPanel.js since Vite 8), and it gets its own 30 KB budget (measured 25). A `--rebaseline` resets these to the formula result.
+
+**Toolchain change (3.1, Vite 8 and React Router 7).** React Router 7 is larger than 6 and has no production export condition, so the build points it at its production files (scripts/routerProduction.ts). Vite 8 (Rolldown) tree-shakes it better than Vite 7 did: measured first-load JS was 112 KB on Vite 5 with Router 6, 122 KB on Vite 7 with Router 7, and 117 KB on Vite 8 with Router 7, against the 120 KB budget. Total JS dropped from 340 KB to 333 KB. Browser timings were not re-measured for this change.
 
 **Budget change (headers500 typing p95).** That budget is now 240 ms, not 171 ms. The 171 ms value was the 2x headroom on the original idle baseline of 85 ms, and a single loaded run was enough to breach it. 240 ms is about 1.7x the most recent idle reading (144 ms) and above the loaded reading (201 ms). The trade-off: a return to the pre-FE-PERF-2 behaviour (107 ms idle p95) would no longer fail this budget. The 2000-node body scenarios, which were the severe regressions, keep their own tight budgets (`body2000` typing p95 60 ms), so they still fail. A `--rebaseline` resets this value to the formula result (baseline x 2, about 171 ms on the idle baseline); re-apply 240 ms by hand if you rebaseline.
 Medians of 5 (web) or 3 (stress) fresh-context runs.
@@ -124,7 +145,7 @@ The profiles are dominated by `(program)` (browser style/layout/paint, 50-88%) r
    the context (stable callbacks vs changing state) / use a selector store.
 2. **No windowing and bodies start fully expanded** (`bodyCollapsed` defaults to false in `lib/hooks/useEditorState.ts`): a 2000-node body is 36.7k DOM nodes and 1.4 s to show;
    `getBoundingClientRect` is 21-26% of the [parse] phase (forced layout, likely the Radix accordion content measurement for each section). The 5 MB body would be ~280k nodes and crashes the renderer. Collapse
-   large bodies by default, render children lazily on expand, and show a size warning (the real backend rejects cURLs over 50,000 characters anyway, so this input only arises from pasted/imported JSON).
+   large bodies by default, render children lazily on expand, and show a size warning (the 3.0 back end rejected cURLs over 50,000 characters; from 3.1 there is no such limit, so very large bodies can come from a pasted cURL as well as from imported JSON).
 3. **Opening Review Changes scales with page DOM, not with the diff**: 2.1 s with the 2000-node body (9.4 s busy under profiling), 86% `(program)`, plus `removeChild` 540-710 ms and `focus` 510-610 ms.
    Radix Dialog (`components/ui/dialog.tsx`, `dialog.js` chunk: react-remove-scroll, aria-hidden, focus-scope) hides/inerts the whole page behind it. Fix: unmount or `content-visibility: hidden` the
    editor body while a modal is open, or virtualize it (also fixes 2).
@@ -149,5 +170,5 @@ Harness caveat: profile phases include Playwright's own selector evaluation (`ge
 
 ## 6. Scripts
 
-`perf/bundle-size.mjs` (size per chunk, budget check), `perf/measure.mjs` (+ `scenarios.mjs`, `lib.mjs`: web vitals, stress, mocked backend, in-page probes), `perf/profile.mjs`, `perf/check.mjs`, `perf/vite.perf.config.ts`
+`perf/bundle-size.mjs` (size per chunk, budget check), `perf/measure.mjs` (+ `scenarios.mjs`, `lib.mjs`: web vitals, stress, scenario cURL commands, in-page probes), `perf/profile.mjs`, `perf/check.mjs`, `perf/vite.perf.config.ts`
 (outDir `dist-perf`, per-module size plugin, `PERF_PROFILE=1` for sourcemapped unminified build). `body5mb` has a budget since the FE-PERF-1 fix.

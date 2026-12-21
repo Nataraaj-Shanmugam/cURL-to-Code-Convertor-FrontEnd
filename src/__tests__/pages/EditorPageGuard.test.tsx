@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
 import { ThemeProvider } from 'next-themes';
 import EditorPage from '@/pages/EditorPage';
-import { mockParsedCurlStringBody } from '../mocks/handlers';
+import { mockParsedCurlStringBody } from '../fixtures/parsedCurl';
 
 // Real router, no mocked navigation: this exercises useBlocker end to end.
 function renderEditor() {
@@ -26,12 +26,11 @@ function renderEditor() {
       initialEntries: [
         { pathname: '/editor', state: { parsed: mockParsedCurlStringBody, originalCurl: 'curl x' } },
       ],
-      future: { v7_relativeSplatPath: true },
     },
   );
   const utils = render(
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
-      <RouterProvider router={router} future={{ v7_startTransition: true }} />
+      <RouterProvider router={router} />
     </ThemeProvider>,
   );
   return { router, ...utils };

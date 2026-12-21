@@ -1,5 +1,4 @@
-import { apiClient, isApiError, SAFE_RETRIES } from "@/lib/api/apiClient";
-import { ENV } from "@/lib/env";
+import { parseCurl } from "@/lib/curl/parser";
 import type { ParsedCurl } from "@/types/curl";
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 
@@ -10,80 +9,26 @@ export interface ParseCurlBatchResult {
   failures: BatchParseFailure[];
 }
 
-/**
- * The browser caps parallel connections per host, but the client-side request timeout starts when
- * fetch() is called, not when the connection is granted. Limiting concurrency keeps a large import
- * from timing out requests that were merely queued.
- */
-const MAX_CONCURRENT_PARSES = 5;
+export type ParseOutcome = { ok: true; parsed: ParsedCurl } | { ok: false; message: string };
 
-export type ParseOutcome =
-  | { ok: true; parsed: ParsedCurl }
-  | { ok: false; message: string; retryable?: boolean };
-
-function errorMessage(error: unknown, fallback: string): string {
-  if (typeof error === "string" && error) return error;
-  if (error && typeof error === "object" && "message" in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string" && message) return message;
-  }
-  return fallback;
-}
-
-/**
- * Parses one command. Never throws: a backend rejection, a success without data and a failed
- * request all come back as `{ ok: false, message }` (`retryable` when another attempt may help).
- */
-export async function parseCurlCommand(curl: string): Promise<ParseOutcome> {
+/** Parses one command in the browser. Never throws: a command that does not parse comes back as `{ ok: false }`. */
+export function parseCurlCommand(curl: string): ParseOutcome {
   try {
-    const { data: result } = await apiClient.post(ENV.PARSE_ENDPOINT, { curl }, { retries: SAFE_RETRIES });
-    if (!result?.success) {
-      return { ok: false, message: errorMessage(result?.error, "Failed to parse cURL") };
-    }
-    const parsed = Array.isArray(result.data) ? result.data[0] : result.data;
-    if (!parsed || typeof parsed !== "object") {
-      return { ok: false, message: "The parser returned no data for this command" };
-    }
-    return { ok: true, parsed: parsed as ParsedCurl };
+    return { ok: true, parsed: parseCurl(curl) };
   } catch (err) {
-    return {
-      ok: false,
-      message: errorMessage(err, "Failed to parse cURL command"),
-      retryable: isApiError(err) && err.retryable,
-    };
+    const message = err instanceof Error && err.message ? err.message : "Failed to parse cURL command";
+    return { ok: false, message };
   }
 }
 
-/**
- * Parses every command through the parse endpoint. One bad command never discards the others:
- * successes and failures are returned side by side, each in input order.
- */
-export async function parseCurlBatch(curls: string[]): Promise<ParseCurlBatchResult> {
-  const outcomes: ParseOutcome[] = new Array(curls.length);
-  let next = 0;
-
-  const worker = async () => {
-    while (next < curls.length) {
-      const index = next++;
-      outcomes[index] = await parseCurlCommand(curls[index] ?? "");
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(MAX_CONCURRENT_PARSES, curls.length) }, worker)
-  );
-
+/** Parses every command. One bad command never discards the others: both lists keep input order. */
+export function parseCurlBatch(curls: string[]): ParseCurlBatchResult {
   const items: ParsedCurlEntry[] = [];
   const failures: BatchParseFailure[] = [];
-  outcomes.forEach((outcome, index) => {
-    const curl = curls[index] ?? "";
-    if (outcome?.ok) items.push({ parsed: outcome.parsed, originalCurl: curl });
-    else
-      failures.push({
-        index,
-        curl,
-        message: outcome?.message ?? "Failed to parse cURL",
-        ...(outcome?.retryable ? { retryable: true } : {}),
-      });
+  curls.forEach((curl, index) => {
+    const outcome = parseCurlCommand(curl);
+    if (outcome.ok) items.push({ parsed: outcome.parsed, originalCurl: curl });
+    else failures.push({ index, curl, message: outcome.message });
   });
   return { items, failures };
 }

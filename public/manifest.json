@@ -1,7 +1,7 @@
 {
-  "name": "cURLCraft Assured",
-  "short_name": "cURLCraft",
-  "description": "Transform cURL commands into production-ready REST Assured tests.",
+  "name": "Curl Craft Assured",
+  "short_name": "Curl Craft",
+  "description": "Turn cURL commands into ready-to-run API tests for REST Assured, Java HttpClient, Playwright and pytest.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

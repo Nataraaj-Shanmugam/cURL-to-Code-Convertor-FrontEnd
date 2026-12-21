@@ -19,7 +19,7 @@ export function countRedactionsShared(value: unknown): number {
   return n;
 }
 
-/** Backend bookkeeping copies of the body (never shown or edited, so never re-entered). */
+/** Parser bookkeeping copies of the body (never shown or edited, so never re-entered). */
 const HIDDEN_TOP_LEVEL = new Set(["data_raw", "data_type"]);
 
 /** Redactions the user can see and re-enter: countRedactionsShared over the visible top-level fields. */

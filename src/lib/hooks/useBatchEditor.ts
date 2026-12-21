@@ -1,18 +1,8 @@
 import { useState, useCallback, useMemo } from "react";
 import type { BatchItem, ParsedCurlEntry } from "@/types/batch";
-import type { ParsedCurl, CodeGenConfig } from "@/types/curl";
+import type { ParsedCurl } from "@/types/curl";
 import { parseBodyData } from "@/lib/hooks/useEditorState";
 import { deepEqual } from "@/lib/utils/deepEqual";
-
-const DEFAULT_CONFIG: CodeGenConfig = {
-  option: "full",
-  className: "BatchApiTest",
-  methodName: "testApiRequest",
-  assertionRequired: true,
-  statusCode: "200",
-  loggingRequired: true,
-  needPojo: false,
-};
 
 export function deriveMethodName(parsed: ParsedCurl, index: number): string {
   const method = (parsed.method || "GET").toLowerCase();
@@ -48,21 +38,28 @@ export function isItemEdited(item: BatchItem): boolean {
   return item.baseline !== undefined && !deepEqual(item.parsed, item.baseline);
 }
 
+/**
+ * Suggests one unique method name per request from its *current* method and endpoint, so an edited
+ * request is not named after what it used to be. Names the user types are kept in state instead.
+ */
+export function suggestMethodNames(items: BatchItem[]): Record<string, string> {
+  const taken = new Set<string>();
+  const names: Record<string, string> = {};
+  items.forEach((item, index) => {
+    const name = uniqueName(deriveMethodName(item.parsed, index), taken);
+    taken.add(name);
+    names[item.id] = name;
+  });
+  return names;
+}
+
 // Ids only need to be unique and stable for the lifetime of the page. They are never reused, so a
 // removed item's id can't be mistaken for a later item's.
 let nextItemId = 1;
 
 const newItemId = () => `batch-item-${nextItemId++}`;
 
-function createItem(
-  entry: ParsedCurlEntry,
-  index: number,
-  taken: Set<string>,
-  id: string = newItemId()
-): BatchItem {
-  // Default method names must be unique: two `testGet_users` would not compile in one class.
-  const methodName = uniqueName(deriveMethodName(entry.parsed, index), taken);
-  taken.add(methodName);
+function createItem(entry: ParsedCurlEntry, index: number, id: string = newItemId()): BatchItem {
   // Bodies are normalised exactly as the single editor does on load (a JSON string becomes an
   // object), so every item reaches the generator in the same shape whether or not it was edited.
   const parsed = parseBodyData(entry.parsed);
@@ -71,14 +68,12 @@ function createItem(
     originalCurl: entry.originalCurl,
     parsed,
     baseline: parsed,
-    config: { ...DEFAULT_CONFIG, methodName },
     name: deriveItemName(parsed, index),
   };
 }
 
 function createItems(entries: ParsedCurlEntry[]): BatchItem[] {
-  const taken = new Set<string>();
-  return entries.map((entry, i) => createItem(entry, i, taken));
+  return entries.map((entry, i) => createItem(entry, i));
 }
 
 interface BatchState {
@@ -136,8 +131,7 @@ export function useBatchEditor(initialItems: ParsedCurlEntry[]) {
   const addItem = useCallback((entry: ParsedCurlEntry) => {
     const id = newItemId(); // outside the updater, which React may run twice
     setState((prev) => {
-      const taken = new Set(prev.items.map((item) => item.config.methodName));
-      const item = createItem(entry, prev.items.length, taken, id);
+      const item = createItem(entry, prev.items.length, id);
       return { items: [...prev.items, item], selectedId: item.id };
     });
   }, []);
