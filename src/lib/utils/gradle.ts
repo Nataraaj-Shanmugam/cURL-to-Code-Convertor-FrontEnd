@@ -10,8 +10,17 @@ interface PomDependency {
   version: string;
 }
 
+/** The text of `<name>` in `block`, with XML entities read. */
 const tag = (block: string, name: string): string =>
-  new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`).exec(block)?.[1] ?? "";
+  (new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`).exec(block)?.[1] ?? "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+
+/** A Groovy single-quoted string. */
+const groovy = (text: string): string => `'${text.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 
 /** Gradle's JavaVersion constant for a Maven release ("8", "1.8", "17"). */
 function javaVersionConstant(release: string): string {
@@ -49,7 +58,7 @@ export function gradleFromPom(pom: string): string | null {
 
   const lines: string[] = [];
   for (const d of deps) {
-    const coords = `'${d.groupId}:${d.artifactId}${d.version ? `:${d.version}` : ""}'`;
+    const coords = groovy(`${d.groupId}:${d.artifactId}${d.version ? `:${d.version}` : ""}`);
     if (d.artifactId === "lombok") {
       // Gradle runs annotation processors only from the processor path.
       lines.push(`    testCompileOnly ${coords}`, `    testAnnotationProcessor ${coords}`);
@@ -69,8 +78,8 @@ export function gradleFromPom(pom: string): string | null {
     "    id 'java'",
     "}",
     "",
-    ...(group ? [`group = '${group}'`] : []),
-    ...(version ? [`version = '${version}'`] : []),
+    ...(group ? [`group = ${groovy(group)}`] : []),
+    ...(version ? [`version = ${groovy(version)}`] : []),
     ...(group || version ? [""] : []),
     "java {",
     `    sourceCompatibility = ${javaVersion}`,
@@ -93,7 +102,7 @@ export function gradleFromPom(pom: string): string | null {
     `    ${junit ? "useJUnitPlatform()" : "useTestNG()"}`,
     "    testLogging {",
     "        events 'passed', 'skipped', 'failed'",
-    "        exceptionFormat 'full'",
+    "        exceptionFormat = 'full'",
     "        showStandardStreams = true",
     "    }",
     "}",

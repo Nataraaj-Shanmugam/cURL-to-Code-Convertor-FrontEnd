@@ -159,11 +159,11 @@ function emitTest(
       args.push(`${O}data=Path(${pyString(b.pieces[0]!.text)}).read_bytes(),`);
     else
       args.push(
-        `${O}data=${b.pieces
+        `${O}data=(${b.pieces
           .map((p) =>
             p.file ? `Path(${pyString(p.text)}).read_text(encoding="utf-8")` : pyString(p.text)
           )
-          .join(" + ")},`
+          .join(" + ")}).encode("utf-8"),`
       );
   } else if (b.kind === "text") {
     const v = b.value;
@@ -174,7 +174,12 @@ function emitTest(
       typeof v === "object" &&
       numbersFitPython(v) &&
       countValues(v, MAX_LITERAL_VALUES) <= MAX_LITERAL_VALUES;
-    args.push(asObject ? `${O}json=${literal(v, O, PY_SYNTAX)},` : `${O}data=${pyString(b.text)},`);
+    // A str body goes out Latin-1 encoded (and fails past Latin-1); curl sends the bytes as typed, UTF-8.
+    args.push(
+      asObject
+        ? `${O}json=${literal(v, O, PY_SYNTAX)},`
+        : `${O}data=${pyString(b.text)}.encode("utf-8"),`
+    );
   }
 
   const a = m.auth;
@@ -277,9 +282,9 @@ const ENV_HELPER = [
   "        _DOT_ENV = {}",
   '        path = Path(".env")',
   "        if path.is_file():",
-  '            for line in path.read_text(encoding="utf-8").splitlines():',
+  '            for line in path.read_text(encoding="utf-8-sig").splitlines():',
   "                entry = line.strip()",
-  '                if entry.startswith("export "):',
+  '                if entry.startswith("export") and entry[6:7].isspace():',
   "                    entry = entry[7:].strip()",
   '                name, sep, value = entry.partition("=")',
   '                if not sep or entry.startswith("#") or not name.strip():',
@@ -287,6 +292,8 @@ const ENV_HELPER = [
   "                value = value.strip()",
   '                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\\"\'":',
   "                    value = value[1:-1]",
+  "                else:",
+  '                    value = value.split(" #", 1)[0].split("\\t#", 1)[0].strip()',
   "                _DOT_ENV[name.strip()] = value",
   "    return _DOT_ENV",
 ];

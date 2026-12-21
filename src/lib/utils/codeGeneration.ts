@@ -565,9 +565,14 @@ export function downloadPlan(
 ): { zip: string | null; files: Array<{ path: string; content: string }> } {
   const files = downloadAllFiles(result);
   const java = isJavaProject(files);
+  const base = (result.serviceName ?? "").trim().replace(/[^\w.-]+/g, "") || "api-tests";
   return {
-    zip: zipName ?? (java ? `${result.serviceName.trim() || "api-tests"}.zip` : null),
-    files: files.map((f) => ({ path: java ? projectPath(f) : f.name, content: f.content })),
+    zip: zipName ?? (java ? `${base}.zip` : null),
+    files: [
+      ...files.map((f) => ({ path: java ? projectPath(f) : f.name, content: f.content })),
+      // A project keeps its secrets file and build output out of version control.
+      ...(java ? [{ path: ".gitignore", content: ".env\ntarget/\nbuild/\n.gradle/\n" }] : []),
+    ],
   };
 }
 

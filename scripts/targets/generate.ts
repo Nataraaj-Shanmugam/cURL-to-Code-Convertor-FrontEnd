@@ -7,7 +7,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseCurl } from "@/lib/curl/parser";
-import type { SecretPart } from "@/lib/codegen/model";
+import { buildRequestModel, resolveFormat, type SecretPart } from "@/lib/codegen/model";
+import { generateResponse } from "@/lib/codegen";
 import {
   assembleBatch,
   DEFAULT_BATCH_SETTINGS,
@@ -17,7 +18,14 @@ import {
   type BatchSettings,
 } from "@/lib/codegen/batch";
 import { loadTarget } from "@/lib/codegen/targets/load";
-import { downloadPlan, resultFromBatch } from "@/lib/utils/codeGeneration";
+import {
+  buildGenerateConfig,
+  DEFAULT_FORM,
+  downloadPlan,
+  readGenerateResponse,
+  resultFromBatch,
+  type GeneratedResult,
+} from "@/lib/utils/codeGeneration";
 import { CASES } from "./cases";
 
 const out = process.argv[2] ?? "target-projects";
@@ -90,7 +98,44 @@ for (const { dir, ...settings } of PROJECTS) {
   if (batch.failures.length) throw new Error(`${dir}: ${JSON.stringify(batch.failures)}`);
   const result = resultFromBatch(batch, job.className, job.settings.testFramework);
 
-  const projectDir = join(out, dir);
+  writeProject(join(out, dir), result, registry);
+}
+
+writeFileSync(
+  join(out, "expectations.json"),
+  JSON.stringify(Object.fromEntries(CASES.map((c) => [c.id, c.expect])), null, 2)
+);
+
+// The single Generate dialog's full REST Assured class for the POST JSON case: Lombok POJOs, a response-time
+// assertion and its own pom.xml and build.gradle, which Generate All never makes. In its own folder, with its
+// own expectations.
+const single = join(out, "single");
+const post = CASES.find((c) => c.id === "c2")!;
+const parsed = parseCurl(post.curl);
+const config = buildGenerateConfig(
+  {
+    ...DEFAULT_FORM,
+    option: "full",
+    className: "PojoApiTest",
+    methodName: "testC2",
+    needPojo: true,
+    assertResponseTime: true,
+    maxResponseTimeMs: "10000",
+    generatePom: true,
+    javaVersion: "17",
+    secretsAsEnv: true,
+  },
+  { dataFormat: resolveFormat(parsed, undefined), pojoDisabled: false }
+);
+writeProject(
+  join(single, "java-restassured-pojo"),
+  readGenerateResponse(generateResponse(parsed, config), config),
+  buildRequestModel(parsed, { secrets: "env" }).secrets
+);
+writeFileSync(join(single, "expectations.json"), JSON.stringify({ c2: post.expect }, null, 2));
+
+/** Writes what Download All saves for `result`, plus the run's fixtures (env.json, fixture.txt, warnings.txt). */
+function writeProject(projectDir: string, result: GeneratedResult, secrets: SecretPart[]): void {
   const plan = downloadPlan(result);
   for (const file of plan.files) {
     const path = join(projectDir, file.path);
@@ -101,15 +146,10 @@ for (const { dir, ...settings } of PROJECTS) {
   // The values the tests read from the environment (fixture values from cases.ts).
   writeFileSync(
     join(projectDir, "env.json"),
-    JSON.stringify(Object.fromEntries(registry.map((s) => [s.env, s.value])), null, 2)
+    JSON.stringify(Object.fromEntries(secrets.map((s) => [s.env, s.value])), null, 2)
   );
-  writeFileSync(join(projectDir, "warnings.txt"), batch.warnings.join("\n") + "\n");
+  writeFileSync(join(projectDir, "warnings.txt"), result.warnings.join("\n") + "\n");
   console.log(
-    `${dir}${plan.zip ? ` (${plan.zip})` : ""}: ${plan.files.map((f) => f.path).join(", ")}`
+    `${projectDir}${plan.zip ? ` (${plan.zip})` : ""}: ${plan.files.map((f) => f.path).join(", ")}`
   );
 }
-
-writeFileSync(
-  join(out, "expectations.json"),
-  JSON.stringify(Object.fromEntries(CASES.map((c) => [c.id, c.expect])), null, 2)
-);

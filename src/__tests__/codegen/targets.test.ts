@@ -365,6 +365,21 @@ describe("Playwright · Java", () => {
 });
 
 describe("Python · pytest", () => {
+  it("sends a text body as UTF-8 bytes, as curl does (a str goes out Latin-1)", async () => {
+    const r = await emit(
+      "python-pytest",
+      "curl -X PUT https://a.io/x -H 'Content-Type: text/plain' -d 'héllo ✓'"
+    );
+    expect(r.code).toContain('data="héllo ✓".encode("utf-8"),');
+  });
+
+  it("reads a secret from .env when the environment has none, like every target", async () => {
+    const r = await emit("python-pytest", `curl https://a.io -H 'Authorization: Bearer ${TOKEN}'`);
+    expect(r.code).toContain("value = os.environ.get(name) or _dot_env().get(name)");
+    expect(r.code).toContain('path.read_text(encoding="utf-8-sig")');
+    expect(r.code).toContain("from pathlib import Path");
+  });
+
   it("writes a test module and requirements.txt", async () => {
     const r = await emit(
       "python-pytest",

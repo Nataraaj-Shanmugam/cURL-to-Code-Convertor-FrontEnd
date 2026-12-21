@@ -50,6 +50,27 @@ describe("gradleFromPom", () => {
     expect(gradle).toContain("group = 'com.example'");
   });
 
+  it("reads XML entities in the coordinates and quotes them for Groovy", () => {
+    const pom = javaPom(
+      {
+        className: "A",
+        assertStatus: true,
+        logging: true,
+        framework: "testng",
+        assertResponseTime: false,
+        maxResponseTimeMs: 0,
+        javaVersion: "17",
+        project: { groupId: "com.o'neil&co", artifactId: "x", version: "1" },
+      },
+      "17",
+      [],
+      "Tests"
+    ).content;
+    expect(pom).toContain("com.o'neil&amp;co");
+    expect(gradleFromPom(pom)).toContain("group = 'com.o\\'neil&co'");
+    expect(gradleFromPom(pom)).toContain("exceptionFormat = 'full'");
+  });
+
   it("returns null for a dependency list that is not a project file", () => {
     expect(gradleFromPom("<dependencies><dependency></dependency></dependencies>")).toBeNull();
   });

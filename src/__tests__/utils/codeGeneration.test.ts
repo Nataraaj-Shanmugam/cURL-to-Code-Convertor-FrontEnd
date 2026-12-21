@@ -408,7 +408,10 @@ describe("Download All for a Java project: one .zip in Maven layout, with build.
     expect(
       paths.filter((p) => p.endsWith(".java")).every((p) => p.startsWith("src/test/java/"))
     ).toBe(true);
-    expect(paths).toEqual(expect.arrayContaining(["pom.xml", "build.gradle", "testng.xml"]));
+    expect(paths).toEqual(
+      expect.arrayContaining(["pom.xml", "build.gradle", "testng.xml", ".gitignore"])
+    );
+    expect(plan.files.find((f) => f.path === ".gitignore")!.content).toContain(".env\n");
     expect(resultFiles(r).map((f) => f.name)).toContain("build.gradle");
   });
 
@@ -420,6 +423,15 @@ describe("Download All for a Java project: one .zip in Maven layout, with build.
     const r = readGenerateResponse(generateResponse(curl, config), config);
     expect(downloadPlan(r).zip).toBeNull();
     expect(resultFiles(r).map((f) => f.name)).not.toContain("build.gradle");
+  });
+
+  it("names the zip with only the characters a file name can safely hold", () => {
+    const config = buildGenerateConfig(full({ generatePom: true }), {
+      dataFormat: "json",
+      pojoDisabled: true,
+    });
+    const r = readGenerateResponse(generateResponse(curl, config), config);
+    expect(downloadPlan({ ...r, serviceName: "My Api/../x" }).zip).toBe("MyApi..x.zip");
   });
 
   it("uses the zip name it is given, for a per-request batch", () => {

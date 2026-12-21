@@ -266,26 +266,34 @@ export function parseJsonExact(text: string): BodyValue {
 }
 
 /**
- * Whether turning this JSON text into a JavaScript object would change a number: an integer past 2^53, or a
- * fraction a double rounds. False for text that is not JSON.
+ * Whether turning this JSON text into a JavaScript object would change it: a number JavaScript writes back
+ * differently (an integer past 2^53, a fraction a double rounds, 10.0 or 1e2), or an integer-like key that a
+ * JavaScript object moves ahead of the others. False for text that is not JSON.
  */
 export function jsonLosesDigits(text: string): boolean {
+  // Cheap pre-check: only a long digit run, a fraction or exponent, or an integer-like key can change.
+  if (!/\d{16}|\d[.eE]|"(?:0|[1-9]\d*)"\s*:/.test(text)) return false;
   let value: BodyValue;
   try {
     value = parseJsonExact(text);
   } catch {
     return false;
   }
-  const loses = (v: BodyValue): boolean => {
-    if (Array.isArray(v)) return v.some(loses);
-    if (v instanceof BodyObject) return [...v.entries.values()].some(loses);
+  const changes = (v: BodyValue): boolean => {
+    if (Array.isArray(v)) return v.some(changes);
+    if (v instanceof BodyObject) {
+      const keys = [...v.entries.keys()];
+      const jsOrder = Object.keys(Object.fromEntries(keys.map((k) => [k, 0])));
+      if (jsOrder.some((k, i) => k !== keys[i])) return true;
+      return [...v.entries.values()].some(changes);
+    }
     if (v === null || typeof v !== "object") return false;
     if (v.kind === "decimal") return true;
-    if (v.kind !== "int") return false;
+    if (v.kind === "float") return String(Number(v.text)) !== v.text;
     const n = intValue(v);
     return n > BigInt(Number.MAX_SAFE_INTEGER) || n < -BigInt(Number.MAX_SAFE_INTEGER);
   };
-  return loses(value);
+  return changes(value);
 }
 
 /** A value from a JS object (the editor sends a JSON body as an object), read the way the back end read it. */
