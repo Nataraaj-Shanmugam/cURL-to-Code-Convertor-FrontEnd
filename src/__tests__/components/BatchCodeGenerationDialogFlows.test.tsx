@@ -252,7 +252,7 @@ describe("BatchCodeGenerationDialog settings (B15)", () => {
     expect(code).not.toContain("org.testng");
     expect(code).toContain(".when()");
     expect(code).not.toContain("log().all()");
-    expect(code).toContain('System.getenv("API_TOKEN")');
+    expect(code).toContain('String apiToken = env("API_TOKEN");');
     expect(code).not.toContain("abc123tokenvalue");
   });
 

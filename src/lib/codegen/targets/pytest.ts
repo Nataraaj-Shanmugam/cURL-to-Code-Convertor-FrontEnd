@@ -259,11 +259,36 @@ function emitTest(
 
 const ENV_HELPER = [
   "def env(name):",
-  '    """Reads a secret from the environment; the test fails with a clear message when it is not set."""',
-  "    value = os.environ.get(name)",
-  "    if value is None:",
-  '        raise RuntimeError(f"Set the {name} environment variable")',
+  '    """Reads a secret from an environment variable, or from a .env file in the folder the tests run from',
+  '    (copy .env.example to .env and fill it in; keep .env out of version control)."""',
+  "    value = os.environ.get(name) or _dot_env().get(name)",
+  "    if not value:",
+  '        raise RuntimeError(f"Set the {name} environment variable or add it to a .env file")',
   "    return value",
+  "",
+  "",
+  "_DOT_ENV = None",
+  "",
+  "",
+  "def _dot_env():",
+  '    """The NAME=value lines of .env, read once; empty when there is no .env file."""',
+  "    global _DOT_ENV",
+  "    if _DOT_ENV is None:",
+  "        _DOT_ENV = {}",
+  '        path = Path(".env")',
+  "        if path.is_file():",
+  '            for line in path.read_text(encoding="utf-8").splitlines():',
+  "                entry = line.strip()",
+  '                if entry.startswith("export "):',
+  "                    entry = entry[7:].strip()",
+  '                name, sep, value = entry.partition("=")',
+  '                if not sep or entry.startswith("#") or not name.strip():',
+  "                    continue",
+  "                value = value.strip()",
+  '                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\\"\'":',
+  "                    value = value[1:-1]",
+  "                _DOT_ENV[name.strip()] = value",
+  "    return _DOT_ENV",
 ];
 
 export function emit(
@@ -295,7 +320,7 @@ export function emit(
   const std = [
     ...(secrets ? ["import os"] : []),
     ...(needs.time ? ["import time"] : []),
-    ...(needs.path ? ["from pathlib import Path"] : []),
+    ...(needs.path || secrets ? ["from pathlib import Path"] : []),
     ...(needs.quote ? ["from urllib.parse import quote"] : []),
   ];
   const third = [

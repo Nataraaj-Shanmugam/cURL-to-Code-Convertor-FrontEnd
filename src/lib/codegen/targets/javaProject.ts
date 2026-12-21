@@ -112,7 +112,7 @@ export function javaPom(
     name: "pom.xml",
     content,
     language: "xml",
-    hint: `Save pom.xml in the project folder and the test class under src/test/java, then run mvn test.${testng ? " The pom runs testng.xml, so save that next to pom.xml." : ""}`,
+    hint: `Download All saves the project as a .zip with the tests under src/test/java: run mvn test in its folder.${testng ? " The pom runs testng.xml, which sits next to it." : ""}`,
   };
 }
 
@@ -169,17 +169,7 @@ export function javaVal(v: Val): string {
   return parts.length ? parts.join(" + ") : '""';
 }
 
-/** The env() helper every Java test with secrets declares. */
-export const JAVA_ENV_HELPER = [
-  "    /** Reads a secret from the environment; the test fails with a clear message when it is not set. */",
-  "    private static String env(String name) {",
-  "        String value = System.getenv(name);",
-  "        if (value == null) {",
-  '            throw new IllegalStateException("Set the " + name + " environment variable");',
-  "        }",
-  "        return value;",
-  "    }",
-];
+export { JAVA_ENV_HELPER } from "../java";
 
 /** `Assert.assertEquals(actual, expected, message)` (TestNG) or `assertEquals(expected, actual, message)` (JUnit). */
 export function javaAssertEquals(

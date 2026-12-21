@@ -269,13 +269,20 @@ export default function Docs() {
               <li>
                 <strong>Read secrets from environment variables</strong> is on by default, in the
                 live code and in both Generate dialogs, so tokens stay out of the code; a{" "}
-                <code>.env.example</code> file lists the names to set. Turn it off to write the
-                values into the code.
+                <code>.env.example</code> file lists the names. The tests read each one from an
+                environment variable, or from a <code>.env</code> file in the folder you run them
+                from: copy <code>.env.example</code> to <code>.env</code> and fill in the values.
+                Turn the option off to write the values into the code.
               </li>
               <li>
                 <strong>Copy redacted</strong> copies the code with secrets masked; use{" "}
                 <strong>Copy with secrets</strong> only when you mean to. Downloads keep the real
                 values unless you tick <strong>Redact secrets in downloaded files</strong>.
+              </li>
+              <li>
+                A Java project with a full <code>pom.xml</code> downloads as one .zip: the tests
+                under <code>src/test/java</code>, with a <code>build.gradle</code> next to the pom,
+                so <code>mvn test</code> and <code>gradle test</code> both run it as unzipped.
               </li>
             </ul>
           </Section>

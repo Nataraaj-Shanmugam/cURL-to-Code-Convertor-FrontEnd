@@ -131,3 +131,58 @@ export function envVarLocal(envName: string): string {
   const name = toCamelCase(envName.toLowerCase());
   return isJavaKeyword(name) ? `${name}_` : name;
 }
+
+/**
+ * The env() helper every Java test with secrets declares: the environment first, then a .env file in the
+ * folder the tests run from (Maven and Gradle run them from the project folder). Java 8 compatible, and
+ * fully qualified so it needs no imports.
+ */
+export const JAVA_ENV_HELPER = [
+  "    /**",
+  "     * Reads a secret from an environment variable, or from a .env file in the folder the tests run from",
+  "     * (copy .env.example to .env and fill it in; keep .env out of version control).",
+  "     */",
+  "    private static String env(String name) {",
+  "        String value = System.getenv(name);",
+  "        if (value == null || value.isEmpty()) {",
+  "            value = dotEnv().get(name);",
+  "        }",
+  "        if (value == null || value.isEmpty()) {",
+  '            throw new IllegalStateException("Set the " + name + " environment variable or add it to a .env file");',
+  "        }",
+  "        return value;",
+  "    }",
+  "",
+  "    private static java.util.Map<String, String> dotEnvValues;",
+  "",
+  "    /** The NAME=value lines of .env, read once; empty when there is no .env file. */",
+  "    private static synchronized java.util.Map<String, String> dotEnv() {",
+  "        if (dotEnvValues == null) {",
+  "            dotEnvValues = new java.util.HashMap<>();",
+  '            java.nio.file.Path file = java.nio.file.Paths.get(".env");',
+  "            if (java.nio.file.Files.isRegularFile(file)) {",
+  "                try {",
+  "                    for (String line : java.nio.file.Files.readAllLines(file, java.nio.charset.StandardCharsets.UTF_8)) {",
+  "                        String entry = line.trim();",
+  '                        if (entry.startsWith("export ")) {',
+  "                            entry = entry.substring(7).trim();",
+  "                        }",
+  "                        int eq = entry.indexOf('=');",
+  '                        if (entry.startsWith("#") || eq < 1) {',
+  "                            continue;",
+  "                        }",
+  "                        String value = entry.substring(eq + 1).trim();",
+  "                        if (value.length() >= 2 && (value.charAt(0) == '\"' || value.charAt(0) == '\\'')",
+  "                                && value.charAt(value.length() - 1) == value.charAt(0)) {",
+  "                            value = value.substring(1, value.length() - 1);",
+  "                        }",
+  "                        dotEnvValues.put(entry.substring(0, eq).trim(), value);",
+  "                    }",
+  "                } catch (java.io.IOException e) {",
+  '                    throw new IllegalStateException("Could not read .env", e);',
+  "                }",
+  "            }",
+  "        }",
+  "        return dotEnvValues;",
+  "    }",
+];

@@ -2,24 +2,40 @@
  * Runs a generated project against a local mock server and checks what the server received against
  * expectations.json (written by generate.ts from cases.ts).
  *
- * Usage: node scripts/targets/run.mjs <out-dir> <project-dir-name> -- <command> [args...]
- * The command runs in the project folder, with the values of the project's env.json in its environment.
+ * Usage: node scripts/targets/run.mjs <out-dir> <project-dir-name> [--dotenv] -- <command> [args...]
+ * The command runs in the project folder, with the values of the project's env.json in its environment; with
+ * --dotenv they go in a .env file in the project folder instead (copied from .env.example and filled in, as a
+ * user would), and the environment has none of them.
  * Exit code 1 when the command fails or any case was not received as expected.
  */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { join, resolve } from "node:path";
 
-const [outDir, projectName, sep, command, ...args] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const dotenv = argv[2] === "--dotenv";
+if (dotenv) argv.splice(2, 1);
+const [outDir, projectName, sep, command, ...args] = argv;
 if (!outDir || !projectName || sep !== "--" || !command) {
-  console.error("Usage: node scripts/targets/run.mjs <out-dir> <project> -- <command> [args...]");
+  console.error("Usage: node scripts/targets/run.mjs <out-dir> <project> [--dotenv] -- <command> [args...]");
   process.exit(2);
 }
 const projectDir = resolve(outDir, projectName);
 const expectations = JSON.parse(readFileSync(join(outDir, "expectations.json"), "utf8"));
-const env = JSON.parse(readFileSync(join(projectDir, "env.json"), "utf8"));
+const values = JSON.parse(readFileSync(join(projectDir, "env.json"), "utf8"));
+let env = values;
+if (dotenv) {
+  // .env.example with each NAME= filled in, the way its comment tells users to make .env
+  const example = readFileSync(join(projectDir, ".env.example"), "utf8");
+  const filled = example.replace(/^([A-Za-z_][A-Za-z0-9_]*)=$/gm, (line, name) =>
+    name in values ? `${name}=${values[name]}` : line
+  );
+  writeFileSync(join(projectDir, ".env"), filled);
+  // None of the values in the environment, so the tests can only find them in .env
+  env = Object.fromEntries(Object.keys(values).map((name) => [name, ""]));
+}
 
 const received = [];
 const server = createServer((req, res) => {

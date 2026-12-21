@@ -15,6 +15,8 @@ import {
   workerFactory,
 } from "@/lib/codegen/runBatch";
 import { parseCurl } from "@/lib/curl/parser";
+import { parseBodyData } from "@/lib/hooks/useEditorState";
+import { loadTarget } from "@/lib/codegen/targets/load";
 
 // Fake secrets are built at run time so no secret-shaped literal sits in the source.
 const tokenA = ["tok", "aaa", "111"].join("_");
@@ -34,6 +36,33 @@ const job = (
     methodName: `test${i + 1}`,
     statusCode: "200",
   })),
+});
+
+describe("a number JavaScript can't hold exactly, through the editor", () => {
+  // The editor normalises every request (parseBodyData) before Generate All sees it.
+  const curl = 'curl https://api.example.com/n -d \'{"id":12345678901234567890,"ratio":0.1}\'';
+  const edited = (settings: Partial<BatchSettings>): BatchJob => {
+    const j = job([curl], settings);
+    return {
+      ...j,
+      items: j.items.map((item) => ({ ...item, parsed: parseBodyData(item.parsed) })),
+    };
+  };
+
+  it("keeps every digit in every target's code", async () => {
+    expect(generateBatch(edited({})).code).toContain("12345678901234567890");
+    for (const target of [
+      "java-httpclient",
+      "playwright-java",
+      "playwright-ts",
+      "python-pytest",
+    ] as const) {
+      const result = generateBatch(edited({ target }), undefined, await loadTarget(target));
+      const test = result.files!.find((f) => f.tab === "test")!.content;
+      expect(test).toContain("12345678901234567890");
+      expect(test).not.toContain("12345678901234567000");
+    }
+  });
 });
 
 describe("generateBatch", () => {
@@ -95,8 +124,10 @@ describe("generateBatch", () => {
     );
     expect(result.code).not.toContain(tokenA);
     expect(result.code).not.toContain(tokenB);
-    expect(result.code.match(/System\.getenv\("API_TOKEN"\)/g)).toHaveLength(2);
-    expect(result.code.match(/System\.getenv\("API_TOKEN_2"\)/g)).toHaveLength(1);
+    expect(result.code.match(/= env\("API_TOKEN"\);/g)).toHaveLength(2);
+    expect(result.code.match(/= env\("API_TOKEN_2"\);/g)).toHaveLength(1);
+    // One env() helper for the whole class, reading the environment and then .env
+    expect(result.code.match(/private static String env\(String name\)/g)).toHaveLength(1);
     expect(result.envExample).toContain("API_TOKEN=\nAPI_TOKEN_2=\n");
     expect(result.envExample).not.toContain(tokenA);
   });
@@ -104,8 +135,21 @@ describe("generateBatch", () => {
   it("reads secrets from environment variables by default", () => {
     expect(DEFAULT_BATCH_SETTINGS.secretsAsEnv).toBe(true);
     const result = generateBatch(job([`curl https://a.test -H 'Authorization: Bearer ${tokenA}'`]));
-    expect(result.code).toContain('System.getenv("API_TOKEN")');
+    expect(result.code).toContain('String apiToken = env("API_TOKEN");');
+    expect(result.code).toContain("System.getenv(name)");
+    expect(result.code).toContain('java.nio.file.Paths.get(".env")');
     expect(result.code).not.toContain(tokenA);
+  });
+
+  it("gives each per-request class its own env() helper, and none to a class without secrets", () => {
+    const result = generateBatch(
+      job([`curl https://a.test -H 'Authorization: Bearer ${tokenA}'`, "curl https://b.test"], {
+        layout: "perRequest",
+      })
+    );
+    const [withSecret, without] = result.files!.filter((f) => f.name.endsWith(".java"));
+    expect(withSecret!.content).toContain("private static String env(String name)");
+    expect(without!.content).not.toContain("env(");
   });
 
   it("has no environment list when secrets stay in the code", () => {

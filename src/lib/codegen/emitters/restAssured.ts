@@ -6,7 +6,14 @@
  * -k and timeouts in the method-only snippet, and (optionally) secrets read from environment variables.
  */
 import type { DataFormat } from "@/types/curl";
-import { commentSafe, envVarLocal, javaEscape, javaString, sanitizeJavaName } from "../java";
+import {
+  commentSafe,
+  envVarLocal,
+  JAVA_ENV_HELPER,
+  javaEscape,
+  javaString,
+  sanitizeJavaName,
+} from "../java";
 import { hasSecret, type Body, type RequestModel, type SecretPart, type Val } from "../model";
 import { formatPojoOutput, generatePojo, PojoError, type PojoClassSchema } from "../pojo";
 import {
@@ -57,6 +64,12 @@ export interface RestAssuredOptions {
   javaMajor: number;
   /** The raw body, for the POJO (an XML body is parsed again for its root element). */
   rawBody: unknown;
+  /**
+   * Read secrets through the class's env() helper (environment, then .env). A full class adds the helper
+   * itself; a batch passes true and adds it to the class it assembles. A method snippet on its own reads the
+   * environment directly, since it goes into a class the user already has.
+   */
+  envHelper?: boolean;
 }
 
 export interface RestAssuredResult {
@@ -155,6 +168,7 @@ const USAGE_IMPORTS: Array<[RegExp, string]> = [
   [/\bRestAssuredConfig\./, "import io.restassured.config.RestAssuredConfig"],
   [/\bSSLConfig\./, "import io.restassured.config.SSLConfig"],
   [/\bLogConfig\./, "import io.restassured.config.LogConfig"],
+  [/\bEncoderConfig\./, "import io.restassured.config.EncoderConfig"],
   [/\bProxySpecification\./, "import io.restassured.specification.ProxySpecification"],
   [/new ObjectMapper\(\)/, "import com.fasterxml.jackson.databind.ObjectMapper"],
   [/\bObjects\.requireNonNull\(/, "import java.util.Objects"],
@@ -304,19 +318,36 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
   const filePieces = model.body.kind === "files" ? model.body.pieces : null;
   const throwsIo = filePieces && filePieces.length > 1 ? " throws java.io.IOException" : "";
   add("", ...testAnnotation(opts), `    public void ${methodName}()${throwsIo} {`);
+  const envHelper = full || !!opts.envHelper;
   if (model.secrets.length) {
-    add(`${I}// Secrets are read from environment variables (names in .env.example)`);
-    for (const s of model.secrets)
-      add(
-        `${I}String ${locals.get(s.env)} = Objects.requireNonNull(System.getenv(${javaString(s.env)}), ${javaString(`Set the ${s.env} environment variable`)});`
-      );
+    if (envHelper) {
+      add(`${I}// Secrets come from environment variables or a .env file (names in .env.example)`);
+      for (const s of model.secrets)
+        add(`${I}String ${locals.get(s.env)} = env(${javaString(s.env)});`);
+    } else {
+      add(`${I}// Secrets are read from environment variables (names in .env.example)`);
+      for (const s of model.secrets)
+        add(
+          `${I}String ${locals.get(s.env)} = Objects.requireNonNull(System.getenv(${javaString(s.env)}), ${javaString(`Set the ${s.env} environment variable`)});`
+        );
+    }
     add("");
   }
 
   // Per-request configuration: the snippet has no setup method, and secret headers are hidden from the log.
   const requestConfig: string[] = [];
   const snippetConfig = !full && !!(model.connectMs || model.maxMs);
-  if (snippetConfig || secretHeaders.length) {
+  // REST Assured adds "; charset=ISO-8859-1" to a non-JSON Content-Type that names no charset, and encodes the
+  // body in ISO-8859-1. curl sends the header as given and the body's bytes as typed (UTF-8), so do the same.
+  const ctHeader = model.contentType;
+  const ctBase = (ctHeader ?? "").split(";")[0]!.trim().toLowerCase();
+  const sendsJson = !model.form && (ctHeader ? ctBase === "application/json" : format !== "xml");
+  const keepCharset =
+    !model.multipart &&
+    (model.body.kind !== "none" || !!ctHeader) &&
+    !/;\s*charset=/i.test(ctHeader ?? "") &&
+    !sendsJson;
+  if (snippetConfig || secretHeaders.length || keepCharset) {
     // config() replaces the specification's whole config, so the snippet sets -k again here; a full class
     // starts from RestAssured.config(), which the setup method already configured.
     if (snippetConfig) requestConfig.push(...configChain(model, false));
@@ -326,10 +357,16 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       requestConfig.push(
         `            .logConfig(LogConfig.logConfig().blacklistHeader(${secretHeaders.map(javaString).join(", ")}))`
       );
+    if (keepCharset)
+      requestConfig.push(
+        '            .encoderConfig(EncoderConfig.encoderConfig().defaultContentCharset("UTF-8")',
+        "                .appendDefaultContentCharsetToContentTypeIfUndefined(false))"
+      );
   }
   const what = [
     snippetConfig ? "timeouts (--connect-timeout / -m)" : "",
     secretHeaders.length ? "secret headers hidden from the log" : "",
+    keepCharset ? "Content-Type sent as given and the body as UTF-8, as curl does" : "",
   ].filter(Boolean);
 
   const method = model.method;
@@ -365,6 +402,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       "",
       ...setup,
       ...lines,
+      ...(model.secrets.length ? ["", ...JAVA_ENV_HELPER] : []),
       "}",
     ].join("\n");
   } else {
@@ -474,7 +512,10 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       );
     }
     if (format === "xml")
-      add(`${I}${A}.assertNotNull(response.xmlPath().get(""), "XML response should not be null");`);
+      add(
+        `${I}// Example XML assertion (customize as needed; it fails when the response is not XML)`,
+        `${I}// ${A}.assertNotNull(response.xmlPath().get(""), "XML response should not be null");`
+      );
     else
       add(
         `${I}// Example JSON assertion (customize as needed)`,
@@ -830,7 +871,6 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       `${I}int statusCode = response.getStatusCode();`,
       `${I}String responseBody = response.getBody().asString();`
     );
-    if (format === "xml") add(`${I}XmlPath xmlPath = response.xmlPath();`);
     add("");
     if (opts.logging)
       add(
@@ -852,9 +892,8 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     }
     if (format === "xml")
       add(
-        `${I}// XML-specific assertions`,
-        `${I}// Example: Verify root element exists`,
-        `${I}${A}.assertNotNull(xmlPath.get(""), "XML response should not be null");`,
+        `${I}// Example XML assertion (customize as needed; it fails when the response is not XML)`,
+        `${I}// ${A}.assertNotNull(response.xmlPath().get(""), "XML response should not be null");`,
         ""
       );
     else

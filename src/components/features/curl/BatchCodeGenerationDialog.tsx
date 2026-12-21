@@ -8,8 +8,7 @@ import { Loader2, AlertCircle } from "lucide-react";
 import { collectSecretValues } from "@/lib/utils/redaction";
 import {
   JAVA_VERSIONS,
-  resultFromTarget,
-  testngFiles,
+  resultFromBatch,
   type GeneratedResult,
   type JavaVersion,
   type ResultFile,
@@ -199,20 +198,18 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
   // request's (secrets masked on screen, "Copy redacted" by default, "Copy with secrets" on request).
   const batchResult = useMemo<GeneratedResult>(
     () =>
-      files
-        ? resultFromTarget({ files, warnings }, className.trim(), className.trim())
-        : {
-            option: "method",
-            serviceName: className.trim(),
-            methodName: className.trim(),
-            testCode: combinedCode,
-            pojoCode: "",
-            pomXml: combinedPom,
-            pomIsFull,
-            warnings,
-            envExample,
-            ...testngFiles(combinedCode, pomIsFull ? combinedPom : "", className.trim(), framework),
-          },
+      resultFromBatch(
+        {
+          code: combinedCode,
+          pomXml: combinedPom,
+          pomIsFull,
+          envExample,
+          warnings,
+          ...(files ? { files } : {}),
+        },
+        className.trim(),
+        framework
+      ),
     // className is read when the result is produced; editing it on the config step must not rename it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [files, combinedCode, combinedPom, pomIsFull, warnings, envExample, framework]

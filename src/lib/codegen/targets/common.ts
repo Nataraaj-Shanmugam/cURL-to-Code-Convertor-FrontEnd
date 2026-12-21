@@ -112,12 +112,12 @@ export function envFile(tests: readonly TestCase[]): TargetFile | null {
     label: ".env.example",
     name: ".env.example",
     content: [
-      "# Environment variables the generated tests read. Set them before running them;",
-      "# never commit real values.",
+      "# Secrets the generated tests read. Set each one as an environment variable, or copy this file",
+      "# to .env in the folder you run the tests from and fill in the values. Never commit real values.",
       ...secrets.map((s) => `${s.env}=`),
       "",
     ].join("\n"),
-    hint: "The tests read these environment variables instead of keeping the secrets in the code. Set each one before you run them.",
+    hint: "The tests read these secrets from environment variables, or from a .env file in the folder you run them from: copy this file to .env and fill in the values. Keep .env out of version control.",
   };
 }
 

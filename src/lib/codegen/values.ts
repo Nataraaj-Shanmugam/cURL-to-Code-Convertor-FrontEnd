@@ -265,6 +265,29 @@ export function parseJsonExact(text: string): BodyValue {
   return result;
 }
 
+/**
+ * Whether turning this JSON text into a JavaScript object would change a number: an integer past 2^53, or a
+ * fraction a double rounds. False for text that is not JSON.
+ */
+export function jsonLosesDigits(text: string): boolean {
+  let value: BodyValue;
+  try {
+    value = parseJsonExact(text);
+  } catch {
+    return false;
+  }
+  const loses = (v: BodyValue): boolean => {
+    if (Array.isArray(v)) return v.some(loses);
+    if (v instanceof BodyObject) return [...v.entries.values()].some(loses);
+    if (v === null || typeof v !== "object") return false;
+    if (v.kind === "decimal") return true;
+    if (v.kind !== "int") return false;
+    const n = intValue(v);
+    return n > BigInt(Number.MAX_SAFE_INTEGER) || n < -BigInt(Number.MAX_SAFE_INTEGER);
+  };
+  return loses(value);
+}
+
 /** A value from a JS object (the editor sends a JSON body as an object), read the way the back end read it. */
 export function fromJs(value: unknown): BodyValue {
   if (value === null || value === undefined) return null;
