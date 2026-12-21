@@ -39,7 +39,7 @@ export function RequestLayers() {
       {REQUESTS.map((r, i) => (
         <div
           key={r.path}
-          className="absolute left-0 flex w-44 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 shadow-lg animate-layer-breathe"
+          className="absolute flex w-44 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 shadow-lg animate-layer-breathe"
           style={
             {
               top: `${i * 26}px`,
@@ -105,11 +105,6 @@ export function LanguageDrum() {
           </div>
         ))}
       </div>
-      {/* Its shadow on the floor */}
-      <div
-        className="absolute bottom-3 left-1/2 h-4 w-40 -translate-x-1/2 rounded-[50%] bg-foreground/10 blur-md"
-        style={{ transform: "translateZ(-30px)" }}
-      />
     </div>
   );
 }
@@ -129,7 +124,7 @@ export function ZipBox() {
     <div className={`relative h-40 w-52 [transform-style:preserve-3d] ${SCENE_ANGLE}`}>
       <div
         className="absolute left-1/2 top-[62%] [transform-style:preserve-3d]"
-        style={{ transform: "rotateX(-18deg) rotateY(28deg)" }}
+        style={{ transform: "rotateX(-6deg) rotateY(28deg)" }}
       >
         {/* Back and sides first, then the files, then the front, so the files stand inside the box */}
         <div
@@ -170,7 +165,7 @@ export function ZipBox() {
               {
                 width: 86,
                 left: -43 + (i % 2) * 12 - 6,
-                top: -h / 2 - 14 - i * 3,
+                top: -h / 2 - 18 - i * 3,
                 transform: `translateZ(${d / 2 - 12 - i * 13}px)`,
                 "--z": `${d / 2 - 12 - i * 13}px`,
                 "--i": i,
@@ -221,7 +216,7 @@ export const SUITE_ITEMS: SuiteItem[] = [
   {
     kicker: "Download",
     title: "One-click download",
-    text: "Download All saves every file at once. A Java project comes as one .zip, ready for mvn test or gradle test, with .env.example listing the secrets to fill in.",
+    text: "Download All saves every file at once. A Java project comes as one .zip, ready for mvn test or gradle test, with a .env.example when there are secrets to fill in.",
     Picture: ZipBox,
   },
 ];

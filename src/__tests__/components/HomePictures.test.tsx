@@ -39,9 +39,13 @@ describe("Home pictures", () => {
     ]);
     const flows = list.querySelectorAll(':scope > li[aria-hidden="true"]');
     expect(flows).toHaveLength(2);
-    for (const station of stations) {
-      expect(station.querySelector('[aria-hidden="true"]')).not.toBeNull();
-    }
+    // Each picture's moving parts sit inside the hidden picture.
+    const parts = [".animate-layer-breathe", ".animate-drum-turn", ".animate-file-drop"];
+    stations.forEach((station, i) => {
+      const picture = station.querySelector('[aria-hidden="true"]')!;
+      const part = station.querySelector(parts[i]!) as HTMLElement;
+      expect(picture).toContainElement(part);
+    });
     expect(stations[2]).toHaveTextContent("mvn test or gradle test");
   });
 

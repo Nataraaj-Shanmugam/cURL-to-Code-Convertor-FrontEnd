@@ -11,7 +11,8 @@ function Flow() {
 }
 
 /**
- * Built for whole API suites: one stage seen from slightly above, with three pictures standing on a lit floor
+ * Built for whole API suites: one stage (seen from slightly above on wide screens; flat on phones, where it is one
+ * tall column), with three pictures standing on a lit floor
  * in the order the work goes (many requests, then the language, then one download) and dots flowing from one to
  * the next. Each station has its caption under it. The pictures are decorative and hidden from assistive
  * technology; the captions carry the meaning, and the dots between stations are hidden too.
@@ -21,7 +22,7 @@ export default function Showcase3D() {
     <div className="mx-auto max-w-5xl [perspective:1400px]">
       <div
         data-testid="suites-stage"
-        className="relative overflow-hidden rounded-3xl border bg-card shadow-2xl shadow-primary/10 [perspective:900px] [transform:rotateX(8deg)] md:[transform:rotateX(10deg)]"
+        className="relative overflow-hidden rounded-3xl border bg-card shadow-2xl shadow-primary/10 [perspective:900px] md:[transform:rotateX(10deg)]"
       >
         {/* The floor: a grid in perspective under a soft light */}
         <div
@@ -38,10 +39,10 @@ export default function Showcase3D() {
             <li key={title} className="flex flex-col items-center text-center">
               <div
                 aria-hidden="true"
-                className="relative flex h-48 w-full items-center justify-center [perspective:700px] md:scale-90 lg:scale-100"
+                className="relative flex h-48 w-full items-center justify-center [perspective:700px] md:scale-[0.8] lg:scale-100"
               >
-                <Picture />
                 <div className="absolute bottom-2 left-1/2 h-5 w-40 -translate-x-1/2 rounded-[50%] bg-primary/15 blur-md" />
+                <Picture />
               </div>
               <p className="mt-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary">
                 {kicker}
