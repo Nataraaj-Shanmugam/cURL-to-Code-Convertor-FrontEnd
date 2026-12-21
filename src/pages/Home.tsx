@@ -1,6 +1,6 @@
 import { Code2, ArrowRight, BookOpen } from "lucide-react";
 import { lazy, Suspense } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { FadeInSection } from "@/components/ui/fade-in-section";
 
@@ -10,11 +10,16 @@ const HeroStack3D = lazy(() => import("@/components/features/home/HeroStack3D"))
 // Below the fold, so it loads after the first paint and stays out of the initial chunk.
 const Showcase3D = lazy(() => import("@/components/features/home/Showcase3D"));
 // Below the fold too: the ring and its four step pictures load after the first paint, into a box of their height.
+// SAMPLES ONLY: ?suites=a|b|now picks the Built for whole API suites design.
+const SuitesTiles = lazy(() => import("@/components/features/home/SuitesTiles"));
+const SuitesStage = lazy(() => import("@/components/features/home/SuitesStage"));
 const HowItWorksRing = lazy(() => import("@/components/features/home/HowItWorksRing"));
 // Below the fold too: the features window and its seven scenes load after the first paint.
 const FeaturesSpotlight = lazy(() => import("@/components/features/home/FeaturesSpotlight"));
 
 export default function Home() {
+  const [params] = useSearchParams();
+  const suites = params.get("suites") ?? "a";
   const navigate = useNavigate();
 
   const handleGetStarted = () => navigate("/playground");
@@ -82,7 +87,7 @@ export default function Home() {
             </p>
           </div>
           <Suspense fallback={<div className="min-h-[22rem]" aria-hidden="true" />}>
-            <Showcase3D />
+            {suites === "now" ? <Showcase3D /> : suites === "b" ? <SuitesStage /> : <SuitesTiles />}
           </Suspense>
         </section>
       </FadeInSection>

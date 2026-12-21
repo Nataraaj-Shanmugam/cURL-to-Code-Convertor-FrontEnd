@@ -362,3 +362,56 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* SAMPLES: Built for whole API suites */
+@keyframes layer-breathe {
+  0%, 100% { transform: translateZ(var(--z, 0px)); }
+  50%      { transform: translateZ(calc(var(--z, 0px) * 2.4 + 6px)); }
+}
+
+/* The drum turns one face (72deg) every 2s, resting 1.6s on each. */
+@keyframes drum-turn {
+  0%, 16%   { transform: rotateX(0deg); }
+  20%, 36%  { transform: rotateX(72deg); }
+  40%, 56%  { transform: rotateX(144deg); }
+  60%, 76%  { transform: rotateX(216deg); }
+  80%, 96%  { transform: rotateX(288deg); }
+  100%      { transform: rotateX(360deg); }
+}
+
+@keyframes file-drop {
+  0%        { transform: translateZ(var(--z, 0px)) translateY(-56px); opacity: 0; }
+  10%, 82%  { transform: translateZ(var(--z, 0px)); opacity: 1; }
+  92%, 100% { transform: translateZ(var(--z, 0px)); opacity: 0; }
+}
+
+/* Dots running along the line between two stations. */
+@keyframes flow-dots {
+  from { background-position: 0 0; }
+  to   { background-position: 24px 0; }
+}
+
+@keyframes flow-dots-y {
+  from { background-position: 0 0; }
+  to   { background-position: 0 24px; }
+}
+
+@layer utilities {
+  .animate-layer-breathe {
+    animation: layer-breathe 6s ease-in-out infinite;
+    animation-delay: calc(var(--i, 0) * 0.15s);
+  }
+  .animate-drum-turn {
+    animation: drum-turn 10s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+  }
+  .animate-file-drop {
+    animation: file-drop 6s ease-out infinite;
+    animation-delay: calc(var(--i, 0) * 0.6s);
+  }
+  .animate-flow-dots {
+    animation: flow-dots 0.8s linear infinite;
+  }
+  .animate-flow-dots-y {
+    animation: flow-dots-y 0.8s linear infinite;
+  }
+}
