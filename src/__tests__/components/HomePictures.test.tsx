@@ -26,38 +26,74 @@ describe("Home pictures", () => {
     expect(container.querySelectorAll(".cycle-first")).toHaveLength(4);
   });
 
-  it("five languages: every name is shown at once, and the lit card moves down the stack", () => {
+  it("suites stage: three stations in order, each caption readable and each picture hidden", () => {
+    const { getByTestId } = render(<Showcase3D />);
+    const stage = getByTestId("suites-stage");
+    const list = within(stage).getByRole("list");
+    // Only the three stations are list items to assistive technology; the dots between them are hidden.
+    const stations = within(list).getAllByRole("listitem");
+    expect(stations.map((s) => within(s).getByRole("heading", { level: 3 }).textContent)).toEqual([
+      "Many APIs at once",
+      "Five languages",
+      "One-click download",
+    ]);
+    const flows = list.querySelectorAll(':scope > li[aria-hidden="true"]');
+    expect(flows).toHaveLength(2);
+    // Each picture's moving parts sit inside the hidden picture.
+    const parts = [".animate-layer-breathe", ".animate-drum-turn", ".animate-file-drop"];
+    stations.forEach((station, i) => {
+      const picture = station.querySelector('[aria-hidden="true"]')!;
+      const part = station.querySelector(parts[i]!) as HTMLElement;
+      expect(picture).toContainElement(part);
+    });
+    expect(stations[2]).toHaveTextContent("mvn test or gradle test");
+  });
+
+  it("five languages: a drum with one language on each face, REST Assured at the front at rest", () => {
     const { getByText } = render(<Showcase3D />);
-    const tile = getByText("Five languages").closest("li")!;
-    const stack = tile.querySelector("ol")!;
-    const cards = stack.querySelectorAll(":scope > li");
-    expect([...cards].map((c) => c.firstChild?.textContent)).toEqual([
+    const station = getByText("Five languages").closest("li")!;
+    const drum = station.querySelector(".animate-drum-turn")!;
+    const faces = [...drum.children] as HTMLElement[];
+    expect(faces.map((f) => f.textContent)).toEqual([
       "REST Assured",
       "Java HttpClient",
       "Playwright TS",
       "Playwright Java",
       "pytest",
     ]);
-    expect(stack.querySelectorAll(".animate-cycle-5")).toHaveLength(5);
-    expect(stack.querySelectorAll(".cycle-first")).toHaveLength(1);
+    // Five faces 72 degrees apart; the drum rests at 0, so the first face is in front without animation.
+    expect(faces.map((f) => f.style.transform.match(/rotateX\((-?\d+)deg\)/)?.[1])).toEqual([
+      "0",
+      "-72",
+      "-144",
+      "-216",
+      "-288",
+    ]);
+    expect((drum as HTMLElement).style.transform).toBe("rotateX(0deg)");
   });
 
-  it("one-click download: a Download All button over a .zip whose files check in one by one", () => {
+  it("one-click download: the project's files drop one by one into an api-tests.zip box", () => {
     const { getByText } = render(<Showcase3D />);
-    const tile = getByText("One-click download").closest("li")!;
-    expect(tile).toHaveTextContent("Download All");
-    expect(tile).toHaveTextContent("api-tests.zip");
-    const rows = tile.querySelectorAll(".animate-zip-file");
-    expect([...rows].map((r) => r.textContent)).toEqual([
+    const station = getByText("One-click download").closest("li")!;
+    expect(station).toHaveTextContent("api-tests.zip");
+    const files = [...station.querySelectorAll<HTMLElement>(".animate-file-drop")];
+    expect(files.map((f) => f.textContent)).toEqual([
       "ApiTest.java",
       "pom.xml",
-      "testng.xml",
+      "build.gradle",
       ".env.example",
     ]);
-    expect(tile.querySelector(".animate-zip-fill")).not.toBeNull();
-    // The picture is decorative.
-    expect(tile.querySelector('[aria-hidden="true"]')).toContainElement(rows[0] as HTMLElement);
+    expect(files.map((f) => f.style.getPropertyValue("--i"))).toEqual(["0", "1", "2", "3"]);
   });
+
+  it("many APIs: request cards in layers over the sources they come from", () => {
+    const { getByText } = render(<Showcase3D />);
+    const station = getByText("Many APIs at once").closest("li")!;
+    const cards = station.querySelectorAll(".animate-layer-breathe");
+    expect(cards).toHaveLength(4);
+    for (const source of ["cURL", "Postman", "OpenAPI"]) expect(station).toHaveTextContent(source);
+  });
+
   describe("how it works ring", () => {
     const renderRing = () =>
       render(

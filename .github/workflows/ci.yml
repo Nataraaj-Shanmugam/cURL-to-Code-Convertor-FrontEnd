@@ -194,3 +194,18 @@ jobs:
           node scripts/targets/run.mjs "$OUT" playwright-java-junit5 --dotenv -- mvn -q -B test
           node scripts/targets/run.mjs "$OUT" playwright-ts --dotenv -- npx playwright test --reporter=line
           node scripts/targets/run.mjs "$OUT" python-pytest --dotenv -- python -m pytest -q -p no:cacheprovider
+
+      # Lombok POJOs on the newest Java: Java 23 and later run only annotation processors that are named,
+      # and older Lombok versions fail on Java 22 and later. Gradle 9.1 is the first to run on Java 25.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: REST Assured full class with POJOs on Java 25 (Maven and Gradle)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gradle9.zip" https://services.gradle.org/distributions/gradle-9.2.1-bin.zip
+          unzip -q "$RUNNER_TEMP/gradle9.zip" -d "$RUNNER_TEMP"
+          rm -f "$OUT/single/java-restassured-pojo/.env"
+          node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo -- mvn -q -B clean test
+          node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo -- "$RUNNER_TEMP/gradle-9.2.1/bin/gradle" -q --no-daemon clean test

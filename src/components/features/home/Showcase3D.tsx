@@ -1,150 +1,60 @@
-import type { CSSProperties, ReactNode } from "react";
-import { CheckCircle2, Download, FileArchive } from "lucide-react";
-import { MethodBadge } from "@/components/ui/method-badge";
+import { SUITE_ITEMS } from "./SuiteScenes";
 
-const LANGUAGES = [
-  "REST Assured",
-  "Java HttpClient",
-  "Playwright TS",
-  "Playwright Java",
-  "pytest",
-] as const;
-
-/** Many requests: three request cards stacked in depth, fanning out on hover. */
-function RequestStack() {
-  const cards = [
-    { method: "GET", path: "/users", z: 0, y: 0 },
-    { method: "POST", path: "/orders", z: 18, y: 46 },
-    { method: "DELETE", path: "/carts/9", z: 36, y: 92 },
-  ];
+/** A line of moving dots from one station to the next: across on wide screens, down on narrow ones. */
+function Flow() {
   return (
-    <div className="relative h-36 w-52 [transform-style:preserve-3d] [transform:rotateX(42deg)_rotateZ(-22deg)_translateY(-24px)] transition-transform duration-500 group-hover:[transform:rotateX(30deg)_rotateZ(-14deg)_translateY(-24px)]">
-      {cards.map((card, i) => (
-        <div
-          key={card.path}
-          className="absolute left-0 top-0 flex w-48 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 shadow-lg transition-transform duration-500"
-          style={{
-            transform: `translate3d(0, ${card.y}px, ${card.z}px)`,
-            zIndex: i,
-          }}
-        >
-          <MethodBadge method={card.method} />
-          <span className="font-mono text-xs">{card.path}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/**
- * All five targets at once, as a stack of cards in depth; the lit card moves down the stack in turn, so
- * every name stays readable while the picture still moves. Reduced motion leaves the first card lit.
- */
-function LanguageStack() {
-  return (
-    <ol className="relative flex w-48 flex-col gap-1.5 [transform-style:preserve-3d] [transform:rotateX(28deg)_rotateZ(-8deg)] transition-transform duration-500 group-hover:[transform:rotateX(16deg)_rotateZ(-4deg)]">
-      {LANGUAGES.map((name, i) => (
-        <li
-          key={name}
-          className="relative rounded-md border border-border bg-card px-3 py-1.5 text-center font-mono text-[11px] font-semibold text-foreground shadow-sm"
-          style={{ transform: `translateZ(${i * 6}px)` }}
-        >
-          {name}
-          <span
-            className={`absolute inset-0 flex items-center justify-center rounded-md bg-primary text-primary-foreground shadow-lg shadow-primary/30 animate-cycle-5 ${i === 0 ? "cycle-first" : ""}`}
-            style={{ "--i": i } as CSSProperties}
-          >
-            {name}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-const ZIP_FILES = ["ApiTest.java", "pom.xml", "testng.xml", ".env.example"] as const;
-
-/**
- * One download: a Download All button over a .zip filling up, its files checking in one after another while the
- * bar fills, then the loop starts again. Reduced motion shows the finished .zip with every file in it.
- */
-function ZipDownload() {
-  return (
-    <div className="w-48 [transform:rotateX(14deg)_rotateZ(-3deg)] transition-transform duration-500 group-hover:[transform:rotateX(6deg)_rotateZ(-1deg)]">
-      <div className="mb-2 flex justify-center">
-        <span className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-[11px] font-semibold text-primary-foreground shadow-md shadow-primary/30">
-          <Download className="h-3.5 w-3.5 animate-arrow-bob" />
-          Download All
-        </span>
-      </div>
-      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-lg">
-        <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
-          <FileArchive className="h-3.5 w-3.5 text-primary" />
-          <span className="font-mono text-[10px] font-semibold">api-tests.zip</span>
-        </div>
-        <div className="h-1 bg-muted">
-          <div className="h-full origin-left bg-primary animate-zip-fill" />
-        </div>
-        <ul className="space-y-1 px-3 py-2">
-          {ZIP_FILES.map((name) => (
-            <li
-              key={name}
-              className="flex items-center gap-1.5 font-mono text-[10px] animate-zip-file"
-            >
-              <CheckCircle2 className="h-3 w-3 shrink-0 text-primary" />
-              {name}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
-}
-
-function Tile({
-  title,
-  children,
-  picture,
-}: {
-  title: string;
-  children: ReactNode;
-  picture: ReactNode;
-}) {
-  return (
-    <li className="group [perspective:900px]">
-      <div className="flex h-full flex-col rounded-xl border bg-card p-6 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-lg">
-        <div
-          aria-hidden="true"
-          className="mb-6 flex h-44 items-center justify-center overflow-hidden rounded-lg bg-muted/40 [perspective:700px]"
-        >
-          {picture}
-        </div>
-        <h3 className="mb-1.5 font-mono text-sm font-semibold text-foreground">{title}</h3>
-        <p className="text-xs leading-relaxed text-muted-foreground font-sans">{children}</p>
-      </div>
+    <li aria-hidden="true" className="flex items-center justify-center md:pt-24">
+      <div className="h-10 w-1 rounded-full bg-[radial-gradient(circle,hsl(var(--primary))_1.5px,transparent_2px)] bg-[size:4px_12px] animate-flow-dots-y md:hidden" />
+      <div className="hidden h-1 w-12 rounded-full bg-[radial-gradient(circle,hsl(var(--primary))_1.5px,transparent_2px)] bg-[size:12px_4px] animate-flow-dots md:block lg:w-20" />
     </li>
   );
 }
 
 /**
- * Three things that set the app apart, each with a small CSS 3D picture. Decorative pictures are hidden from
- * assistive technology; the text carries the meaning.
+ * Built for whole API suites: one stage (seen from slightly above on wide screens; flat on phones, where it is one
+ * tall column), with three pictures standing on a lit floor
+ * in the order the work goes (many requests, then the language, then one download) and dots flowing from one to
+ * the next. Each station has its caption under it. The pictures are decorative and hidden from assistive
+ * technology; the captions carry the meaning, and the dots between stations are hidden too.
  */
 export default function Showcase3D() {
   return (
-    <ul className="grid max-w-5xl gap-4 mx-auto md:grid-cols-3">
-      <Tile title="Many APIs at once" picture={<RequestStack />}>
-        Paste several cURL commands, or import a Postman collection or an OpenAPI file, then edit
-        each request and generate tests for all of them in one run.
-      </Tile>
-      <Tile title="Five languages" picture={<LanguageStack />}>
-        REST Assured, Java HttpClient, Playwright in TypeScript or Java, and pytest, each with the
-        build file it needs to run.
-      </Tile>
-      <Tile title="One-click download" picture={<ZipDownload />}>
-        Download All saves the test with its build file (for REST Assured, when you ask for one) and
-        the list of environment variables to set.
-      </Tile>
-    </ul>
+    <div className="mx-auto max-w-5xl [perspective:1400px]">
+      <div
+        data-testid="suites-stage"
+        className="relative overflow-hidden rounded-3xl border bg-card shadow-2xl shadow-primary/10 [perspective:900px] md:[transform:rotateX(10deg)]"
+      >
+        {/* The floor: a grid in perspective under a soft light */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_40%,hsl(var(--primary)/0.14),transparent_60%)]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-[-20%] bottom-0 h-2/3 origin-bottom bg-[linear-gradient(hsl(var(--primary)/0.10)_1px,transparent_1px),linear-gradient(90deg,hsl(var(--primary)/0.10)_1px,transparent_1px)] bg-[size:32px_32px] [mask-image:linear-gradient(to_top,black,transparent)] [transform:rotateX(64deg)]"
+        />
+        <ol className="relative grid gap-2 px-6 py-10 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-0 md:px-8">
+          {SUITE_ITEMS.flatMap(({ kicker, title, text, Picture }, i) => [
+            ...(i > 0 ? [<Flow key={`flow-${title}`} />] : []),
+            <li key={title} className="flex flex-col items-center text-center">
+              <div
+                aria-hidden="true"
+                className="relative flex h-48 w-full items-center justify-center [perspective:700px] md:scale-[0.8] lg:scale-100"
+              >
+                <div className="absolute bottom-2 left-1/2 h-5 w-40 -translate-x-1/2 rounded-[50%] bg-primary/15 blur-md" />
+                <Picture />
+              </div>
+              <p className="mt-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary">
+                {kicker}
+              </p>
+              <h3 className="mb-2 mt-1 text-lg font-semibold text-foreground">{title}</h3>
+              <p className="max-w-[17rem] text-sm leading-relaxed text-muted-foreground font-sans">
+                {text}
+              </p>
+            </li>,
+          ])}
+        </ol>
+      </div>
+    </div>
   );
 }
