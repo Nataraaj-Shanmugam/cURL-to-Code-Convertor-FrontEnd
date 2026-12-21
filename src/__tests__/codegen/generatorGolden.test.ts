@@ -102,7 +102,7 @@ function normaliseOldPom(pom: string | undefined): string | undefined {
     .replace(
       /^( *)<encoding>UTF-8<\/encoding>\n/m,
       (line: string, pad: string) =>
-        `${line}${pad}<annotationProcessorPaths>\n${pad}    <path>\n${pad}        <groupId>org.projectlombok</groupId>\n${pad}        <artifactId>lombok</artifactId>\n${pad}        <version>${LOMBOK}</version>\n${pad}    </path>\n${pad}</annotationProcessorPaths>\n`
+        `${line}${pad}<!-- Java 23 and later run only the annotation processors named here; add any others you use -->\n${pad}<annotationProcessorPaths>\n${pad}    <path>\n${pad}        <groupId>org.projectlombok</groupId>\n${pad}        <artifactId>lombok</artifactId>\n${pad}        <version>${LOMBOK}</version>\n${pad}    </path>\n${pad}</annotationProcessorPaths>\n`
     );
 }
 

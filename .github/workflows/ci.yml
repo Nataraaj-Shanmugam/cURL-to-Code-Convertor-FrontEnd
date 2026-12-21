@@ -206,5 +206,6 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/gradle9.zip" https://services.gradle.org/distributions/gradle-9.2.1-bin.zip
           unzip -q "$RUNNER_TEMP/gradle9.zip" -d "$RUNNER_TEMP"
+          rm -f "$OUT/single/java-restassured-pojo/.env"
           node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo -- mvn -q -B clean test
           node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo -- "$RUNNER_TEMP/gradle-9.2.1/bin/gradle" -q --no-daemon clean test

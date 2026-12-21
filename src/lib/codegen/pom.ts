@@ -299,6 +299,7 @@ function pluginLines(plugins: Plugin[], pad: string): string[] {
       for (const [key, value] of p.configuration) {
         if (typeof value === "object" && !Array.isArray(value)) {
           out.push(
+            `${pad}        <!-- Java 23 and later run only the annotation processors named here; add any others you use -->`,
             `${pad}        <${key}>`,
             `${pad}            <path>`,
             `${pad}                <groupId>${value.groupId}</groupId>`,
