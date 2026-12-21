@@ -30,15 +30,14 @@ export const LIVE_RESULT_TABS = [
 export const LIVE_RESULT = `public class BatchApiTest {
 
     @Test
-    public void getUsers() {
+    public void testGet_users() {
         // Secrets come from environment variables or a .env file (names in .env.example)
         String apiToken = env("API_TOKEN");
 
         RequestSpecification request = RestAssured.given().baseUri("https://api.example.com");
 
-        // Add headers
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Authorization", "Bearer " + apiToken);`;
+        // Request configuration: secret headers hidden from the log
+        request.config(RestAssured.config()`;
 
 export const LIVE_ZIP = "BatchApiTest.zip";
 

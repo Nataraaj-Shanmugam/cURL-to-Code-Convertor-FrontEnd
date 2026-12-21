@@ -42,8 +42,9 @@ describe("Home pictures", () => {
       })) as typeof window.matchMedia;
     };
     const original = window.matchMedia;
+    // The page in front: the last one on (the dialog's page sits over the Batch Editor).
     const shown = (c: HTMLElement) =>
-      (c.querySelector("[data-page][data-on]") as HTMLElement | null)?.dataset.page;
+      [...c.querySelectorAll<HTMLElement>("[data-page][data-on]")].pop()?.dataset.page;
     const lit = (c: HTMLElement) =>
       [...c.querySelectorAll(".live-point")].findIndex((p) => p.hasAttribute("data-on"));
     const live = (c: HTMLElement, name: string) =>
@@ -71,6 +72,9 @@ describe("Home pictures", () => {
         expect(shown(container)).toBe("generate");
         expect(live(container, "dialog")).toHaveAttribute("data-on");
         expect(live(container, "pom").textContent).toBe("Full project file");
+        // The dialog sits over the Batch Editor, dimmed.
+        expect(container.querySelector('[data-page="batch"]')).toHaveAttribute("data-on");
+        expect(live(container, "overlay")).toHaveAttribute("data-on");
         expect(lit(container)).toBe(2);
         expect(live(container, "pointer")).not.toBeVisible();
         const typed = [...container.querySelectorAll('[data-live="term"]')].map(
@@ -100,8 +104,18 @@ describe("Home pictures", () => {
           const result = live(container, "dialog").hasAttribute("data-on");
           seen.add(`${page}${result ? "+result" : ""}:${lit(container)}`);
           seen.add(`path:${live(container, "path").textContent}`);
-          if (page === "play" && typedAll()) seen.add("typed");
+          if (page === "play" && typedAll()) {
+            seen.add("typed");
+            seen.add(`filled:${live(container, "filled").textContent}`);
+            if (!live(container, "parse-all").hidden)
+              seen.add(`button:${live(container, "parse-count").textContent}`);
+          }
+          if (page === "batch")
+            seen.add(`overlay:${live(container, "overlay").hasAttribute("data-on")}`);
           if (page === "generate" && !result) {
+            const hovered = container.querySelector('[data-live="lang-option"][data-on]');
+            if (live(container, "lang-menu").hasAttribute("data-on") && hovered)
+              seen.add(`hover:${hovered.textContent}`);
             seen.add(`lang:${live(container, "lang").textContent}`);
             seen.add(`about:${live(container, "lang-description").textContent}`);
             seen.add(`pom:${live(container, "pom").textContent}`);
@@ -121,11 +135,19 @@ describe("Home pictures", () => {
             "pom:Full project file",
             "generate+result:2",
             "dl:Done",
-            // The app's own labels and descriptions for every target.
-            ...TARGETS.map((t) => `lang:${t.label}`),
-            ...TARGETS.map((t) => `about:${t.description}`),
+            "filled:3 commands",
+            "button:Parse All (3)",
+            "overlay:false",
+            // The menu runs down the app's own label for every target; REST Assured is picked.
+            ...TARGETS.map((t) => `hover:${t.label}`),
+            `lang:${TARGETS[0]!.label}`,
+            `about:${TARGETS[0]!.description}`,
           ])
         );
+        // As in a native select, hovering doesn't change the value: only the picked one ever shows.
+        expect([...seen].filter((x) => x.startsWith("lang:"))).toEqual([
+          `lang:${TARGETS[0]!.label}`,
+        ]);
         expect(live(container, "download")).toHaveTextContent(LIVE_ZIP);
       } finally {
         vi.useRealTimers();

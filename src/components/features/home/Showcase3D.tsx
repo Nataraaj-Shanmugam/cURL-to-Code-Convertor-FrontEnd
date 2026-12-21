@@ -6,11 +6,13 @@ import {
   Download,
   DownloadCloud,
   Layers,
+  Play,
   RotateCcw,
   Terminal,
   Upload,
 } from "lucide-react";
 import { MethodBadge } from "@/components/ui/method-badge";
+import { cn } from "@/lib/utils";
 import { TARGETS } from "@/lib/codegen/targets/info";
 import {
   LIVE_CURLS,
@@ -62,9 +64,11 @@ function Btn({
   return (
     <span
       data-live={live}
-      className={`live-btn inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[11px] font-medium ${
-        ghost ? "border bg-background text-foreground" : "bg-primary text-primary-foreground"
-      } ${className}`}
+      className={cn(
+        "live-btn inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[11px] font-medium",
+        ghost ? "border bg-background text-foreground" : "bg-primary text-primary-foreground",
+        className
+      )}
     >
       {children}
     </span>
@@ -147,15 +151,22 @@ export default function Showcase3D() {
 
     const on = (el: HTMLElement, value: boolean) => el.toggleAttribute("data-on", value);
     const mark = (i: number) => points.forEach((p, k) => on(p, k === i));
+    // The dialog opens over the Batch Editor, so that page stays on under it.
     const page = (id: string) => {
       screen
         .querySelectorAll<HTMLElement>("[data-page]")
-        .forEach((p) => on(p, p.dataset.page === id));
+        .forEach((p) =>
+          on(p, p.dataset.page === id || (id === "generate" && p.dataset.page === "batch"))
+        );
+      on(q("overlay"), id === "generate");
+      on(q("nav-playground"), id === "play");
       q("path").textContent = id === "play" ? "playground" : "batch-editor";
     };
     const step = (s: "config" | "result") => on(dialog, s === "result");
+    // Hovering an option only highlights it, as in a native select; a click sets the value.
+    const hover = (i: number) => langOptions.forEach((o, k) => on(o, k === i));
     const language = (i: number) => {
-      langOptions.forEach((o, k) => on(o, k === i));
+      hover(i);
       q("lang").textContent = TARGETS[i]!.label;
       q("lang-description").textContent = TARGETS[i]!.description;
     };
@@ -166,6 +177,15 @@ export default function Showcase3D() {
     const setTerm = (i: number, text: string, caret: boolean) => {
       terms[i]!.firstElementChild!.textContent = text;
       (terms[i]!.lastElementChild as HTMLElement).hidden = !caret;
+      // The header and the Parse button count the filled boxes, as the Playground does.
+      const filled = terms.filter((t) => t.firstElementChild!.textContent).length;
+      q("filled").textContent =
+        filled === terms.length
+          ? `${filled} commands`
+          : `${filled} of ${terms.length} commands filled`;
+      q("parse-one").hidden = filled > 1;
+      q("parse-all").hidden = filled < 2;
+      q("parse-count").textContent = `Parse All (${filled})`;
     };
 
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -217,6 +237,12 @@ export default function Showcase3D() {
       ) {
         x += n.offsetLeft;
         y += n.offsetTop;
+        // offsetLeft/Top start inside the parent's border; add it back.
+        const parent = n.offsetParent as HTMLElement | null;
+        if (parent && parent !== screen) {
+          x += parent.clientLeft;
+          y += parent.clientTop;
+        }
       }
       return [x, y] as const;
     };
@@ -275,9 +301,9 @@ export default function Showcase3D() {
         await click(q("lang-select"));
         on(langMenu, true);
         for (let i = 1; i < TARGETS.length; i++) {
-          await move(langOptions[i]!, 450);
-          language(i);
-          await wait(900);
+          await move(langOptions[i]!, 700);
+          hover(i);
+          await wait(450);
         }
         await move(langOptions[0]!);
         language(0);
@@ -355,7 +381,9 @@ export default function Showcase3D() {
                 </div>
                 <div className="flex gap-4 text-[11px] font-medium text-muted-foreground">
                   <span>Home</span>
-                  <span className="text-foreground">Playground</span>
+                  <span data-live="nav-playground" data-on="" className="live-nav">
+                    Playground
+                  </span>
                   <span>Docs</span>
                   <span>Feedback</span>
                 </div>
@@ -377,7 +405,8 @@ export default function Showcase3D() {
                     </div>
                   </div>
                   <span className="flex items-center gap-1 text-[10.5px] font-medium text-muted-foreground">
-                    <Layers className="h-3 w-3" />3 commands
+                    <Layers className="h-3 w-3" />
+                    <span data-live="filled">0 of 3 commands filled</span>
                   </span>
                 </div>
                 {LIVE_CURLS.map((_, i) => (
@@ -401,8 +430,14 @@ export default function Showcase3D() {
                 ))}
                 <div className="mt-2.5 flex items-center gap-2">
                   <Btn live="parse" className="h-8 px-3.5">
-                    <Layers className="h-3.5 w-3.5" />
-                    Parse All (3)
+                    <span data-live="parse-one" className="live-parse">
+                      <Play className="h-3.5 w-3.5" />
+                      Parse cURL
+                    </span>
+                    <span data-live="parse-all" hidden className="live-parse">
+                      <Layers className="h-3.5 w-3.5" />
+                      <span data-live="parse-count">Parse All (3)</span>
+                    </span>
                   </Btn>
                   <Btn ghost className="h-8">
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -418,7 +453,7 @@ export default function Showcase3D() {
               <Page id="batch">
                 <div className="-mx-[18px] flex h-full">
                   {/* The Batch Editor's sidebar */}
-                  <div className="flex w-[210px] shrink-0 flex-col border-r bg-muted/20">
+                  <div className="flex w-[232px] shrink-0 flex-col border-r bg-muted/20">
                     <div className="flex items-center justify-between border-b bg-background px-3 py-2.5">
                       <span className="flex items-center gap-1.5">
                         <Layers className="h-3.5 w-3.5 text-primary" />
@@ -451,45 +486,51 @@ export default function Showcase3D() {
                   </div>
                   {/* The selected request in the editor */}
                   <div className="flex-1 p-3">
-                    <div className="mb-2.5 flex items-center gap-2 rounded-md border bg-card px-2 py-1.5">
-                      <MethodBadge method="GET" />
-                      <span className="truncate font-mono text-[11px]">
-                        https://api.example.com/users
-                      </span>
-                    </div>
-                    <div className="mb-2 rounded-lg border bg-card">
-                      <div className="border-b px-2.5 py-1.5 text-[11px] font-semibold">
-                        Headers
-                      </div>
-                      <div className="grid grid-cols-[110px_1fr] gap-2 px-2.5 py-2 font-mono text-[10.5px]">
-                        <span className="text-muted-foreground">Authorization</span>
-                        <span>Bearer ••••••••</span>
-                      </div>
-                    </div>
-                    <div className="mb-2 rounded-lg border bg-card">
-                      <div className="border-b px-2.5 py-1.5 text-[11px] font-semibold">
-                        Query Parameters
-                      </div>
-                      <div className="px-2.5 py-2 text-[10.5px] text-muted-foreground">
-                        No entries yet.
-                      </div>
-                    </div>
                     <div className="rounded-lg border bg-card">
-                      <div className="border-b px-2.5 py-1.5 text-[11px] font-semibold">
-                        Assertions
+                      <div className="border-b px-3 py-2">
+                        <div className="text-[12.5px] font-semibold">Edit Parsed Request</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          Edit values, manage sections, and generate code
+                        </div>
                       </div>
-                      <div className="px-2.5 py-2 font-mono text-[10.5px]">status code 200</div>
+                      <div className="border-b px-3 py-2">
+                        <div className="mb-1.5 text-[11px] font-semibold">Request Details</div>
+                        <div className="grid grid-cols-[64px_1fr] items-center gap-x-2 gap-y-1.5 text-[10.5px]">
+                          <span className="text-muted-foreground">method</span>
+                          <span>
+                            <MethodBadge method="GET" />
+                          </span>
+                          <span className="text-muted-foreground">url</span>
+                          <span className="truncate font-mono">https://api.example.com/users</span>
+                          <span className="text-muted-foreground">base_url</span>
+                          <span className="truncate font-mono">https://api.example.com</span>
+                          <span className="text-muted-foreground">endpoint</span>
+                          <span className="font-mono">/users</span>
+                        </div>
+                      </div>
+                      <div className="px-3 py-2">
+                        <div className="mb-1.5 text-[11px] font-semibold">Headers</div>
+                        <div className="grid grid-cols-[96px_1fr] gap-2 font-mono text-[10.5px]">
+                          <span className="text-muted-foreground">Authorization</span>
+                          <span>Bearer ••••••••</span>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
               </Page>
 
+              {/* The dialog's overlay over the whole page, below the browser bar */}
+              <div
+                data-live="overlay"
+                className="live-overlay absolute inset-x-0 bottom-0 top-9 bg-black/40"
+              />
+
               {/* Generate All: the dialog over the Batch Editor, its settings first and then the result */}
               <Page id="generate">
-                <div className="-mx-[18px] -mb-3 h-[calc(100%+12px)] bg-black/40" />
                 <div
                   data-live="dialog"
-                  className="live-dialog absolute left-[22px] top-[12px] h-[352px] w-[560px] rounded-xl border bg-background px-4 py-3 shadow-2xl"
+                  className="live-dialog absolute left-[40px] top-[12px] h-[352px] w-[560px] rounded-xl border bg-background px-4 py-3 shadow-2xl"
                 >
                   <div className="live-config">
                     <div className="mb-2.5 text-[13.5px] font-semibold">
@@ -554,7 +595,7 @@ export default function Showcase3D() {
                       <div>
                         <Label>Java version</Label>
                         <Select>
-                          <span>11</span>
+                          <span>Java 11</span>
                         </Select>
                       </div>
                     </div>
@@ -563,9 +604,12 @@ export default function Showcase3D() {
                         "Check the status code",
                         "Log requests and responses",
                         "Read secrets from environment variables",
-                      ].map((o) => (
+                        "given / when / then style",
+                      ].map((o, i) => (
                         <div key={o} className="flex items-center gap-[7px] text-[11px]">
-                          <span className="live-check">✓</span>
+                          <span className={i < 3 ? "live-check" : "live-check live-unchecked"}>
+                            {i < 3 ? "✓" : ""}
+                          </span>
                           {o}
                         </div>
                       ))}
@@ -578,44 +622,49 @@ export default function Showcase3D() {
 
                   <div className="live-result">
                     <div className="mb-2 text-[13.5px] font-semibold">Generated Batch Code</div>
-                    <div className="mb-2 flex gap-0.5 border-b">
+                    <div className="mb-2 flex gap-1 rounded-t-md border-b bg-muted/50 p-1">
                       {LIVE_RESULT_TABS.map((t, i) => (
                         <span
                           key={t}
-                          className={`border-b-2 px-2 py-1 text-[10.5px] ${
+                          className={`rounded px-2 py-0.5 text-[10.5px] ${
                             i === 0
-                              ? "border-primary font-semibold text-foreground"
-                              : "border-transparent text-muted-foreground"
+                              ? "bg-background font-semibold text-foreground shadow-sm"
+                              : "text-muted-foreground"
                           }`}
                         >
                           {t}
                         </span>
                       ))}
                     </div>
-                    <pre className="m-0 h-[186px] overflow-hidden whitespace-pre rounded-lg bg-code px-3 py-2 font-mono text-[9.5px] leading-[1.6] text-code-foreground">
-                      {tokenize(LIVE_RESULT).map((t, i) =>
-                        t.kind ? (
-                          <span key={i} className={TOKEN_CLASS[t.kind]}>
-                            {t.text}
-                          </span>
-                        ) : (
-                          t.text
-                        )
-                      )}
-                    </pre>
-                    <div className="mt-2 flex gap-1.5">
-                      <Btn ghost>
-                        <Copy className="h-3 w-3" />
-                        Copy redacted
-                      </Btn>
-                      <Btn ghost>
-                        <Download className="h-3 w-3" />
-                        Download
-                      </Btn>
-                      <Btn live="download-all">
-                        <DownloadCloud className="h-3 w-3" />
-                        Download All (.zip)
-                      </Btn>
+                    <div className="overflow-hidden rounded-md border">
+                      <div className="flex items-center gap-1.5 border-b bg-muted/30 px-2 py-1.5">
+                        <span className="mr-auto font-mono text-[10px] text-muted-foreground">
+                          BatchApiTest.java
+                        </span>
+                        <Btn ghost className="h-6 px-2 text-[10px]">
+                          <Copy className="h-3 w-3" />
+                          Copy
+                        </Btn>
+                        <Btn ghost className="h-6 px-2 text-[10px]">
+                          <Download className="h-3 w-3" />
+                          Download
+                        </Btn>
+                        <Btn live="download-all" className="h-6 px-2 text-[10px]">
+                          <DownloadCloud className="h-3 w-3" />
+                          Download All (.zip)
+                        </Btn>
+                      </div>
+                      <pre className="m-0 h-[170px] overflow-hidden whitespace-pre bg-code px-3 py-2 font-mono text-[9.5px] leading-[1.6] text-code-foreground">
+                        {tokenize(LIVE_RESULT).map((t, i) =>
+                          t.kind ? (
+                            <span key={i} className={TOKEN_CLASS[t.kind]}>
+                              {t.text}
+                            </span>
+                          ) : (
+                            t.text
+                          )
+                        )}
+                      </pre>
                     </div>
                     <div className="absolute bottom-3 left-4 right-4 flex justify-between">
                       <Btn ghost>Back to Config</Btn>

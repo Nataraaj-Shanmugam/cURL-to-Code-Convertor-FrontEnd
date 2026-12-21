@@ -320,6 +320,33 @@
     display: none;
   }
 
+  /* The two labels of the Parse button; only the one without [hidden] shows. */
+  .live-parse:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .live-nav {
+    color: hsl(var(--muted-foreground));
+  }
+
+  .live-nav[data-on] {
+    color: hsl(var(--foreground));
+  }
+
+  .live-overlay {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s, visibility 0s 0.3s;
+  }
+
+  .live-overlay[data-on] {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.3s, visibility 0s;
+  }
+
   .live-check {
     display: inline-grid;
     place-items: center;
@@ -329,6 +356,11 @@
     background: hsl(var(--primary));
     color: hsl(var(--primary-foreground));
     font-size: 9px;
+  }
+
+  .live-unchecked {
+    background: hsl(var(--background));
+    border: 1px solid hsl(var(--border));
   }
 
   .live-menu {
