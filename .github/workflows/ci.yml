@@ -1,11 +1,13 @@
 name: CI
 
 on:
+  # Pushes run CI only on the long-lived branches; every other branch is checked once, through its pull
+  # request. (Running on both events tested the same change twice.)
   push:
+    branches: [master, preprod]
   pull_request:
 
-# Branches with an open PR trigger both events; cancel superseded PR runs only,
-# so every push to a long-lived branch still gets its own complete run.
+# Cancel superseded PR runs only, so every push to a long-lived branch still gets its own complete run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
