@@ -17,7 +17,7 @@ const V = {
   junit: "5.10.1",
   jackson_databind: "2.16.1",
   jackson_xml: "2.16.1",
-  lombok: "1.18.30",
+  lombok: "1.18.48",
   maven_surefire: "3.2.3",
   maven_compiler: "3.12.1",
   slf4j: "2.0.9",
@@ -224,11 +224,19 @@ interface Plugin {
   artifactId: string;
   version: string;
   comment: string;
-  configuration?: Array<[string, string | string[]]>;
+  configuration?: Array<[string, string | string[] | Dependency]>;
 }
 
-function collectPlugins(opts: PomOptions): Plugin[] {
+function collectPlugins(opts: PomOptions, deps: Dependency[]): Plugin[] {
   const java = opts.javaVersion ?? "11";
+  const compiler: Array<[string, string | string[] | Dependency]> = [
+    ["source", java],
+    ["target", java],
+    ["encoding", "UTF-8"],
+  ];
+  // Java 23 and later run annotation processors only when they are named, so Lombok is listed here.
+  const lombok = deps.find((d) => d.artifactId === "lombok");
+  if (lombok) compiler.push(["annotationProcessorPaths", lombok]);
   const surefire: Array<[string, string | string[]]> = [
     ["parallel", opts.parallelExecution ?? "methods"],
     ["threadCount", String(opts.threadCount ?? 3)],
@@ -240,11 +248,7 @@ function collectPlugins(opts: PomOptions): Plugin[] {
       artifactId: "maven-compiler-plugin",
       version: V.maven_compiler,
       comment: "Maven Compiler Plugin",
-      configuration: [
-        ["source", java],
-        ["target", java],
-        ["encoding", "UTF-8"],
-      ],
+      configuration: compiler,
     },
     {
       groupId: "org.apache.maven.plugins",
@@ -293,7 +297,17 @@ function pluginLines(plugins: Plugin[], pad: string): string[] {
     if (p.configuration) {
       out.push(`${pad}    <configuration>`);
       for (const [key, value] of p.configuration) {
-        if (Array.isArray(value)) {
+        if (typeof value === "object" && !Array.isArray(value)) {
+          out.push(
+            `${pad}        <${key}>`,
+            `${pad}            <path>`,
+            `${pad}                <groupId>${value.groupId}</groupId>`,
+            `${pad}                <artifactId>${value.artifactId}</artifactId>`,
+            `${pad}                <version>${value.version}</version>`,
+            `${pad}            </path>`,
+            `${pad}        </${key}>`
+          );
+        } else if (Array.isArray(value)) {
           out.push(`${pad}        <${key}>`);
           for (const item of value)
             out.push(`${pad}            <suiteXmlFile>${item}</suiteXmlFile>`);
@@ -309,7 +323,7 @@ function pluginLines(plugins: Plugin[], pad: string): string[] {
 
 export function generatePom(opts: PomOptions): string {
   const deps = collectDependencies(opts);
-  const plugins = collectPlugins(opts);
+  const plugins = collectPlugins(opts, deps);
   if (opts.pomType !== "full") {
     return [
       "<!-- ============================================ -->",
