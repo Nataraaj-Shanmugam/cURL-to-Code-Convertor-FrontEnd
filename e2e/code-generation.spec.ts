@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect, SAMPLE_CURL } from "./fixtures";
 
 /** Navigate playground → editor → open code generation dialog */
@@ -182,14 +183,16 @@ test.describe("Code Generation Dialog", () => {
     // A full POM comes with the testng.xml it points at, and Download All saves every file.
     await page.getByRole("dialog").getByRole("tab", { name: "testng.xml" }).click();
     await expect(page.getByText(/<class name="ApiTest"\/>/)).toBeVisible();
-    const names: string[] = [];
-    page.on("download", (d) => names.push(d.suggestedFilename()));
-    await page.getByRole("dialog").getByRole("button", { name: "Download All" }).click();
-    // The sample request carries a token, read from an environment variable by default.
-    // Chromium drops the leading dot of a downloaded ".env.example", so compare without it.
-    await expect
-      .poll(() => names.map((n) => n.replace(/^\./, "")).sort())
-      .toEqual(["ApiTest.java", "env.example", "pom.xml", "testng.xml"]);
+    // A Java project downloads as one .zip, laid out so mvn test and gradle test find the tests.
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("dialog").getByRole("button", { name: "Download All (.zip)" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("ApiTest.zip");
+    // Zip entry names are stored as plain text; the sample request's token is read from the environment.
+    const bytes = readFileSync((await download.path())!).toString("latin1");
+    for (const name of ["src/test/java/ApiTest.java", "pom.xml", "build.gradle", "testng.xml", ".env.example"])
+      expect(bytes).toContain(name);
   });
 
   test("Copy copies redacted code by default; Copy with secrets copies the real values", async ({

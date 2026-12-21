@@ -72,9 +72,14 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
   coordinates for the build file. REST Assured only: a full test class or the test method only, the
   given/when/then style, and Lombok POJO classes for a JSON or XML body.
 - "Read secrets from environment variables" is on by default (live code and both Generate dialogs), so
-  credentials stay out of the code; a `.env.example` lists the names to set. Turn it off to inline them. "Copy redacted" masks secrets, and "Copy with secrets" does not; downloads keep the
-  real values unless you tick "Redact secrets in downloaded files".
-- Copy any file, download it, or download all of them.
+  credentials stay out of the code; a `.env.example` lists the names. Every target reads each secret
+  from the environment, or else from a `.env` file in the folder the tests run from (copy `.env.example`
+  to `.env` and fill it in). A REST Assured method snippet reads the environment only. Turn the option
+  off to inline the secrets. "Copy redacted" masks secrets, and "Copy with secrets" does not; downloads
+  keep the values written in the code unless you tick "Redact secrets in downloaded files".
+- Copy any file, download it, or download all of them. A Java project (a full pom.xml) downloads as one
+  .zip with the tests under `src/test/java` and a `build.gradle` next to `pom.xml`, so `mvn test` and
+  `gradle test` both run it as unzipped.
 - Generation is blocked while the request still contains redacted values (see below).
 
 **Batch Editor (`/batch-editor`)**
@@ -195,8 +200,9 @@ makes no network calls, so there is no HTTP mocking. Run `npm test`, or `npm run
 **End-to-end (Playwright, `e2e/`).** Runs in Chromium on desktop against the dev server. Install the
 browser once with `npx playwright install chromium`, then run `npm run test:e2e`.
 
-**Generated code (CI).** The `generated-code` job generates every target's project (`scripts/targets/`)
-and runs it with Maven, npm and pytest against a mock server.
+**Generated code (CI).** The `generated-code` job generates what Generate All's Download All saves for
+every target (`scripts/targets/`) and runs it with Maven, Gradle, npm and pytest against a mock server,
+then again with the secrets only in a `.env` file.
 
 ## Performance budgets
 

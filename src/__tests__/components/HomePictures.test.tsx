@@ -2,6 +2,20 @@ import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, within } from "@testing-library/react";
 import HeroStack3D from "@/components/features/home/HeroStack3D";
 import Showcase3D from "@/components/features/home/Showcase3D";
+import {
+  LIVE_CURLS,
+  LIVE_RESULT,
+  LIVE_RESULT_TABS,
+  LIVE_ROWS,
+  LIVE_ZIP,
+  tokenize,
+} from "@/components/features/home/liveToolScript";
+import { parseCurl } from "@/lib/curl/parser";
+import { parseBodyData } from "@/lib/hooks/useEditorState";
+import { suggestMethodNames } from "@/lib/hooks/useBatchEditor";
+import { DEFAULT_BATCH_SETTINGS, generateBatch } from "@/lib/codegen/batch";
+import { downloadPlan, resultFiles, resultFromBatch } from "@/lib/utils/codeGeneration";
+import { TARGETS } from "@/lib/codegen/targets/info";
 import { TARGET_SNIPPETS } from "@/components/features/home/targetSnippets";
 import { HOW_IT_WORKS_STEPS } from "@/components/features/home/HowItWorks";
 import HowItWorksRing, { RING_MS } from "@/components/features/home/HowItWorksRing";
@@ -26,38 +40,239 @@ describe("Home pictures", () => {
     expect(container.querySelectorAll(".cycle-first")).toHaveLength(4);
   });
 
-  it("five languages: every name is shown at once, and the lit card moves down the stack", () => {
-    const { getByText } = render(<Showcase3D />);
-    const tile = getByText("Five languages").closest("li")!;
-    const stack = tile.querySelector("ol")!;
-    const cards = stack.querySelectorAll(":scope > li");
-    expect([...cards].map((c) => c.firstChild?.textContent)).toEqual([
-      "REST Assured",
-      "Java HttpClient",
-      "Playwright TS",
-      "Playwright Java",
-      "pytest",
-    ]);
-    expect(stack.querySelectorAll(".animate-cycle-5")).toHaveLength(5);
-    expect(stack.querySelectorAll(".cycle-first")).toHaveLength(1);
+  describe("built for whole API suites: the live tool window", () => {
+    const setMotion = (reduce: boolean) => {
+      window.matchMedia = ((q: string) => ({
+        matches: reduce && q.includes("reduce"),
+        media: q,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as typeof window.matchMedia;
+    };
+    const original = window.matchMedia;
+    // The page in front: the last one on (the dialog's page sits over the Batch Editor).
+    const shown = (c: HTMLElement) =>
+      [...c.querySelectorAll<HTMLElement>("[data-page][data-on]")].pop()?.dataset.page;
+    const lit = (c: HTMLElement) =>
+      [...c.querySelectorAll(".live-point")].findIndex((p) => p.hasAttribute("data-on"));
+    const live = (c: HTMLElement, name: string) =>
+      c.querySelector<HTMLElement>(`[data-live="${name}"]`)!;
+
+    it("keeps the three points readable beside a window hidden from assistive technology", () => {
+      const { getByTestId, getAllByRole } = render(<Showcase3D />);
+      expect(getByTestId("live-tool")).toHaveAttribute("aria-hidden", "true");
+      const items = getAllByRole("listitem");
+      expect(items.map((li) => within(li).getByRole("heading", { level: 3 }).textContent)).toEqual([
+        "Many APIs at once",
+        "Five languages",
+        "One-click download",
+      ]);
+      expect(items[2]).toHaveTextContent("mvn test or gradle test");
+    });
+
+    it("with reduced motion, shows the finished result and nothing moves", () => {
+      setMotion(true);
+      vi.useFakeTimers();
+      try {
+        const { container } = render(<Showcase3D />);
+        act(() => vi.advanceTimersByTime(20000));
+        // The Generate dialog showing the generated class, with a full project file picked.
+        expect(shown(container)).toBe("generate");
+        expect(live(container, "dialog")).toHaveAttribute("data-on");
+        expect(live(container, "pom").textContent).toBe("Full project file");
+        // The dialog sits over the Batch Editor, dimmed.
+        expect(container.querySelector('[data-page="batch"]')).toHaveAttribute("data-on");
+        expect(live(container, "overlay")).toHaveAttribute("data-on");
+        expect(lit(container)).toBe(2);
+        expect(live(container, "pointer")).not.toBeVisible();
+        const typed = [...container.querySelectorAll('[data-live="term"]')].map(
+          (t) => t.firstElementChild!.textContent
+        );
+        expect(typed).toEqual([...LIVE_CURLS]);
+        expect(container.querySelector(".live-caret:not([hidden])")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+        window.matchMedia = original;
+      }
+    });
+
+    it("plays the tool: types the commands, parses, runs down the five languages and downloads the .zip", async () => {
+      setMotion(false);
+      vi.useFakeTimers();
+      try {
+        const { container } = render(<Showcase3D />);
+        const seen = new Set<string>();
+        const typedAll = () =>
+          [...container.querySelectorAll('[data-live="term"]')].every(
+            (t, i) => t.firstElementChild!.textContent === LIVE_CURLS[i]
+          );
+        for (let t = 0; t < 26000; t += 100) {
+          await act(() => vi.advanceTimersByTimeAsync(100));
+          const page = shown(container);
+          const result = live(container, "dialog").hasAttribute("data-on");
+          seen.add(`${page}${result ? "+result" : ""}:${lit(container)}`);
+          seen.add(`path:${live(container, "path").textContent}`);
+          if (page === "play" && !live(container, "term").firstElementChild!.textContent) {
+            seen.add(`start:${live(container, "filled").textContent}`);
+            if (
+              !live(container, "parse-one").hidden &&
+              live(container, "parse").hasAttribute("data-disabled")
+            )
+              seen.add("start:Parse cURL, disabled");
+          }
+          if (page === "play" && typedAll()) {
+            seen.add("typed");
+            seen.add(`filled:${live(container, "filled").textContent}`);
+            if (!live(container, "parse-all").hidden)
+              seen.add(`button:${live(container, "parse-count").textContent}`);
+          }
+          if (page === "batch")
+            seen.add(`overlay:${live(container, "overlay").hasAttribute("data-on")}`);
+          if (page === "generate" && !result) {
+            const hovered = container.querySelector('[data-live="lang-option"][data-on]');
+            if (live(container, "lang-menu").hasAttribute("data-on") && hovered)
+              seen.add(`hover:${hovered.textContent}`);
+            seen.add(`lang:${live(container, "lang").textContent}`);
+            seen.add(`about:${live(container, "lang-description").textContent}`);
+            seen.add(`pom:${live(container, "pom").textContent}`);
+          }
+          if (live(container, "download").hasAttribute("data-on"))
+            seen.add(`dl:${live(container, "download-state").textContent}`);
+        }
+        expect([...seen]).toEqual(
+          expect.arrayContaining([
+            "play:0",
+            "path:playground",
+            "typed",
+            "batch:0",
+            "path:batch-editor",
+            "generate:1",
+            "pom:Dependencies only",
+            "pom:Full project file",
+            "generate+result:2",
+            "dl:Done",
+            "start:0 of 3 commands filled",
+            "start:Parse cURL, disabled",
+            "filled:3 commands",
+            "button:Parse All (3)",
+            "overlay:false",
+            // The menu runs down the app's own label for every target; REST Assured is picked.
+            ...TARGETS.map((t) => `hover:${t.label}`),
+            `lang:${TARGETS[0]!.label}`,
+            `about:${TARGETS[0]!.description}`,
+          ])
+        );
+        // As in a native select, hovering doesn't change the value: only the picked one ever shows.
+        expect([...seen].filter((x) => x.startsWith("lang:"))).toEqual([
+          `lang:${TARGETS[0]!.label}`,
+        ]);
+        expect(live(container, "download")).toHaveTextContent(LIVE_ZIP);
+      } finally {
+        vi.useRealTimers();
+        window.matchMedia = original;
+      }
+    });
+
+    it("waits while it is off screen", async () => {
+      class OffScreen {
+        constructor(private cb: IntersectionObserverCallback) {}
+        observe(el: Element) {
+          this.cb(
+            [{ isIntersecting: false, target: el } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver
+          );
+        }
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return [];
+        }
+      }
+      const originalIO = globalThis.IntersectionObserver;
+      const swap = (v: typeof IntersectionObserver) => {
+        globalThis.IntersectionObserver = v;
+        window.IntersectionObserver = v;
+      };
+      swap(OffScreen as unknown as typeof IntersectionObserver);
+      setMotion(false);
+      vi.useFakeTimers();
+      try {
+        const { container, unmount } = render(<Showcase3D />);
+        await act(() => vi.advanceTimersByTimeAsync(10000));
+        expect(shown(container)).toBe("play");
+        expect(container.querySelector('[data-live="term"]')!.firstElementChild!.textContent).toBe(
+          ""
+        );
+        unmount();
+        await act(() => vi.advanceTimersByTimeAsync(5000));
+      } finally {
+        vi.useRealTimers();
+        swap(originalIO);
+        window.matchMedia = original;
+      }
+    });
+
+    it("shows the generator's real output for these commands", () => {
+      // As the Playground and the Batch Editor do: parse, normalise the bodies, suggest the method names.
+      const items = LIVE_CURLS.map((curl, i) => ({
+        id: String(i),
+        originalCurl: curl,
+        parsed: parseBodyData(parseCurl(curl)),
+        name: "",
+      }));
+      const names = suggestMethodNames(items);
+      const r = generateBatch({
+        className: "BatchApiTest",
+        settings: { ...DEFAULT_BATCH_SETTINGS, pom: "full" },
+        items: items.map((it) => ({
+          id: it.id,
+          name: it.id,
+          parsed: it.parsed,
+          methodName: names[it.id]!,
+          statusCode: "200",
+        })),
+      });
+      const result = resultFromBatch(r, "BatchApiTest", "testng");
+      expect(result.testCode).toContain(LIVE_RESULT);
+      expect(LIVE_ROWS.map((row) => row.path)).toEqual(items.map((it) => it.parsed.endpoint));
+      expect(resultFiles(result).map((f) => f.name)).toEqual([
+        "BatchApiTest.java",
+        "pom.xml",
+        "build.gradle",
+        "testng.xml",
+        ".env.example",
+      ]);
+      expect(LIVE_RESULT_TABS.slice(1)).toEqual([
+        "pom.xml",
+        "build.gradle",
+        "testng.xml",
+        ".env.example",
+      ]);
+      expect(downloadPlan(result).zip).toBe(LIVE_ZIP);
+    });
+
+    it("colours strings, comments, keywords and numbers in the code", () => {
+      expect(tokenize('// note\n@Test public void a() { get("/x", 200); }')).toEqual([
+        { text: "// note", kind: "c" },
+        { text: "\n" },
+        { text: "@Test", kind: "k" },
+        { text: " " },
+        { text: "public", kind: "k" },
+        { text: " " },
+        { text: "void", kind: "k" },
+        { text: " a() { get(" },
+        { text: '"/x"', kind: "s" },
+        { text: ", " },
+        { text: "200", kind: "n" },
+        { text: "); }" },
+      ]);
+    });
   });
 
-  it("one-click download: a Download All button over a .zip whose files check in one by one", () => {
-    const { getByText } = render(<Showcase3D />);
-    const tile = getByText("One-click download").closest("li")!;
-    expect(tile).toHaveTextContent("Download All");
-    expect(tile).toHaveTextContent("api-tests.zip");
-    const rows = tile.querySelectorAll(".animate-zip-file");
-    expect([...rows].map((r) => r.textContent)).toEqual([
-      "ApiTest.java",
-      "pom.xml",
-      "testng.xml",
-      ".env.example",
-    ]);
-    expect(tile.querySelector(".animate-zip-fill")).not.toBeNull();
-    // The picture is decorative.
-    expect(tile.querySelector('[aria-hidden="true"]')).toContainElement(rows[0] as HTMLElement);
-  });
   describe("how it works ring", () => {
     const renderRing = () =>
       render(

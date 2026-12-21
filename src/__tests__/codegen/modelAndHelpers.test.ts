@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { generateResponse } from "@/lib/codegen";
 import { buildRequestModel, pyText, valText } from "@/lib/codegen/model";
-import { collectDependencies } from "@/lib/codegen/pom";
+import { collectDependencies, generatePom } from "@/lib/codegen/pom";
+import { gradleFromPom } from "@/lib/utils/gradle";
 import { fromJs, parseJsonExact, pyDecimalStr, pyJsonDumps, pyStr } from "@/lib/codegen/values";
 import { parseXml, xmlToValue, XmlSyntaxError } from "@/lib/codegen/xml";
 import { parseCurl } from "@/lib/curl/parser";
@@ -211,6 +212,27 @@ describe("pom dependencies", () => {
     }).map((d) => d.artifactId);
     expect(ids).toEqual(
       expect.arrayContaining(["xmlunit-core", "xmlunit-matchers", "extentreports"])
+    );
+  });
+
+  it("uses a Lombok that builds on new Java and names it as the annotation processor", () => {
+    for (const pomType of ["full", "dependencies_only"] as const) {
+      const pom = generatePom({ pomType, needPojo: true, dataFormat: "json" });
+      expect(pom).toMatch(/<artifactId>lombok<\/artifactId>\s*<version>1\.18\.48<\/version>/);
+      expect(pom).toMatch(
+        /<annotationProcessorPaths>\s*<path>\s*<groupId>org\.projectlombok<\/groupId>\s*<artifactId>lombok<\/artifactId>\s*<version>1\.18\.48<\/version>\s*<\/path>\s*<\/annotationProcessorPaths>/
+      );
+    }
+    const gradle = gradleFromPom(
+      generatePom({ pomType: "full", needPojo: true, dataFormat: "both" })
+    );
+    expect(gradle).toContain("testCompileOnly 'org.projectlombok:lombok:1.18.48'");
+    expect(gradle).toContain("testAnnotationProcessor 'org.projectlombok:lombok:1.18.48'");
+  });
+
+  it("names no annotation processor without POJOs", () => {
+    expect(generatePom({ pomType: "full", needPojo: false, dataFormat: "json" })).not.toContain(
+      "annotationProcessorPaths"
     );
   });
 });

@@ -159,11 +159,11 @@ function emitTest(
       args.push(`${O}data=Path(${pyString(b.pieces[0]!.text)}).read_bytes(),`);
     else
       args.push(
-        `${O}data=${b.pieces
+        `${O}data=(${b.pieces
           .map((p) =>
             p.file ? `Path(${pyString(p.text)}).read_text(encoding="utf-8")` : pyString(p.text)
           )
-          .join(" + ")},`
+          .join(" + ")}).encode("utf-8"),`
       );
   } else if (b.kind === "text") {
     const v = b.value;
@@ -174,7 +174,12 @@ function emitTest(
       typeof v === "object" &&
       numbersFitPython(v) &&
       countValues(v, MAX_LITERAL_VALUES) <= MAX_LITERAL_VALUES;
-    args.push(asObject ? `${O}json=${literal(v, O, PY_SYNTAX)},` : `${O}data=${pyString(b.text)},`);
+    // A str body goes out Latin-1 encoded (and fails past Latin-1); curl sends the bytes as typed, UTF-8.
+    args.push(
+      asObject
+        ? `${O}json=${literal(v, O, PY_SYNTAX)},`
+        : `${O}data=${pyString(b.text)}.encode("utf-8"),`
+    );
   }
 
   const a = m.auth;
@@ -259,11 +264,37 @@ function emitTest(
 
 const ENV_HELPER = [
   "def env(name):",
-  '    """Reads a secret from the environment; the test fails with a clear message when it is not set."""',
-  "    value = os.environ.get(name)",
-  "    if value is None:",
-  '        raise RuntimeError(f"Set the {name} environment variable")',
+  '    """Reads a secret from an environment variable, or from a .env file in the folder the tests run from',
+  '    (copy .env.example to .env and fill it in; keep .env out of version control)."""',
+  "    value = os.environ.get(name) or _dot_env().get(name)",
+  "    if not value:",
+  '        raise RuntimeError(f"Set the {name} environment variable or add it to a .env file")',
   "    return value",
+  "",
+  "",
+  "_DOT_ENV = None",
+  "",
+  "",
+  "def _dot_env():",
+  '    """The NAME=value lines of .env, read once; empty when there is no .env file."""',
+  "    global _DOT_ENV",
+  "    if _DOT_ENV is None:",
+  "        _DOT_ENV = {}",
+  '        path = Path(".env")',
+  "        if path.is_file():",
+  '            for line in path.read_text(encoding="utf-8-sig").splitlines():',
+  "                entry = line.strip()",
+  '                if entry.startswith("export") and entry[6:7].isspace():',
+  "                    entry = entry[7:].strip()",
+  '                name, sep, value = entry.partition("=")',
+  '                if not sep or entry.startswith("#") or not name.strip():',
+  "                    continue",
+  "                value = value.strip()",
+  "                # \"quoted\" or 'quoted' (an optional # comment after it), else up to a # comment",
+  '                quoted = re.match(r"^([\\"\'])(.*?)\\1(?:\\s+#.*)?$", value)',
+  '                value = quoted.group(2) if quoted else re.sub(r"(^|\\s+)#.*$", "", value)',
+  "                _DOT_ENV[name.strip()] = value",
+  "    return _DOT_ENV",
 ];
 
 export function emit(
@@ -293,9 +324,9 @@ export function emit(
   const secrets = testSecrets(tests).length > 0;
 
   const std = [
-    ...(secrets ? ["import os"] : []),
+    ...(secrets ? ["import os", "import re"] : []),
     ...(needs.time ? ["import time"] : []),
-    ...(needs.path ? ["from pathlib import Path"] : []),
+    ...(needs.path || secrets ? ["from pathlib import Path"] : []),
     ...(needs.quote ? ["from urllib.parse import quote"] : []),
   ];
   const third = [

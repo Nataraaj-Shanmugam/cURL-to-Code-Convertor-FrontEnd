@@ -104,7 +104,7 @@ jobs:
   generated-code:
     name: Generated code compiles and runs against a mock server
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -130,10 +130,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Every target's code for the cases in scripts/targets/cases.ts; run.mjs starts a mock
-      # server, runs the project's tests, and fails unless every request arrived as curl sends it.
+      # What Generate All's Download All saves, for every target, for the cases in scripts/targets/cases.ts;
+      # run.mjs starts a mock server, runs the project's tests, and fails unless every request arrived as curl
+      # sends it.
       - name: Generate the projects
         run: npx vite-node scripts/targets/generate.ts "$OUT"
+
+      - name: REST Assured (TestNG)
+        run: node scripts/targets/run.mjs "$OUT" java-restassured-testng -- mvn -q -B test
+
+      - name: REST Assured (JUnit 5, given/when/then, one class per request)
+        run: node scripts/targets/run.mjs "$OUT" java-restassured-junit5 -- mvn -q -B test
 
       - name: Java HttpClient (TestNG)
         run: node scripts/targets/run.mjs "$OUT" java-httpclient-testng -- mvn -q -B test
@@ -148,6 +155,24 @@ jobs:
       - name: Playwright Java (TestNG, Java 8)
         run: node scripts/targets/run.mjs "$OUT" playwright-java-testng -- mvn -q -B test -Dmaven.compiler.release=8
 
+      # The single Generate dialog's full class: Lombok POJOs and a response-time assertion (one request).
+      - name: REST Assured full class with POJOs (single dialog)
+        run: node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo -- mvn -q -B test
+
+      # Every Java project also has a build.gradle; run it for one project per Java target and framework.
+      - name: Install Gradle
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.14.3-bin.zip
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.14.3/bin" >> "$GITHUB_PATH"
+
+      - name: Gradle (REST Assured, HttpClient, Playwright Java)
+        run: |
+          for p in java-restassured-testng java-restassured-junit5 java-httpclient-junit5 playwright-java-testng; do
+            node scripts/targets/run.mjs "$OUT" "$p" -- gradle -q --no-daemon test
+          done
+          node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo -- gradle -q --no-daemon test
+
       - name: Playwright TypeScript
         run: |
           (cd "$OUT/playwright-ts" && npm install --no-audit --no-fund)
@@ -158,3 +183,29 @@ jobs:
         run: |
           python -m pip install -r "$OUT/python-pytest/requirements.txt"
           node scripts/targets/run.mjs "$OUT" python-pytest -- python -m pytest -q -p no:cacheprovider
+
+      # The secrets only in a .env file (.env.example filled in), none in the environment: every language
+      # reads them from there too.
+      - name: Secrets from a .env file
+        run: |
+          node scripts/targets/run.mjs "$OUT" java-restassured-testng --dotenv -- mvn -q -B test
+          node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo --dotenv -- mvn -q -B test
+          node scripts/targets/run.mjs "$OUT" java-httpclient-junit5 --dotenv -- mvn -q -B test
+          node scripts/targets/run.mjs "$OUT" playwright-java-junit5 --dotenv -- mvn -q -B test
+          node scripts/targets/run.mjs "$OUT" playwright-ts --dotenv -- npx playwright test --reporter=line
+          node scripts/targets/run.mjs "$OUT" python-pytest --dotenv -- python -m pytest -q -p no:cacheprovider
+
+      # Lombok POJOs on the newest Java: Java 23 and later run only annotation processors that are named,
+      # and older Lombok versions fail on Java 22 and later. Gradle 9.1 is the first to run on Java 25.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: REST Assured full class with POJOs on Java 25 (Maven and Gradle)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gradle9.zip" https://services.gradle.org/distributions/gradle-9.2.1-bin.zip
+          unzip -q "$RUNNER_TEMP/gradle9.zip" -d "$RUNNER_TEMP"
+          rm -f "$OUT/single/java-restassured-pojo/.env"
+          node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo -- mvn -q -B clean test
+          node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo -- "$RUNNER_TEMP/gradle-9.2.1/bin/gradle" -q --no-daemon clean test

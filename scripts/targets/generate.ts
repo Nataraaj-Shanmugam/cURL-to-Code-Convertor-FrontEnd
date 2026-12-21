@@ -1,72 +1,155 @@
 /**
  * Writes one project per target for the cases in cases.ts, for scripts/targets/run.mjs to build and run.
+ * Each project is what the Generate All dialog's "Download All" saves for those settings (same files, same
+ * layout: Java tests under src/test/java next to pom.xml and build.gradle), so CI runs what users download.
  * Usage: npx vite-node scripts/targets/generate.ts <out-dir>
  */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parseCurl } from "@/lib/curl/parser";
-import { buildRequestModel, type SecretPart } from "@/lib/codegen/model";
+import { buildRequestModel, resolveFormat, type SecretPart } from "@/lib/codegen/model";
+import { generateResponse } from "@/lib/codegen";
+import {
+  assembleBatch,
+  DEFAULT_BATCH_SETTINGS,
+  generateBatchItem,
+  needsTargetModule,
+  type BatchJob,
+  type BatchSettings,
+} from "@/lib/codegen/batch";
 import { loadTarget } from "@/lib/codegen/targets/load";
-import type { TargetId, TargetOptions, TestCase } from "@/lib/codegen/targets/info";
+import {
+  buildGenerateConfig,
+  DEFAULT_FORM,
+  downloadPlan,
+  readGenerateResponse,
+  resultFromBatch,
+  type GeneratedResult,
+} from "@/lib/utils/codeGeneration";
 import { CASES } from "./cases";
 
 const out = process.argv[2] ?? "target-projects";
 
-/** Project folders: a target, and the Java test framework and version where the target has them. */
-const PROJECTS: Array<{
-  dir: string;
-  target: TargetId;
-  framework: "testng" | "junit5";
-  java?: TargetOptions["javaVersion"];
-}> = [
-  { dir: "java-httpclient-testng", target: "java-httpclient", framework: "testng" },
-  { dir: "java-httpclient-junit5", target: "java-httpclient", framework: "junit5" },
-  { dir: "playwright-ts", target: "playwright-ts", framework: "testng" },
-  { dir: "playwright-java-junit5", target: "playwright-java", framework: "junit5" },
+/** Project folders and the Generate All settings each one is made with. */
+const PROJECTS: Array<{ dir: string } & Partial<BatchSettings>> = [
+  {
+    dir: "java-restassured-testng",
+    target: "java-restassured",
+    testFramework: "testng",
+    javaVersion: "17",
+    pom: "full",
+  },
+  // given/when/then, one class per request
+  {
+    dir: "java-restassured-junit5",
+    target: "java-restassured",
+    testFramework: "junit5",
+    useFluentApi: true,
+    javaVersion: "11",
+    pom: "full",
+    layout: "perRequest",
+  },
+  {
+    dir: "java-httpclient-testng",
+    target: "java-httpclient",
+    testFramework: "testng",
+    javaVersion: "17",
+  },
+  {
+    dir: "java-httpclient-junit5",
+    target: "java-httpclient",
+    testFramework: "junit5",
+    javaVersion: "21",
+  },
+  {
+    dir: "playwright-java-junit5",
+    target: "playwright-java",
+    testFramework: "junit5",
+    javaVersion: "17",
+  },
   // Java 8, the oldest version the dialog offers, proves the code avoids newer APIs.
-  { dir: "playwright-java-testng", target: "playwright-java", framework: "testng", java: "8" },
-  { dir: "python-pytest", target: "python-pytest", framework: "testng" },
+  {
+    dir: "playwright-java-testng",
+    target: "playwright-java",
+    testFramework: "testng",
+    javaVersion: "8",
+  },
+  { dir: "playwright-ts", target: "playwright-ts" },
+  { dir: "python-pytest", target: "python-pytest" },
 ];
 
-for (const project of PROJECTS) {
-  const registry: SecretPart[] = [];
-  const tests: TestCase[] = CASES.map((c) => ({
-    model: buildRequestModel(parseCurl(c.curl), { secrets: "env", registry }),
-    name: `test${c.id.toUpperCase()}`,
-    statusCode: c.statusCode,
-    title: `${c.id}: ${c.title}`,
-  }));
-  const opts: TargetOptions = {
+for (const { dir, ...settings } of PROJECTS) {
+  const job: BatchJob = {
     className: "GeneratedApiTest",
-    assertStatus: true,
-    logging: true,
-    framework: project.framework,
-    assertResponseTime: true,
-    maxResponseTimeMs: 10_000,
-    javaVersion: project.java ?? "17",
-    project: { groupId: "com.example", artifactId: project.dir, version: "1.0-SNAPSHOT" },
+    settings: { ...DEFAULT_BATCH_SETTINGS, ...settings },
+    items: CASES.map((c) => ({
+      id: c.id,
+      name: `${c.id}: ${c.title}`,
+      parsed: parseCurl(c.curl),
+      methodName: `test${c.id.toUpperCase()}`,
+      statusCode: String(c.statusCode),
+    })),
   };
-  const target = await loadTarget(project.target);
-  const result = target.emit(tests, opts);
-  const dir = join(out, project.dir);
-  mkdirSync(dir, { recursive: true });
-  for (const file of result.files) {
-    const javaTest = file.tab === "test" && file.name.endsWith(".java");
-    const path = javaTest ? join(dir, "src/test/java", file.name) : join(dir, file.name);
-    mkdirSync(join(path, ".."), { recursive: true });
-    writeFileSync(path, file.content);
-  }
-  writeFileSync(join(dir, "fixture.txt"), "fixture file\n");
-  // The values the tests read from the environment (fixture values from cases.ts).
-  writeFileSync(
-    join(dir, "env.json"),
-    JSON.stringify(Object.fromEntries(registry.map((s) => [s.env, s.value])), null, 2)
-  );
-  writeFileSync(join(dir, "warnings.txt"), result.warnings.join("\n") + "\n");
-  console.log(`${dir}: ${result.files.map((f) => f.name).join(", ")}`);
+  // generateBatch, keeping the secrets registry for env.json
+  const registry: SecretPart[] = [];
+  const results = job.items.map((_, i) => generateBatchItem(job, i, registry));
+  const emitter = needsTargetModule(job) ? await loadTarget(job.settings.target) : undefined;
+  const batch = assembleBatch(job, results, registry, emitter);
+  if (batch.failures.length) throw new Error(`${dir}: ${JSON.stringify(batch.failures)}`);
+  const result = resultFromBatch(batch, job.className, job.settings.testFramework);
+
+  writeProject(join(out, dir), result, registry);
 }
 
 writeFileSync(
   join(out, "expectations.json"),
   JSON.stringify(Object.fromEntries(CASES.map((c) => [c.id, c.expect])), null, 2)
 );
+
+// The single Generate dialog's full REST Assured class for the POST JSON case: Lombok POJOs, a response-time
+// assertion and its own pom.xml and build.gradle, which Generate All never makes. In its own folder, with its
+// own expectations.
+const single = join(out, "single");
+const post = CASES.find((c) => c.id === "c2")!;
+const parsed = parseCurl(post.curl);
+const config = buildGenerateConfig(
+  {
+    ...DEFAULT_FORM,
+    option: "full",
+    className: "PojoApiTest",
+    methodName: "testC2",
+    needPojo: true,
+    assertResponseTime: true,
+    maxResponseTimeMs: "10000",
+    generatePom: true,
+    javaVersion: "17",
+    secretsAsEnv: true,
+  },
+  { dataFormat: resolveFormat(parsed, undefined), pojoDisabled: false }
+);
+writeProject(
+  join(single, "java-restassured-pojo"),
+  readGenerateResponse(generateResponse(parsed, config), config),
+  buildRequestModel(parsed, { secrets: "env" }).secrets
+);
+writeFileSync(join(single, "expectations.json"), JSON.stringify({ c2: post.expect }, null, 2));
+
+/** Writes what Download All saves for `result`, plus the run's fixtures (env.json, fixture.txt, warnings.txt). */
+function writeProject(projectDir: string, result: GeneratedResult, secrets: SecretPart[]): void {
+  const plan = downloadPlan(result);
+  for (const file of plan.files) {
+    const path = join(projectDir, file.path);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file.content);
+  }
+  writeFileSync(join(projectDir, "fixture.txt"), "fixture file\n");
+  // The values the tests read from the environment (fixture values from cases.ts).
+  writeFileSync(
+    join(projectDir, "env.json"),
+    JSON.stringify(Object.fromEntries(secrets.map((s) => [s.env, s.value])), null, 2)
+  );
+  writeFileSync(join(projectDir, "warnings.txt"), result.warnings.join("\n") + "\n");
+  console.log(
+    `${projectDir}${plan.zip ? ` (${plan.zip})` : ""}: ${plan.files.map((f) => f.path).join(", ")}`
+  );
+}

@@ -81,7 +81,11 @@ export default function Home() {
               From one request to a collection, in the language your team tests in
             </p>
           </div>
-          <Suspense fallback={<div className="min-h-[22rem]" aria-hidden="true" />}>
+          <Suspense
+            fallback={
+              <div className="min-h-[49rem] md:min-h-[56rem] lg:min-h-[30rem]" aria-hidden="true" />
+            }
+          >
             <Showcase3D />
           </Suspense>
         </section>

@@ -1,11 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { generateResponse } from "@/lib/codegen";
+import { parseCurl as parseCurlFor } from "@/lib/curl/parser";
 import type { ParsedCurl } from "@/types/curl";
 import {
   DEFAULT_FORM,
   buildGenerateConfig,
   buildTestngXml,
   downloadAllFiles,
+  downloadPlan,
   isNonBodyMethod,
   publicTypeNames,
   readGenerateResponse,
@@ -368,7 +370,10 @@ describe("test style options", () => {
   });
 
   it("has no .env.example when the secrets stay in the code", () => {
-    const config = buildGenerateConfig(full({ secretsAsEnv: false }), { dataFormat: "json", pojoDisabled: true });
+    const config = buildGenerateConfig(full({ secretsAsEnv: false }), {
+      dataFormat: "json",
+      pojoDisabled: true,
+    });
     const r = readGenerateResponse(generateResponse(parsed, config), config);
     expect(r.envExample).toBe("");
     expect(resultFiles(r).some((f) => f.tab === "env")).toBe(false);
@@ -383,5 +388,58 @@ describe("test style options", () => {
     expect(code).toContain("org.junit.jupiter");
     expect(code).not.toContain("org.testng");
     expect(code).toMatch(/given\(\)[\s\S]*\.when\(\)[\s\S]*\.then\(\)/);
+  });
+});
+
+describe("Download All for a Java project: one .zip in Maven layout, with build.gradle", () => {
+  const curl = parseCurlFor(
+    "curl -X POST https://api.example.com/users -H 'Content-Type: application/json' -d '{\"a\":1}'"
+  );
+
+  it("saves a full REST Assured project as ApiTest.zip with the tests under src/test/java", () => {
+    const config = buildGenerateConfig(full({ generatePom: true, generatePojo: true }), {
+      dataFormat: "json",
+      pojoDisabled: false,
+    });
+    const r = readGenerateResponse(generateResponse(curl, config), config);
+    const plan = downloadPlan(r);
+    expect(plan.zip).toBe(`${r.serviceName}.zip`);
+    const paths = plan.files.map((f) => f.path);
+    expect(
+      paths.filter((p) => p.endsWith(".java")).every((p) => p.startsWith("src/test/java/"))
+    ).toBe(true);
+    expect(paths).toEqual(
+      expect.arrayContaining(["pom.xml", "build.gradle", "testng.xml", ".gitignore"])
+    );
+    expect(plan.files.find((f) => f.path === ".gitignore")!.content).toContain(".env\n");
+    expect(resultFiles(r).map((f) => f.name)).toContain("build.gradle");
+  });
+
+  it("keeps a method snippet and a dependency list as plain files", () => {
+    const config = buildGenerateConfig(
+      { ...DEFAULT_FORM, option: "method" },
+      { dataFormat: "json", pojoDisabled: true }
+    );
+    const r = readGenerateResponse(generateResponse(curl, config), config);
+    expect(downloadPlan(r).zip).toBeNull();
+    expect(resultFiles(r).map((f) => f.name)).not.toContain("build.gradle");
+  });
+
+  it("names the zip with only the characters a file name can safely hold", () => {
+    const config = buildGenerateConfig(full({ generatePom: true }), {
+      dataFormat: "json",
+      pojoDisabled: true,
+    });
+    const r = readGenerateResponse(generateResponse(curl, config), config);
+    expect(downloadPlan({ ...r, serviceName: "My Api/../x" }).zip).toBe("MyApi..x.zip");
+  });
+
+  it("uses the zip name it is given, for a per-request batch", () => {
+    const config = buildGenerateConfig(full({ generatePom: true }), {
+      dataFormat: "json",
+      pojoDisabled: true,
+    });
+    const r = readGenerateResponse(generateResponse(curl, config), config);
+    expect(downloadPlan(r, "Batch.zip").zip).toBe("Batch.zip");
   });
 });

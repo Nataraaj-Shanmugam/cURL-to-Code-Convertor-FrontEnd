@@ -64,6 +64,14 @@ function normaliseOld(code: string, retrySkipped: boolean, contentType?: string)
       `        // Set content type (from the Content-Type header)\n        request.contentType(${JSON.stringify(contentType)});`
     );
   }
+  // 3.0 asserted that every XML response parses as XML; 3.1 leaves that as a commented example, since an API
+  // can answer an XML request with JSON or an empty 204.
+  out = out
+    .replace(/^ {8}XmlPath xmlPath = response\.xmlPath\(\);\n/m, "")
+    .replace(
+      / {8}\/\/ XML-specific assertions\n {8}\/\/ Example: Verify root element exists\n {8}(\w+)\.assertNotNull\(xmlPath\.get\(""\), /,
+      '        // Example XML assertion (customize as needed; it fails when the response is not XML)\n        // $1.assertNotNull(response.xmlPath().get(""), '
+    );
   // 3.0 used challenged Basic auth (credentials only after a 401); 3.1 sends them up front, as curl does.
   out = out.replace(/\.auth\(\)\.basic\(/g, ".auth().preemptive().basic(");
   if (retrySkipped) {
@@ -82,6 +90,20 @@ function normaliseOldPojo(code: string | undefined): string | undefined {
     /^([ \t]*)@AllArgsConstructor\n((?:\1@.*\n)*\1(?:public )?(?:static )?class \w+ \{\s*\})/gm,
     "$2"
   );
+}
+
+// 3.0 pinned Lombok 1.18.30, which fails on Java 22 and later; 3.2 uses a newer Lombok and names it as the
+// annotation processor, since Java 23 and later run only the processors that are named.
+const LOMBOK = "1.18.48";
+function normaliseOldPom(pom: string | undefined): string | undefined {
+  if (!pom?.includes("<artifactId>lombok</artifactId>")) return pom;
+  return pom
+    .replace(/(<artifactId>lombok<\/artifactId>\s*<version>)1\.18\.30</g, `$1${LOMBOK}<`)
+    .replace(
+      /^( *)<encoding>UTF-8<\/encoding>\n/m,
+      (line: string, pad: string) =>
+        `${line}${pad}<!-- Java 23 and later run only the annotation processors named here; add any others you use -->\n${pad}<annotationProcessorPaths>\n${pad}    <path>\n${pad}        <groupId>org.projectlombok</groupId>\n${pad}        <artifactId>lombok</artifactId>\n${pad}        <version>${LOMBOK}</version>\n${pad}    </path>\n${pad}</annotationProcessorPaths>\n`
+    );
 }
 
 function normaliseNew(code: string): string {
@@ -149,9 +171,9 @@ describe("REST Assured generator matches the 3.0 back end", () => {
     expect(warnings.filter((w) => !NEW_WARNINGS.some((re) => re.test(w)))).toEqual(
       c.warnings.map((w) => w.replace(" (POJOGenerationError)", ""))
     );
-    expect(result.pomXml).toBe(c.pomXml ? data.poms[c.pomXml] : undefined);
+    expect(result.pomXml).toBe(c.pomXml ? normaliseOldPom(data.poms[c.pomXml]) : undefined);
     expect(result.pom_dependencies).toBe(
-      c.pom_dependencies ? data.poms[c.pom_dependencies] : undefined
+      c.pom_dependencies ? normaliseOldPom(data.poms[c.pom_dependencies]) : undefined
     );
   });
 });

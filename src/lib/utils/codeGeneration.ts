@@ -18,6 +18,8 @@ import {
   type TargetId,
   type TargetOptions,
 } from "@/lib/codegen/targets/info";
+import { gradleFromPom } from "@/lib/utils/gradle";
+import type { BatchResult } from "@/lib/codegen/batch";
 
 /** The class name the generator uses when a request names none (Method-only mode sets none). */
 const DEFAULT_SERVICE_NAME = "ApiTest";
@@ -310,6 +312,10 @@ export type ResultTab = string;
 /** File name of the list of environment variables the generated code reads. */
 export const ENV_FILE_NAME = ".env.example";
 
+/** How to give the tests their secrets; the same words on every target's .env.example tab. */
+export const ENV_FILE_HINT =
+  "The tests read these secrets from environment variables, or from a .env file in the folder you run them from: copy this file to .env and fill in the values. Keep .env out of version control.";
+
 export interface GeneratedResult {
   option: "full" | "method";
   serviceName: string;
@@ -465,7 +471,7 @@ export interface ResultFile {
  * its class does not compile); the {Service}_Test / {Service}_Model names are the fallback.
  */
 export function resultFiles(result: GeneratedResult): ResultFile[] {
-  if (result.files) return result.files;
+  if (result.files) return withGradle(result.files);
   const files: ResultFile[] = [];
   if (result.testCode) {
     const type = publicTypeNames(result.testCode)[0];
@@ -494,16 +500,87 @@ export function resultFiles(result: GeneratedResult): ResultFile[] {
     files.push({ tab: "testng", name: result.testngFileName, content: result.testngXml });
   if (result.envExample)
     files.push({ tab: "env", name: ENV_FILE_NAME, content: result.envExample });
-  return files;
+  return withGradle(files);
+}
+
+const GRADLE_HINT =
+  "The same project as pom.xml, for Gradle: Download All saves both, with the tests under src/test/java. Run gradle test in that folder.";
+
+/** `files` with a build.gradle after a full pom.xml, so the project builds with Gradle as well as Maven. */
+function withGradle(files: ResultFile[]): ResultFile[] {
+  const at = files.findIndex((f) => f.name === "pom.xml");
+  if (at < 0 || files.some((f) => f.name === "build.gradle")) return files;
+  const gradle = gradleFromPom(files[at]!.content);
+  if (!gradle) return files;
+  return [
+    ...files.slice(0, at + 1),
+    { tab: "gradle", name: "build.gradle", content: gradle, hint: GRADLE_HINT },
+    ...files.slice(at + 1),
+  ];
+}
+
+/**
+ * A Generate All result as the dialog shows and downloads it: a target's own files, or REST Assured's combined
+ * class with its pom.xml, testng.xml and .env.example.
+ */
+export function resultFromBatch(
+  r: Pick<BatchResult, "code" | "pomXml" | "pomIsFull" | "envExample" | "warnings"> & {
+    files?: ResultFile[];
+  },
+  className: string,
+  framework: TestFramework
+): GeneratedResult {
+  return r.files
+    ? resultFromTarget({ files: r.files, warnings: r.warnings }, className, className)
+    : {
+        option: "method",
+        serviceName: className,
+        methodName: className,
+        testCode: r.code,
+        pojoCode: "",
+        pomXml: r.pomXml,
+        pomIsFull: r.pomIsFull,
+        warnings: r.warnings,
+        envExample: r.envExample,
+        ...testngFiles(r.code, r.pomIsFull ? r.pomXml : "", className, framework),
+      };
+}
+
+/** Whether the files are a Java project (a full pom.xml and Java tests), which Download All saves as one .zip. */
+export function isJavaProject(files: readonly ResultFile[]): boolean {
+  return files.some((f) => f.name === "pom.xml") && files.some((f) => f.name.endsWith(".java"));
+}
+
+/** Where a file goes in a downloaded Java project: Java sources under src/test/java, where Maven and Gradle look. */
+export const projectPath = (file: ResultFile): string =>
+  file.name.endsWith(".java") ? `src/test/java/${file.name}` : file.name;
+
+/**
+ * What "Download All" saves: one .zip (named `zipName`, or after the class for a Java project, with the tests
+ * under src/test/java so mvn test and gradle test find them), or else each file on its own.
+ */
+export function downloadPlan(
+  result: GeneratedResult,
+  zipName?: string
+): { zip: string | null; files: Array<{ path: string; content: string }> } {
+  const files = downloadAllFiles(result);
+  const java = isJavaProject(files);
+  const base = (result.serviceName ?? "").trim().replace(/[^\w.-]+/g, "") || "api-tests";
+  return {
+    zip: zipName ?? (java ? `${base}.zip` : null),
+    files: [
+      ...files.map((f) => ({ path: java ? projectPath(f) : f.name, content: f.content })),
+      // A project keeps its secrets file and build output out of version control.
+      ...(java ? [{ path: ".gitignore", content: ".env\ntarget/\nbuild/\n.gradle/\n" }] : []),
+    ],
+  };
 }
 
 /** Files that "Download All" saves: a dependency list is a fragment, not a project file, so it is left out. */
 export function downloadAllFiles(result: GeneratedResult): ResultFile[] {
   // A dependencies-only pom (pom-dependencies.xml) is a fragment to paste, not a file to save, in either layout.
   // Judged by the file itself: a per-request result carries its full pom.xml in `files` without pomIsFull.
-  return (result.files ?? resultFiles(result)).filter(
-    (f) => f.tab !== "pom" || f.name === "pom.xml"
-  );
+  return resultFiles(result).filter((f) => f.tab !== "pom" || f.name === "pom.xml");
 }
 
 export function downloadTextFile(name: string, content: string): void {
