@@ -195,6 +195,40 @@
   50%      { transform: translateY(-10px); }
 }
 
+/* Built for whole API suites. The request cards drift apart and back in depth. */
+@keyframes layer-breathe {
+  0%, 100% { transform: translateZ(var(--z, 0px)); }
+  50%      { transform: translateZ(calc(var(--z, 0px) * 2.4 + 6px)); }
+}
+
+/* The language drum turns one face (72deg) every 2s, resting 1.6s on each; at rest REST Assured faces front. */
+@keyframes drum-turn {
+  0%, 16%   { transform: rotateX(0deg); }
+  20%, 36%  { transform: rotateX(72deg); }
+  40%, 56%  { transform: rotateX(144deg); }
+  60%, 76%  { transform: rotateX(216deg); }
+  80%, 96%  { transform: rotateX(288deg); }
+  100%      { transform: rotateX(360deg); }
+}
+
+/* The project's files drop into the .zip box one after another; at rest every file stands in the box. */
+@keyframes file-drop {
+  0%        { transform: translateZ(var(--z, 0px)) translateY(-56px); opacity: 0; }
+  10%, 82%  { transform: translateZ(var(--z, 0px)); opacity: 1; }
+  92%, 100% { transform: translateZ(var(--z, 0px)); opacity: 0; }
+}
+
+/* Dots running along the line from one station to the next: across on wide screens, down on narrow ones. */
+@keyframes flow-dots {
+  from { background-position: 0 0; }
+  to   { background-position: 12px 0; }
+}
+
+@keyframes flow-dots-y {
+  from { background-position: 0 0; }
+  to   { background-position: 0 12px; }
+}
+
 /* One item of a set lit at a time. Each item runs the same loop, started `--i` slots later:
    cycle-3 is three 3s slots (the hero's cURL → editor → test), cycle-5 five 2.4s slots (the five targets).
    Items rest at opacity 0, so without animation (reduced motion) nothing is lit; .cycle-first marks the
@@ -202,46 +236,6 @@
 @keyframes cycle-3 {
   0%, 30%   { opacity: 1; }
   33%, 100% { opacity: 0; }
-}
-
-/* The download picture's loop (6s): the bar fills while the files check in one by one, then all fade for the
-   next round. Rows and bar rest visible and full outside the animation, so with reduced motion the .zip shows
-   full with every file in it. */
-@keyframes zip-fill {
-  0%        { transform: scaleX(0); }
-  55%, 85%  { transform: scaleX(1); }
-  100%      { transform: scaleX(1); opacity: 0; }
-}
-
-/* One keyframe set per file row, so all four share one 6s loop with the bar: row n checks in at about
-   n x 13% and all fade together at the end. */
-@keyframes zip-file-1 {
-  0%, 2%    { opacity: 0; transform: translateX(-6px); }
-  8%, 85%   { opacity: 1; transform: none; }
-  100%      { opacity: 0; }
-}
-
-@keyframes zip-file-2 {
-  0%, 15%   { opacity: 0; transform: translateX(-6px); }
-  21%, 85%  { opacity: 1; transform: none; }
-  100%      { opacity: 0; }
-}
-
-@keyframes zip-file-3 {
-  0%, 28%   { opacity: 0; transform: translateX(-6px); }
-  34%, 85%  { opacity: 1; transform: none; }
-  100%      { opacity: 0; }
-}
-
-@keyframes zip-file-4 {
-  0%, 41%   { opacity: 0; transform: translateX(-6px); }
-  47%, 85%  { opacity: 1; transform: none; }
-  100%      { opacity: 0; }
-}
-
-@keyframes arrow-bob {
-  0%, 100% { transform: translateY(-1px); }
-  50%      { transform: translateY(2px); }
 }
 
 @keyframes cycle-5 {
@@ -290,18 +284,30 @@
     animation-delay: calc(var(--i, 0) * 2.4s);
   }
 
-  .animate-zip-fill {
-    animation: zip-fill 6s ease-out infinite;
+  .animate-layer-breathe {
+    animation: layer-breathe 6s ease-in-out infinite;
+    animation-delay: calc(var(--i, 0) * 0.15s);
   }
 
-  .animate-zip-file:nth-child(1) { animation: zip-file-1 6s ease-out infinite; }
-  .animate-zip-file:nth-child(2) { animation: zip-file-2 6s ease-out infinite; }
-  .animate-zip-file:nth-child(3) { animation: zip-file-3 6s ease-out infinite; }
-  .animate-zip-file:nth-child(4) { animation: zip-file-4 6s ease-out infinite; }
-
-  .animate-arrow-bob {
-    animation: arrow-bob 1.2s ease-in-out infinite;
+  .animate-drum-turn {
+    animation: drum-turn 10s cubic-bezier(0.6, 0, 0.3, 1) infinite;
   }
+
+  .animate-file-drop {
+    animation: file-drop 6s ease-out infinite;
+    animation-delay: calc(var(--i, 0) * 0.6s);
+  }
+
+  .animate-flow-dots {
+    animation: flow-dots 0.8s linear infinite;
+  }
+
+  .animate-flow-dots-y {
+    animation: flow-dots-y 0.8s linear infinite;
+  }
+
+
+
 
   .text-balance {
     text-wrap: balance;
