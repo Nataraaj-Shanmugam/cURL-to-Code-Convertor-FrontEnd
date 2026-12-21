@@ -1,11 +1,14 @@
 name: CI
 
 on:
+  # Pushes run CI only on master and preprod; other branches are checked only through a pull request
+  # (none until one is opened), so a change runs once, not twice. Run any branch by hand from Actions.
   push:
+    branches: [master, preprod]
   pull_request:
+  workflow_dispatch:
 
-# Branches with an open PR trigger both events; cancel superseded PR runs only,
-# so every push to a long-lived branch still gets its own complete run.
+# Cancel superseded PR runs; pushes to master/preprod queue (a newer push replaces a still-pending one).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
