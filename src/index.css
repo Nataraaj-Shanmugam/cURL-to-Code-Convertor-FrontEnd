@@ -271,16 +271,30 @@
     transform: rotateX(2deg) rotateY(-3deg);
   }
 
+  /* Hidden pages keep their layout (the pointer reads offsets) but leave find-in-page. */
   .live-page {
     opacity: 0;
+    visibility: hidden;
     transform: translateY(8px);
-    transition: opacity 0.35s, transform 0.35s;
+    transition: opacity 0.35s, transform 0.35s, visibility 0s 0.35s;
     pointer-events: none;
   }
 
   .live-page[data-on] {
     opacity: 1;
+    visibility: visible;
     transform: none;
+    transition: opacity 0.35s, transform 0.35s, visibility 0s;
+  }
+
+  /* The Generate dialog shows its settings, then (data-on) the generated code. */
+  .live-dialog .live-result,
+  .live-dialog[data-on] .live-config {
+    display: none;
+  }
+
+  .live-dialog[data-on] .live-result {
+    display: block;
   }
 
   .live-btn {
@@ -399,11 +413,6 @@
     background: hsl(var(--primary));
     color: hsl(var(--primary-foreground));
   }
-
-
-
-
-
 
   .text-balance {
     text-wrap: balance;

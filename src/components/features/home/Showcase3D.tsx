@@ -1,8 +1,20 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  ArrowLeft,
+  Code2,
+  Copy,
+  Download,
+  DownloadCloud,
+  Layers,
+  RotateCcw,
+  Terminal,
+  Upload,
+} from "lucide-react";
 import { MethodBadge } from "@/components/ui/method-badge";
+import { TARGETS } from "@/lib/codegen/targets/info";
 import {
   LIVE_CURLS,
-  LIVE_LANGUAGES,
+  LIVE_POM_OPTIONS,
   LIVE_RESULT,
   LIVE_RESULT_TABS,
   LIVE_ROWS,
@@ -36,41 +48,54 @@ const TOKEN_CLASS = {
   n: "text-amber-300",
 };
 
-function Code({ code, className = "" }: { code: string; className?: string }) {
-  return (
-    <pre
-      className={`m-0 overflow-hidden whitespace-pre rounded-lg bg-code px-3 py-2.5 font-mono text-[10.5px] leading-[1.6] text-code-foreground ${className}`}
-    >
-      {tokenize(code).map((t, i) =>
-        t.kind ? (
-          <span key={i} className={TOKEN_CLASS[t.kind]}>
-            {t.text}
-          </span>
-        ) : (
-          t.text
-        )
-      )}
-    </pre>
-  );
-}
-
-function Btn({ children, ghost, live }: { children: ReactNode; ghost?: boolean; live?: string }) {
+function Btn({
+  children,
+  ghost,
+  live,
+  className = "",
+}: {
+  children: ReactNode;
+  ghost?: boolean;
+  live?: string;
+  className?: string;
+}) {
   return (
     <span
       data-live={live}
-      className={`live-btn inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[11.5px] font-semibold ${
-        ghost ? "border bg-card text-foreground" : "bg-primary text-primary-foreground"
-      }`}
+      className={`live-btn inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[11px] font-medium ${
+        ghost ? "border bg-background text-foreground" : "bg-primary text-primary-foreground"
+      } ${className}`}
     >
       {children}
     </span>
   );
 }
 
-/** One screen of the tool inside the window; only the current one shows. */
-function Page({ id, children }: { id: string; children: ReactNode }) {
+/** A native select as the app draws it: a bordered box with the chosen value. */
+function Select({ live, children }: { live?: string; children: ReactNode }) {
   return (
-    <div data-page={id} className="live-page absolute inset-x-[18px] bottom-[14px] top-[80px]">
+    <div
+      data-live={live}
+      className="relative flex h-7 items-center justify-between rounded-md border bg-background px-2 text-[11px]"
+    >
+      {children}
+      <span className="text-muted-foreground">▾</span>
+    </div>
+  );
+}
+
+function Label({ children }: { children: ReactNode }) {
+  return <div className="mb-1 text-[10px] text-muted-foreground">{children}</div>;
+}
+
+/** One screen of the tool inside the window; only the current one shows. */
+function Page({ id, first, children }: { id: string; first?: boolean; children: ReactNode }) {
+  return (
+    <div
+      data-page={id}
+      data-on={first ? "" : undefined}
+      className="live-page absolute inset-x-0 bottom-0 top-[76px] px-[18px] pb-3"
+    >
       {children}
     </div>
   );
@@ -78,48 +103,65 @@ function Page({ id, children }: { id: string; children: ReactNode }) {
 
 /**
  * Built for whole API suites: a browser window, tilted a little in 3D, that plays the real tool. A pointer types
- * three cURL commands into the Playground, presses Parse All, opens Generate All from the batch editor, runs down
- * the five languages while the preview follows, generates, and presses Download All, and the browser shows the
- * .zip arriving. The three points beside it light up for the part that is playing. The window is decorative and
- * hidden from assistive technology; the points carry the meaning. It plays only while on screen, and with reduced
- * motion it shows the finished result and does not move.
+ * three cURL commands into the Playground and presses Parse All; the Batch Editor lists them and the pointer
+ * presses Generate All; in the dialog it runs down the five languages (each one's description shows under the
+ * menu, as in the app), sets pom.xml to Full project file, and presses Generate All; the dialog shows the
+ * generated class, and Download All brings the .zip into the browser's download bubble. The three points beside
+ * the window light up for the part that is playing. The window is decorative and hidden from assistive
+ * technology; the points carry the meaning. It plays only while on screen, and with reduced motion it shows the
+ * finished result and does not move.
  */
 export default function Showcase3D() {
   const fitRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
   const pointsRef = useRef<HTMLOListElement>(null);
 
-  useEffect(() => {
+  // Scale before the first paint, so the window never shows unscaled.
+  useLayoutEffect(() => {
     const fit = fitRef.current!;
     const screen = screenRef.current!;
-    const points = [...pointsRef.current!.children] as HTMLElement[];
-    const q = (sel: string) => screen.querySelector<HTMLElement>(`[data-live="${sel}"]`)!;
-    const qa = (sel: string) => [...screen.querySelectorAll<HTMLElement>(`[data-live="${sel}"]`)];
-    const pointer = q("pointer");
-    const menu = q("menu");
-    const options = qa("option");
-    const previews = qa("preview");
-    const terms = qa("term");
-    const download = q("download");
-
     const scale = () => {
       screen.style.transform = `scale(${fit.clientWidth / SCREEN_W})`;
     };
     scale();
-    const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(scale);
-    resize?.observe(fit);
+    if (typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(scale);
+    resize.observe(fit);
+    return () => resize.disconnect();
+  }, []);
 
-    const mark = (i: number) => points.forEach((p, k) => p.toggleAttribute("data-on", k === i));
+  useEffect(() => {
+    const fit = fitRef.current!;
+    const screen = screenRef.current!;
+    const points = [...pointsRef.current!.children] as HTMLElement[];
+    const q = (name: string) => screen.querySelector<HTMLElement>(`[data-live="${name}"]`)!;
+    const qa = (name: string) => [...screen.querySelectorAll<HTMLElement>(`[data-live="${name}"]`)];
+    const pointer = q("pointer");
+    const langMenu = q("lang-menu");
+    const pomMenu = q("pom-menu");
+    const langOptions = qa("lang-option");
+    const pomOptions = qa("pom-option");
+    const terms = qa("term");
+    const download = q("download");
+    const dialog = q("dialog");
+
+    const on = (el: HTMLElement, value: boolean) => el.toggleAttribute("data-on", value);
+    const mark = (i: number) => points.forEach((p, k) => on(p, k === i));
     const page = (id: string) => {
       screen
         .querySelectorAll<HTMLElement>("[data-page]")
-        .forEach((p) => p.toggleAttribute("data-on", p.dataset.page === id));
-      q("path").textContent = id === "play" ? "playground" : "batch";
+        .forEach((p) => on(p, p.dataset.page === id));
+      q("path").textContent = id === "play" ? "playground" : "batch-editor";
     };
+    const step = (s: "config" | "result") => on(dialog, s === "result");
     const language = (i: number) => {
-      options.forEach((o, k) => o.toggleAttribute("data-on", k === i));
-      previews.forEach((p, k) => (p.hidden = k !== i));
-      q("selected").textContent = LIVE_LANGUAGES[i]!.name;
+      langOptions.forEach((o, k) => on(o, k === i));
+      q("lang").textContent = TARGETS[i]!.label;
+      q("lang-description").textContent = TARGETS[i]!.description;
+    };
+    const pom = (i: number) => {
+      pomOptions.forEach((o, k) => on(o, k === i));
+      q("pom").textContent = LIVE_POM_OPTIONS[i]!;
     };
     const setTerm = (i: number, text: string, caret: boolean) => {
       terms[i]!.firstElementChild!.textContent = text;
@@ -130,10 +172,12 @@ export default function Showcase3D() {
       // The finished result, still.
       LIVE_CURLS.forEach((c, i) => setTerm(i, c, false));
       language(0);
-      page("result");
+      pom(1);
+      page("generate");
+      step("result");
       mark(2);
       pointer.hidden = true;
-      return () => resize?.disconnect();
+      return;
     }
 
     // The loop waits while the window is off screen and stops for good on unmount.
@@ -176,7 +220,8 @@ export default function Showcase3D() {
       }
       return [x, y] as const;
     };
-    const move = async (el: HTMLElement, ms = 800) => {
+    // The pointer takes 0.75s to arrive (.live-pointer), so a click waits at least that long.
+    const move = async (el: HTMLElement, ms = 850) => {
       const [x, y] = spot(el);
       pointer.style.transform = `translate(${x}px, ${y}px)`;
       await wait(ms);
@@ -193,16 +238,20 @@ export default function Showcase3D() {
 
     const play = async () => {
       for (;;) {
-        // 1. Paste three commands and parse them all
+        // 1. Paste three commands into the Playground and parse them all
         mark(0);
         page("play");
-        download.removeAttribute("data-on");
-        menu.removeAttribute("data-on");
+        step("config");
+        on(download, false);
+        on(langMenu, false);
+        on(pomMenu, false);
+        language(0);
+        pom(0);
         terms.forEach((_, i) => setTerm(i, "", false));
-        pointer.style.transform = "translate(520px, 380px)";
+        pointer.style.transform = "translate(520px, 400px)";
         await wait(500);
         for (let i = 0; i < LIVE_CURLS.length; i++) {
-          await move(terms[i]!, 550);
+          await move(terms[i]!, 800);
           const text = LIVE_CURLS[i]!;
           for (let k = 1; k <= text.length; k += 3) {
             setTerm(i, text.slice(0, k), true);
@@ -213,53 +262,58 @@ export default function Showcase3D() {
         }
         await move(q("parse"));
         await click(q("parse"));
-        // 2. The batch editor lists them; Generate All
+        // 2. The Batch Editor lists them; Generate All
         page("batch");
-        await wait(1300);
+        await wait(1400);
         await move(q("generate-all"));
         await click(q("generate-all"));
-        // 3. Run down the languages; the preview follows
+        // 3. In the dialog: run down the five languages, then pick a full project
         mark(1);
         page("generate");
-        language(0);
         await wait(700);
-        await move(q("select"), 700);
-        await click(q("select"));
-        menu.setAttribute("data-on", "");
-        for (let i = 1; i < LIVE_LANGUAGES.length; i++) {
-          await move(options[i]!, 450);
+        await move(q("lang-select"));
+        await click(q("lang-select"));
+        on(langMenu, true);
+        for (let i = 1; i < TARGETS.length; i++) {
+          await move(langOptions[i]!, 450);
           language(i);
-          await wait(750);
+          await wait(900);
         }
-        await move(options[0]!, 600);
+        await move(langOptions[0]!);
         language(0);
-        await click(options[0]!);
-        menu.removeAttribute("data-on");
-        await wait(700);
+        await click(langOptions[0]!);
+        on(langMenu, false);
+        await wait(500);
+        await move(q("pom-select"));
+        await click(q("pom-select"));
+        on(pomMenu, true);
+        await move(pomOptions[1]!);
+        pom(1);
+        await click(pomOptions[1]!);
+        on(pomMenu, false);
+        await wait(400);
         await move(q("generate"));
         await click(q("generate"));
-        // 4. The result; Download All saves one .zip
+        // 4. The generated class; Download All saves one .zip
         mark(2);
-        page("result");
+        step("result");
         await wait(1500);
         await move(q("download-all"));
         await click(q("download-all"));
         q("download-state").textContent = "Downloading…";
-        download.setAttribute("data-on", "");
+        on(download, true);
         await wait(1100);
         q("download-state").textContent = "Done";
         await wait(2600);
       }
     };
-    mark(0);
-    page("play");
-    language(0);
-    play().catch(() => undefined);
+    play().catch((e: unknown) => {
+      if (!(e instanceof Error && e.message === "stopped")) throw e;
+    });
 
     return () => {
       alive = false;
       io?.disconnect();
-      resize?.disconnect();
     };
   }, []);
 
@@ -289,178 +343,286 @@ export default function Showcase3D() {
                   </b>
                 </div>
               </div>
-              {/* App header */}
-              <div className="flex items-center justify-between px-[18px] pt-3">
-                <div className="flex items-center gap-[7px] text-[13px] font-bold">
-                  <span className="grid h-[18px] w-[18px] place-items-center rounded bg-primary text-[10px] text-primary-foreground">
-                    &gt;_
+              {/* The app's nav bar */}
+              <div className="flex h-10 items-center justify-between border-b px-[18px]">
+                <div className="flex items-center gap-2">
+                  <span className="grid h-6 w-6 place-items-center rounded-md bg-primary">
+                    <Code2 className="h-3.5 w-3.5 text-primary-foreground" strokeWidth={2.5} />
                   </span>
-                  Curl Craft Assured
+                  <span className="font-mono text-[13px] font-bold">
+                    Curl Craft<span className="text-primary"> Assured</span>
+                  </span>
                 </div>
-                <div className="flex gap-3.5 text-[11px] text-muted-foreground">
-                  <span>Playground</span>
+                <div className="flex gap-4 text-[11px] font-medium text-muted-foreground">
+                  <span>Home</span>
+                  <span className="text-foreground">Playground</span>
                   <span>Docs</span>
                   <span>Feedback</span>
                 </div>
               </div>
 
-              <Page id="play">
-                <h4 className="mb-2 text-[14px] font-semibold">Paste your cURL commands</h4>
+              <Page id="play" first>
+                <div className="mb-2.5 mt-2.5 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <span className="grid h-8 w-8 place-items-center rounded-lg bg-primary/10">
+                      <Terminal className="h-4 w-4 text-primary" />
+                    </span>
+                    <div>
+                      <div className="font-mono text-[15px] font-bold leading-tight">
+                        cURL Playground
+                      </div>
+                      <div className="text-[10.5px] text-muted-foreground">
+                        Paste multiple cURL commands to parse and generate test code
+                      </div>
+                    </div>
+                  </div>
+                  <span className="flex items-center gap-1 text-[10.5px] font-medium text-muted-foreground">
+                    <Layers className="h-3 w-3" />3 commands
+                  </span>
+                </div>
                 {LIVE_CURLS.map((_, i) => (
-                  <div key={i} className="mb-2 rounded-lg border bg-card px-2.5 py-2">
-                    <div className="mb-1 flex justify-between text-[10.5px] text-muted-foreground">
-                      <span>cURL {i + 1}</span>
-                      <span>Copy</span>
+                  <div key={i} className="mb-2 overflow-hidden rounded-lg border shadow-sm">
+                    <div className="flex items-center gap-1.5 border-b bg-muted/50 px-3 py-1">
+                      <i className="h-1.5 w-1.5 rounded-full bg-red-400/70" />
+                      <i className="h-1.5 w-1.5 rounded-full bg-yellow-400/70" />
+                      <i className="h-1.5 w-1.5 rounded-full bg-green-400/70" />
+                      <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
+                        cURL command {i + 1}
+                      </span>
                     </div>
                     <div
                       data-live="term"
-                      className="min-h-[34px] whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1.5 font-mono text-[11px] leading-[1.5]"
+                      className="min-h-[38px] whitespace-pre-wrap break-all bg-card px-3 py-1.5 font-mono text-[10.5px] leading-[1.5]"
                     >
                       <span />
                       <span hidden className="live-caret" />
                     </div>
                   </div>
                 ))}
-                <div className="mt-1 flex items-center justify-between">
-                  <Btn ghost>+ Add another cURL</Btn>
-                  <Btn live="parse">▶ Parse All (3)</Btn>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <Btn live="parse" className="h-8 px-3.5">
+                    <Layers className="h-3.5 w-3.5" />
+                    Parse All (3)
+                  </Btn>
+                  <Btn ghost className="h-8">
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset
+                  </Btn>
+                  <Btn ghost className="h-8">
+                    <Upload className="h-3.5 w-3.5" />
+                    Import
+                  </Btn>
                 </div>
               </Page>
 
               <Page id="batch">
-                <div className="mb-2 flex items-center justify-between">
-                  <h4 className="text-[14px] font-semibold">3 requests</h4>
-                  <Btn live="generate-all">Generate All</Btn>
-                </div>
-                <table className="w-full border-collapse text-[11px]">
-                  <thead>
-                    <tr className="text-left text-[10.5px] text-muted-foreground">
-                      {["", "Method", "URL", "Headers", "Body"].map((h) => (
-                        <th key={h} className="border-b px-2 py-1.5 font-medium">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {LIVE_ROWS.map((r, i) => (
-                      <tr key={r.path} className={i === 0 ? "bg-accent" : ""}>
-                        <td className="border-b px-2 py-[7px]">
-                          <span className="live-check">✓</span>
-                        </td>
-                        <td className="border-b px-2 py-[7px]">
+                <div className="-mx-[18px] flex h-full">
+                  {/* The Batch Editor's sidebar */}
+                  <div className="flex w-[210px] shrink-0 flex-col border-r bg-muted/20">
+                    <div className="flex items-center justify-between border-b bg-background px-3 py-2.5">
+                      <span className="flex items-center gap-1.5">
+                        <Layers className="h-3.5 w-3.5 text-primary" />
+                        <span className="text-[11.5px] font-semibold">Batch Editor</span>
+                        <span className="rounded-full bg-secondary px-1.5 text-[10px]">3</span>
+                      </span>
+                      <Btn live="generate-all" className="h-6 px-2 text-[10.5px]">
+                        Generate All
+                      </Btn>
+                    </div>
+                    <div className="border-b px-2 py-1.5">
+                      <span className="flex items-center gap-1.5 px-1 text-[10.5px]">
+                        <ArrowLeft className="h-3 w-3" />
+                        Back to Playground
+                      </span>
+                    </div>
+                    <ul className="m-0 list-none p-1">
+                      {LIVE_ROWS.map((r, i) => (
+                        <li
+                          key={r.path}
+                          className={`my-0.5 flex items-center gap-2 rounded-md px-2 py-2 ${
+                            i === 0 ? "border border-primary/30 bg-primary/10" : ""
+                          }`}
+                        >
                           <MethodBadge method={r.method} />
-                        </td>
-                        <td className="border-b px-2 py-[7px] font-mono">
-                          https://api.example.com{r.path}
-                        </td>
-                        <td className="border-b px-2 py-[7px]">
-                          <span className="rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">
-                            {r.headers}
-                          </span>
-                        </td>
-                        <td className="border-b px-2 py-[7px]">
-                          <span className="rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">
-                            {r.body}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="mt-2.5 rounded-lg border bg-card px-2.5 py-2">
-                  <div className="mb-1 flex justify-between text-[10.5px] text-muted-foreground">
-                    <span>Headers of GET /users</span>
-                    <span>Edit</span>
+                          <span className="truncate text-[11px]">{r.path}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  <div className="rounded-md bg-muted px-2 py-1.5 font-mono text-[11px] leading-[1.5]">
-                    Accept: application/json
-                    <br />
-                    Authorization: Bearer ••••••••
+                  {/* The selected request in the editor */}
+                  <div className="flex-1 p-3">
+                    <div className="mb-2.5 flex items-center gap-2 rounded-md border bg-card px-2 py-1.5">
+                      <MethodBadge method="GET" />
+                      <span className="truncate font-mono text-[11px]">
+                        https://api.example.com/users
+                      </span>
+                    </div>
+                    <div className="mb-2 rounded-lg border bg-card">
+                      <div className="border-b px-2.5 py-1.5 text-[11px] font-semibold">
+                        Headers
+                      </div>
+                      <div className="grid grid-cols-[110px_1fr] gap-2 px-2.5 py-2 font-mono text-[10.5px]">
+                        <span className="text-muted-foreground">Authorization</span>
+                        <span>Bearer ••••••••</span>
+                      </div>
+                    </div>
+                    <div className="mb-2 rounded-lg border bg-card">
+                      <div className="border-b px-2.5 py-1.5 text-[11px] font-semibold">
+                        Query Parameters
+                      </div>
+                      <div className="px-2.5 py-2 text-[10.5px] text-muted-foreground">
+                        No entries yet.
+                      </div>
+                    </div>
+                    <div className="rounded-lg border bg-card">
+                      <div className="border-b px-2.5 py-1.5 text-[11px] font-semibold">
+                        Assertions
+                      </div>
+                      <div className="px-2.5 py-2 font-mono text-[10.5px]">status code 200</div>
+                    </div>
                   </div>
                 </div>
               </Page>
 
+              {/* Generate All: the dialog over the Batch Editor, its settings first and then the result */}
               <Page id="generate">
-                <div className="absolute inset-0 rounded-lg bg-black/30" />
-                <div className="absolute left-1/2 top-1/2 -ml-[280px] -mt-[170px] h-[340px] w-[560px] rounded-xl border bg-card px-4 py-3.5 shadow-2xl">
-                  <h4 className="mb-2 text-[14px] font-semibold">Generate All</h4>
-                  <div className="grid h-[262px] grid-cols-[200px_1fr] gap-3.5">
-                    <div>
-                      <div className="mb-1 text-[10.5px] text-muted-foreground">Language</div>
+                <div className="-mx-[18px] -mb-3 h-[calc(100%+12px)] bg-black/40" />
+                <div
+                  data-live="dialog"
+                  className="live-dialog absolute left-[22px] top-[12px] h-[352px] w-[560px] rounded-xl border bg-background px-4 py-3 shadow-2xl"
+                >
+                  <div className="live-config">
+                    <div className="mb-2.5 text-[13.5px] font-semibold">
+                      Generate Code for 3 Requests
+                    </div>
+                    <Label>Language &amp; framework</Label>
+                    <Select live="lang-select">
+                      <span data-live="lang" />
                       <div
-                        data-live="select"
-                        className="relative mb-2.5 flex h-[30px] items-center justify-between rounded-md border bg-card px-2.5"
+                        data-live="lang-menu"
+                        className="live-menu absolute inset-x-0 top-[30px] z-10 rounded-md border bg-background p-1 shadow-xl"
                       >
-                        <span data-live="selected" />
-                        <span className="text-muted-foreground">▾</span>
-                        <div
-                          data-live="menu"
-                          className="live-menu absolute inset-x-0 top-[34px] z-10 rounded-lg border bg-card p-1 shadow-xl"
-                        >
-                          {LIVE_LANGUAGES.map((l) => (
-                            <div
-                              key={l.name}
-                              data-live="option"
-                              className="live-option rounded px-2 py-[5px]"
-                            >
-                              {l.name}
-                            </div>
-                          ))}
-                        </div>
+                        {TARGETS.map((t) => (
+                          <div
+                            key={t.id}
+                            data-live="lang-option"
+                            className="live-option rounded px-2 py-[4px]"
+                          >
+                            {t.label}
+                          </div>
+                        ))}
                       </div>
-                      <div className="mb-1 text-[10.5px] text-muted-foreground">Layout</div>
-                      <div className="mb-2.5 flex h-[30px] items-center rounded-md border bg-card px-2.5">
-                        One class for all
+                    </Select>
+                    <p
+                      data-live="lang-description"
+                      className="mb-2.5 mt-1 min-h-[14px] text-[10px] text-muted-foreground"
+                    />
+                    <Label>Files</Label>
+                    <Select>
+                      <span>One file for all requests</span>
+                    </Select>
+                    <p className="mb-2.5 mt-1 text-[10px] text-muted-foreground">
+                      Every request is a method in one file.
+                    </p>
+                    <div className="mb-3 grid grid-cols-3 gap-3">
+                      <div>
+                        <Label>Test framework</Label>
+                        <Select>
+                          <span>TestNG</span>
+                        </Select>
                       </div>
-                      {["Include assertions", "Secrets from environment", "Build file"].map((o) => (
-                        <div
-                          key={o}
-                          className="my-1.5 flex items-center gap-[7px] text-[11px] text-muted-foreground"
-                        >
+                      <div>
+                        <Label>pom.xml</Label>
+                        <Select live="pom-select">
+                          <span data-live="pom" />
+                          <div
+                            data-live="pom-menu"
+                            className="live-menu absolute inset-x-0 top-[30px] z-10 rounded-md border bg-background p-1 shadow-xl"
+                          >
+                            {LIVE_POM_OPTIONS.map((o) => (
+                              <div
+                                key={o}
+                                data-live="pom-option"
+                                className="live-option rounded px-2 py-[4px]"
+                              >
+                                {o}
+                              </div>
+                            ))}
+                          </div>
+                        </Select>
+                      </div>
+                      <div>
+                        <Label>Java version</Label>
+                        <Select>
+                          <span>11</span>
+                        </Select>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                      {[
+                        "Check the status code",
+                        "Log requests and responses",
+                        "Read secrets from environment variables",
+                      ].map((o) => (
+                        <div key={o} className="flex items-center gap-[7px] text-[11px]">
                           <span className="live-check">✓</span>
                           {o}
                         </div>
                       ))}
                     </div>
-                    <div>
-                      {LIVE_LANGUAGES.map((l) => (
-                        <div key={l.name} data-live="preview" hidden>
-                          <Code code={l.code} className="h-[262px]" />
-                        </div>
-                      ))}
+                    <div className="absolute bottom-3 right-4 flex gap-2">
+                      <Btn ghost>Cancel</Btn>
+                      <Btn live="generate">Generate All</Btn>
                     </div>
                   </div>
-                  <div className="mt-2.5 flex justify-end gap-2">
-                    <Btn ghost>Cancel</Btn>
-                    <Btn live="generate">Generate</Btn>
+
+                  <div className="live-result">
+                    <div className="mb-2 text-[13.5px] font-semibold">Generated Batch Code</div>
+                    <div className="mb-2 flex gap-0.5 border-b">
+                      {LIVE_RESULT_TABS.map((t, i) => (
+                        <span
+                          key={t}
+                          className={`border-b-2 px-2 py-1 text-[10.5px] ${
+                            i === 0
+                              ? "border-primary font-semibold text-foreground"
+                              : "border-transparent text-muted-foreground"
+                          }`}
+                        >
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                    <pre className="m-0 h-[186px] overflow-hidden whitespace-pre rounded-lg bg-code px-3 py-2 font-mono text-[9.5px] leading-[1.6] text-code-foreground">
+                      {tokenize(LIVE_RESULT).map((t, i) =>
+                        t.kind ? (
+                          <span key={i} className={TOKEN_CLASS[t.kind]}>
+                            {t.text}
+                          </span>
+                        ) : (
+                          t.text
+                        )
+                      )}
+                    </pre>
+                    <div className="mt-2 flex gap-1.5">
+                      <Btn ghost>
+                        <Copy className="h-3 w-3" />
+                        Copy redacted
+                      </Btn>
+                      <Btn ghost>
+                        <Download className="h-3 w-3" />
+                        Download
+                      </Btn>
+                      <Btn live="download-all">
+                        <DownloadCloud className="h-3 w-3" />
+                        Download All (.zip)
+                      </Btn>
+                    </div>
+                    <div className="absolute bottom-3 left-4 right-4 flex justify-between">
+                      <Btn ghost>Back to Config</Btn>
+                      <Btn ghost>Close</Btn>
+                    </div>
                   </div>
                 </div>
-              </Page>
-
-              <Page id="result">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <h4 className="text-[14px] font-semibold">Generated tests</h4>
-                  <span className="flex gap-1.5">
-                    <Btn ghost>Copy</Btn>
-                    <Btn live="download-all">Download All (.zip)</Btn>
-                  </span>
-                </div>
-                <div className="mb-2 flex gap-0.5 border-b">
-                  {LIVE_RESULT_TABS.map((t, i) => (
-                    <span
-                      key={t}
-                      className={`border-b-2 px-2.5 py-1.5 text-[11px] ${
-                        i === 0
-                          ? "border-primary font-semibold text-foreground"
-                          : "border-transparent text-muted-foreground"
-                      }`}
-                    >
-                      {t}
-                    </span>
-                  ))}
-                </div>
-                <Code code={LIVE_RESULT} className="h-[250px]" />
               </Page>
 
               {/* The browser's download bubble */}
@@ -480,6 +642,7 @@ export default function Showcase3D() {
               <div
                 data-live="pointer"
                 className="live-pointer absolute left-0 top-0 z-30 h-[18px] w-[18px]"
+                style={{ transform: "translate(520px, 400px)" }}
               >
                 <span className="live-ring" />
                 <svg width="18" height="18" viewBox="0 0 18 18">
@@ -501,6 +664,7 @@ export default function Showcase3D() {
         {POINTS.map((p, i) => (
           <li
             key={p.title}
+            data-on={i === 0 ? "" : undefined}
             className="live-point grid grid-cols-[34px_minmax(0,1fr)] gap-3 rounded-2xl border border-transparent p-3.5"
           >
             <span className="live-num grid h-[34px] w-[34px] place-items-center rounded-[10px] text-sm font-bold">

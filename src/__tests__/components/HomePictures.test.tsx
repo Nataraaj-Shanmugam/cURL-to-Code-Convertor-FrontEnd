@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, within } from "@testing-library/react";
 import HeroStack3D from "@/components/features/home/HeroStack3D";
 import Showcase3D from "@/components/features/home/Showcase3D";
-import { LIVE_CURLS, LIVE_LANGUAGES, tokenize } from "@/components/features/home/liveToolScript";
+import { LIVE_CURLS, LIVE_ZIP, tokenize } from "@/components/features/home/liveToolScript";
+import { TARGETS } from "@/lib/codegen/targets/info";
 import { TARGET_SNIPPETS } from "@/components/features/home/targetSnippets";
 import { HOW_IT_WORKS_STEPS } from "@/components/features/home/HowItWorks";
 import HowItWorksRing, { RING_MS } from "@/components/features/home/HowItWorksRing";
@@ -66,7 +67,10 @@ describe("Home pictures", () => {
       try {
         const { container } = render(<Showcase3D />);
         act(() => vi.advanceTimersByTime(20000));
-        expect(shown(container)).toBe("result");
+        // The Generate dialog showing the generated class, with a full project file picked.
+        expect(shown(container)).toBe("generate");
+        expect(live(container, "dialog")).toHaveAttribute("data-on");
+        expect(live(container, "pom").textContent).toBe("Full project file");
         expect(lit(container)).toBe(2);
         expect(live(container, "pointer")).not.toBeVisible();
         const typed = [...container.querySelectorAll('[data-live="term"]')].map(
@@ -93,27 +97,39 @@ describe("Home pictures", () => {
         for (let t = 0; t < 26000; t += 100) {
           await act(() => vi.advanceTimersByTimeAsync(100));
           const page = shown(container);
-          seen.add(`${page}:${lit(container)}`);
+          const result = live(container, "dialog").hasAttribute("data-on");
+          seen.add(`${page}${result ? "+result" : ""}:${lit(container)}`);
+          seen.add(`path:${live(container, "path").textContent}`);
           if (page === "play" && typedAll()) seen.add("typed");
-          if (page === "generate") seen.add(`lang:${live(container, "selected").textContent}`);
+          if (page === "generate" && !result) {
+            seen.add(`lang:${live(container, "lang").textContent}`);
+            seen.add(`about:${live(container, "lang-description").textContent}`);
+            seen.add(`pom:${live(container, "pom").textContent}`);
+          }
           if (live(container, "download").hasAttribute("data-on"))
             seen.add(`dl:${live(container, "download-state").textContent}`);
         }
         expect([...seen]).toEqual(
           expect.arrayContaining([
             "play:0",
+            "path:playground",
             "typed",
             "batch:0",
+            "path:batch-editor",
             "generate:1",
-            "result:2",
+            "pom:Dependencies only",
+            "pom:Full project file",
+            "generate+result:2",
             "dl:Done",
-            ...LIVE_LANGUAGES.map((l) => `lang:${l.name}`),
+            // The app's own labels and descriptions for every target.
+            ...TARGETS.map((t) => `lang:${t.label}`),
+            ...TARGETS.map((t) => `about:${t.description}`),
           ])
         );
-        // Each language's preview shows only while it is picked.
-        expect(container.querySelectorAll('[data-live="preview"]:not([hidden])')).toHaveLength(1);
+        expect(live(container, "download")).toHaveTextContent(LIVE_ZIP);
       } finally {
         vi.useRealTimers();
+        window.matchMedia = original;
       }
     });
 
@@ -152,6 +168,7 @@ describe("Home pictures", () => {
       } finally {
         vi.useRealTimers();
         swap(originalIO);
+        window.matchMedia = original;
       }
     });
 
