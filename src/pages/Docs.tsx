@@ -271,8 +271,9 @@ export default function Docs() {
                 live code and in both Generate dialogs, so tokens stay out of the code; a{" "}
                 <code>.env.example</code> file lists the names. The tests read each one from an
                 environment variable, or from a <code>.env</code> file in the folder you run them
-                from: copy <code>.env.example</code> to <code>.env</code> and fill in the values.
-                Turn the option off to write the values into the code.
+                from: copy <code>.env.example</code> to <code>.env</code> and fill in the values. A
+                REST Assured method on its own reads only the environment. Turn the option off to
+                write the values into the code.
               </li>
               <li>
                 <strong>Copy redacted</strong> copies the code with secrets masked; use{" "}

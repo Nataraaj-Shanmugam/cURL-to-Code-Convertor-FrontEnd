@@ -189,6 +189,7 @@ jobs:
       - name: Secrets from a .env file
         run: |
           node scripts/targets/run.mjs "$OUT" java-restassured-testng --dotenv -- mvn -q -B test
+          node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo --dotenv -- mvn -q -B test
           node scripts/targets/run.mjs "$OUT" java-httpclient-junit5 --dotenv -- mvn -q -B test
           node scripts/targets/run.mjs "$OUT" playwright-java-junit5 --dotenv -- mvn -q -B test
           node scripts/targets/run.mjs "$OUT" playwright-ts --dotenv -- npx playwright test --reporter=line

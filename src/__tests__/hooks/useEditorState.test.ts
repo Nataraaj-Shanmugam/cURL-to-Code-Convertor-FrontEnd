@@ -23,6 +23,7 @@ describe('parseBodyData (normalisation)', () => {
       '{"amount":10.0}',
       '{"n":1e2}',
       '{"b":1,"2":2}',
+      '{"b":1,"\\u0032":2}',
     ]) {
       const parsed = { ...mockParsedCurl, data: body } as unknown as ParsedCurl;
       expect(parseBodyData(parsed).data).toBe(body);

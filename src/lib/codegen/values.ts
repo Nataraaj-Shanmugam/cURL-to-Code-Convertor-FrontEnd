@@ -271,8 +271,9 @@ export function parseJsonExact(text: string): BodyValue {
  * JavaScript object moves ahead of the others. False for text that is not JSON.
  */
 export function jsonLosesDigits(text: string): boolean {
-  // Cheap pre-check: only a long digit run, a fraction or exponent, or an integer-like key can change.
-  if (!/\d{16}|\d[.eE]|"(?:0|[1-9]\d*)"\s*:/.test(text)) return false;
+  // Cheap pre-check: only a long digit run, a fraction or exponent, or an integer-like key (perhaps written
+  // with \u escapes) can change.
+  if (!/\d{16}|\d[.eE]|"(?:0|[1-9]\d*)"\s*:|\\u/.test(text)) return false;
   let value: BodyValue;
   try {
     value = parseJsonExact(text);

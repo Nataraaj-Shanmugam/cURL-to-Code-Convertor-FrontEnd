@@ -290,10 +290,9 @@ const ENV_HELPER = [
   '                if not sep or entry.startswith("#") or not name.strip():',
   "                    continue",
   "                value = value.strip()",
-  '                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\\"\'":',
-  "                    value = value[1:-1]",
-  "                else:",
-  '                    value = value.split(" #", 1)[0].split("\\t#", 1)[0].strip()',
+  "                # \"quoted\" or 'quoted' (an optional # comment after it), else up to a # comment",
+  '                quoted = re.match(r"^([\\"\'])(.*?)\\1(?:\\s+#.*)?$", value)',
+  '                value = quoted.group(2) if quoted else re.sub(r"(^|\\s+)#.*$", "", value)',
   "                _DOT_ENV[name.strip()] = value",
   "    return _DOT_ENV",
 ];
@@ -325,7 +324,7 @@ export function emit(
   const secrets = testSecrets(tests).length > 0;
 
   const std = [
-    ...(secrets ? ["import os"] : []),
+    ...(secrets ? ["import os", "import re"] : []),
     ...(needs.time ? ["import time"] : []),
     ...(needs.path || secrets ? ["from pathlib import Path"] : []),
     ...(needs.quote ? ["from urllib.parse import quote"] : []),

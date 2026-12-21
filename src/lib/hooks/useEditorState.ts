@@ -26,8 +26,9 @@ const MAX_HISTORY = 50;
 
 // Load-time normalisation: fill in url/base_url/endpoint/query_params the parser left out (see
 // normalizeParsedCurl), and if body data is a JSON string, parse it into an object for node-level
-// editing. A body with a number JavaScript can't hold exactly (a 20-digit id) stays text, so the
-// generated code sends every digit. An empty input stays empty (the editor shows its empty state).
+// editing. A body that a JavaScript object would change stays text (jsonLosesDigits: a 20-digit id,
+// 10.0 or 1e2, an integer-like key moved first), so the generated code sends it exactly as given. An
+// empty input stays empty (the editor shows its empty state).
 export const parseBodyData = (data: ParsedCurl | undefined): ParsedCurl => {
   const raw = JSON.parse(JSON.stringify(data || {})) as ParsedCurl;
   const clone = Object.keys(raw).length > 0 ? normalizeParsedCurl(raw) : raw;
