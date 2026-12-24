@@ -67,6 +67,34 @@ describe("editing a whole object or list of the body", () => {
     expect(document.body.textContent).not.toContain(PASSWORD);
   });
 
+  it("stays editable while a password is typed into it", async () => {
+    const box = await open("address");
+    await user.click(screen.getByRole("button", { name: "Reveal value of address" }));
+    fireEvent.change(box, { target: { value: '{"city": "Chennai", "password": "abc"' } });
+    expect(box).not.toHaveAttribute("readonly");
+    fireEvent.change(box, { target: { value: '{"city": "Chennai", "password": "abc"}' } });
+    expect(save("address")).toBeEnabled();
+    await user.click(save("address"));
+    const list = "tags";
+    await user.click(screen.getByRole("button", { name: `Edit ${list}` }));
+    const tags = screen.getByRole<HTMLTextAreaElement>("textbox", { name: `Value of ${list}` });
+    fireEvent.change(tags, { target: { value: '[{"password": "abc"' } });
+    expect(tags).not.toHaveAttribute("readonly");
+  });
+
+  it("closes an editor left open inside the value, so it can't bring the old text back", async () => {
+    render(<ParsedCurlEditor initialData={parsed} />);
+    await user.click(await screen.findByRole("button", { name: "Edit city" }));
+    await user.click(screen.getByRole("button", { name: "Edit address" }));
+    const reveal = screen.queryByRole("button", { name: "Reveal value of address" });
+    if (reveal) await user.click(reveal);
+    const box = screen.getByRole("textbox", { name: "Value of address" });
+    fireEvent.change(box, { target: { value: '{"city": "Madurai"}' } });
+    await user.click(save("address"));
+    expect(screen.queryByRole("textbox", { name: "Value of city" })).not.toBeInTheDocument();
+    expect(screen.getByText('"Madurai"')).toBeInTheDocument();
+  });
+
   it("masks a secret in text that is not valid JSON too", async () => {
     const box = await open("login");
     const reveal = screen.getByRole("button", { name: "Reveal value of login" });

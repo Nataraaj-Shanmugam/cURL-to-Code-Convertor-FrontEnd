@@ -579,11 +579,13 @@ export function downloadPlan(
   const files = downloadAllFiles(result);
   const kind = projectKind(files);
   const base = (result.serviceName ?? "").trim().replace(/[^\w.-]+/g, "") || "api-tests";
+  // Without a pom.xml the .zip is no project, but its .env.example still asks for a .env file.
+  const ignores = kind ?? (zipName && files.some((f) => f.name.startsWith(".env")) ? "java" : null);
   return {
     zip: zipName ?? (kind ? `${base}.zip` : null),
     files: [
       ...files.map((f) => ({ path: kind === "java" ? projectPath(f) : f.name, content: f.content })),
-      ...(kind ? [{ path: ".gitignore", content: gitignore(kind) }] : []),
+      ...(ignores ? [{ path: ".gitignore", content: gitignore(ignores) }] : []),
     ],
   };
 }

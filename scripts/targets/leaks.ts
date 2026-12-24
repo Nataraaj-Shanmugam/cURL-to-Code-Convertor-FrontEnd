@@ -31,6 +31,7 @@ const FAILURES: Record<string, string> = {
 };
 
 const secrets: string[] = [];
+const atob64 = (text: string): string => Buffer.from(text, "base64").toString("latin1");
 /** A made-up secret, built here so no credential-shaped literal sits in the repository. */
 const made = (kind: string, failure: string): string => {
   const value = ["MADEUP", kind, failure].join("-");
@@ -55,6 +56,41 @@ const curls: Array<[string, string]> = Object.entries(FAILURES).flatMap(([failur
     ],
   ] as Array<[string, string]>;
 });
+// Secrets in the body, which are written into the test.
+const written = new Set<string>();
+const inTest = (kind: string): string => {
+  const value = made(kind, "body");
+  written.add(value);
+  return value;
+};
+curls.push(
+  [
+    "bodyForm",
+    `curl 'http://localhost:9/token' -d 'grant_type=password&username=bob&password=${inTest("formlogin")}&client_secret=${inTest("client")}'`,
+  ],
+  [
+    "bodyJson",
+    `curl 'http://localhost:9/login' -H 'Content-Type: application/json' -d '{"user":"bob","password":"${inTest("jsonlogin")}"}'`,
+  ],
+  [
+    "bodyPart",
+    `curl 'http://localhost:9/up' -F 'data={"password":"${inTest("part")}"};type=application/json'`,
+  ],
+  [
+    "refererUrl",
+    `curl 'http://localhost:8787/orders' -H 'Referer: https://r.example/?token=${inTest("referer")}'`,
+  ],
+  // The server sends it back to the same address, for ever.
+  [
+    "redirectLoop",
+    `curl -L --max-time 20 'http://localhost:8787/redirect?api_key=${made("query", "redirect")}'`,
+  ],
+  [
+    "brokenToken",
+    `curl 'http://localhost:9/orders' -H 'Authorization: Bearer ${made("bearer", "broken")}'`,
+  ],
+  ["newlineToken", `curl 'http://localhost:9/orders' -H 'X-Api-Key: ${made("apikey", "newline")}'`]
+);
 // A proxy that is down, with a sign-in of its own.
 curls.push([
   "proxyRefused",
@@ -81,7 +117,47 @@ const PROJECTS: Array<{ dir: string } & Partial<BatchSettings>> = [
   },
   { dir: "playwright-ts", target: "playwright-ts" },
   { dir: "python-pytest", target: "python-pytest" },
+  // "Secrets as environment variables" off: they are all written into the tests, and still not printed. Playwright
+  // TypeScript is left out, since its reports quote the lines of the test that failed.
+  {
+    dir: "java-restassured-inline",
+    target: "java-restassured",
+    javaVersion: "17",
+    pom: "full",
+    secretsAsEnv: false,
+  },
+  {
+    dir: "java-httpclient-inline",
+    target: "java-httpclient",
+    javaVersion: "17",
+    secretsAsEnv: false,
+  },
+  {
+    dir: "playwright-java-inline",
+    target: "playwright-java",
+    javaVersion: "17",
+    secretsAsEnv: false,
+  },
+  { dir: "python-pytest-inline", target: "python-pytest", secretsAsEnv: false },
 ];
+
+/** Secrets of the requests that get an answer, with the wrong status: the test's own assertion fails. */
+const answered = new Set(
+  secrets.filter((s) => /wrongStatus|referer/.test(s) || /wrongStatus/.test(atob64(s)))
+);
+/**
+ * Secrets that a report shows because it quotes the lines of the test that failed, as every pytest and Playwright
+ * TypeScript report does. The generator warns about secrets written in a test.
+ */
+const quoted = (dir: string, secret: string): boolean => {
+  // python-pytest also runs with --full-trace, which quotes every line; python-pytest-inline covers the plain run.
+  if (dir === "playwright-ts" || dir === "python-pytest") return written.has(secret);
+  return dir === "python-pytest-inline" && answered.has(secret);
+};
+
+/** What a variable set from a file or by a broken copy holds: a line break at the end, or inside. */
+const damaged = (value: string): string =>
+  value.endsWith("newline") ? `${value}\n` : value.endsWith("broken") ? `${value}\nrest` : value;
 
 for (const { dir, ...settings } of PROJECTS) {
   const job: BatchJob = {
@@ -108,7 +184,18 @@ for (const { dir, ...settings } of PROJECTS) {
   }
   writeFileSync(
     join(out, dir, "env.json"),
-    JSON.stringify(Object.fromEntries(registry.map((s) => [s.env, s.value])), null, 2)
+    JSON.stringify(Object.fromEntries(registry.map((s) => [s.env, damaged(s.value)])), null, 2)
+  );
+  writeFileSync(
+    join(out, dir, "leaks.json"),
+    JSON.stringify(
+      {
+        secrets: secrets.filter((s) => !quoted(dir, s)),
+        tests: curls.map(([name]) => name),
+      },
+      null,
+      2
+    )
   );
   // Playwright writes the reports a CI service would keep, after the project's own reporters.
   if (dir === "playwright-ts")
@@ -127,7 +214,3 @@ export default {
 `
     );
 }
-writeFileSync(
-  join(out, "leaks.json"),
-  JSON.stringify({ secrets, tests: curls.map(([name]) => name) }, null, 2)
-);

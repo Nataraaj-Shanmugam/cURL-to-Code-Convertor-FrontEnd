@@ -204,7 +204,9 @@ jobs:
           node scripts/targets/leaks.mjs "$OUT/leaks" playwright-ts -- npx playwright test -c all-reports.config.ts
           node scripts/targets/leaks.mjs "$OUT/leaks" python-pytest -- python -m pytest --junitxml=reports/junit.xml
           node scripts/targets/leaks.mjs "$OUT/leaks" python-pytest -- python -m pytest --full-trace --showlocals
-          for p in playwright-java playwright-java-junit5 java-restassured java-restassured-junit5 java-httpclient; do
+          node scripts/targets/leaks.mjs "$OUT/leaks" python-pytest-inline -- python -m pytest --junitxml=reports/junit.xml
+          for p in playwright-java playwright-java-junit5 playwright-java-inline java-restassured java-restassured-junit5 \
+            java-restassured-inline java-httpclient java-httpclient-inline; do
             node scripts/targets/leaks.mjs "$OUT/leaks" "$p" -- mvn -q -B test
           done
 

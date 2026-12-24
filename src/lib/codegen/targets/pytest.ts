@@ -2,14 +2,15 @@
  * Python API tests with pytest and requests: one test module with a test function per request, and a
  * requirements.txt to install the two libraries.
  */
-import { hasSecret, valText, type RequestModel, type Val } from "../model";
+import type { RequestModel, Val } from "../model";
 import {
   MAX_LITERAL_VALUES,
   baseName,
   countValues,
   envFile,
   fileBodyWarning,
-  isSecretHeader,
+  loggedHeader,
+  loggedRequest,
   literal,
   modelWarnings,
   numbersFitPython,
@@ -214,7 +215,9 @@ function emitTest(
     args.push(`${O}allow_redirects=False,  # curl follows redirects only with -L`);
 
   if (m.connectMs || m.maxMs) {
-    const connect = m.connectMs ? seconds(m.connectMs) : "None";
+    // --max-time covers connecting too.
+    const connectMs = Math.min(m.connectMs || Infinity, m.maxMs || Infinity);
+    const connect = seconds(connectMs);
     const read = m.maxMs ? seconds(m.maxMs) : "None";
     args.push(`${O}timeout=(${connect}, ${read}),  # --connect-timeout, --max-time`);
     if (m.maxMs)
@@ -245,12 +248,9 @@ function emitTest(
   if (opts.logging) {
     add(
       `${I}# Log the request and the response (secret header values are not printed)`,
-      `${I}print(${pyString(`${m.method} ${m.baseUrl}${m.endpoint}`)})`
+      `${I}print(${pyString(loggedRequest(m))})`
     );
-    for (const [hn, value] of headers)
-      add(
-        `${I}print(${pyString(`${hn}: ${isSecretHeader(hn) || hasSecret(value) ? "****" : valText(value)}`)})`
-      );
+    for (const [hn, value] of headers) add(`${I}print(${pyString(loggedHeader(hn, value))})`);
     add(`${I}print("Status:", response.status_code)`, `${I}print("Response:", response.text)`, "");
   }
   if (opts.assertStatus)
@@ -271,7 +271,8 @@ const ENV_HELPER = [
   "    value = os.environ.get(name) or _dot_env().get(name)",
   "    if not value:",
   '        raise RuntimeError(f"Set the {name} environment variable or add it to a .env file")',
-  "    return value",
+  "    # A line break at the end comes from the file or command that set it, and no header can carry one.",
+  '    return value.rstrip("\\r\\n")',
   "",
   "",
   "_DOT_ENV = None",

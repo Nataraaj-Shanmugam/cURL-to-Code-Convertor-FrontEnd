@@ -112,7 +112,9 @@ function JsonEditor({ errorId, label, keyPath, text, problem, onChange }: JsonEd
   } catch {
     masked = redactText(text, { placeholder: MASK });
   }
-  const hidden = masked !== text && !revealed;
+  // Decided when the editor opens: typing a password into it must not turn the box read-only half way.
+  const [hadSecrets] = useState(masked !== text);
+  const hidden = hadSecrets && !revealed;
   return (
     <div className="space-y-1 py-1">
       <div className="flex items-start gap-2">
@@ -127,7 +129,7 @@ function JsonEditor({ errorId, label, keyPath, text, problem, onChange }: JsonEd
           aria-describedby={problem !== null || hidden ? errorId : undefined}
           className="font-mono text-xs"
         />
-        {masked !== text && (
+        {hadSecrets && (
           <RevealToggle
             label={label}
             revealed={revealed}
@@ -135,16 +137,17 @@ function JsonEditor({ errorId, label, keyPath, text, problem, onChange }: JsonEd
           />
         )}
       </div>
-      {problem !== null ? (
-        <p id={errorId} role="alert" className="text-xs text-destructive">
-          {problem}
-        </p>
-      ) : (
-        hidden && (
-          <p id={errorId} className="text-xs text-muted-foreground">
-            Reveal the hidden values to edit this.
-          </p>
-        )
+      {(problem !== null || hidden) && (
+        <div id={errorId} className="text-xs">
+          {problem !== null && (
+            <p role="alert" className="text-destructive">
+              {problem}
+            </p>
+          )}
+          {hidden && (
+            <p className="text-muted-foreground">Reveal the hidden values to edit this.</p>
+          )}
+        </div>
       )}
     </div>
   );

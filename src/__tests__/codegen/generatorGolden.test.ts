@@ -7,7 +7,7 @@
  * - the class has no "_Test" suffix;
  * - timeouts use the parameter names in place of the deprecated CoreConnectionPNames constants;
  * - the request disables redirects unless -L, sends -x proxies, configures the method snippet's timeouts
- *   and hides secret headers from the log (these blocks are removed here and tested on their own);
+ *   and hides secrets from the log (these blocks are removed here and tested on their own);
  * - the method snippet sets the base URI and -k on the RequestSpecification (3.0 did that in the UI);
  * - multipart text parts keep their ;type=;
  * - there is no retry loop, and no Excel or Faker dependency in the pom (the app never offered them);
@@ -126,6 +126,11 @@ function normaliseNew(code: string): string {
     .replace(
       /RequestSpecification request = RestAssured\.given\(\)[^;]*;/,
       "RequestSpecification request = RestAssured.given();"
+    )
+    .replace(
+      // 3.2.1 leaves secrets out of the request log.
+      /request(?:\.log\(\)\.(?:method|uri|headers|cookies|body)\(\))+;/,
+      "request.log().all();"
     )
     .replace(
       /request\.multiPart\(("(?:\\.|[^"\\])*"), ("(?:\\.|[^"\\])*"), "(?:\\.|[^"\\])*"\);/g,

@@ -243,10 +243,40 @@ describe("secrets as environment variables", () => {
     expect(code(form, { secretsAsEnv: true })).toContain(
       "request.log().method().log().uri().log().headers().log().cookies();"
     );
-    expect(code(form, { secretsAsEnv: false })).toContain("request.log().all();");
+    expect(code(form, { secretsAsEnv: false })).not.toContain(".log().all();\n\n        // Execute");
     expect(code("curl https://api.example.com/up -F note=hi", { secretsAsEnv: true })).toContain(
       "request.log().all();"
     );
+  });
+
+  it.each([
+    ["a form login", "-d 'grant_type=password&username=bob&password=pw-123456'"],
+    ["a JSON login", `-H 'Content-Type: application/json' -d '{"user":"bob","password":"pw-123456"}'`],
+    ["a JSON part", `-F 'data={"password":"pw-123456"};type=application/json'`],
+    ["an XML body", "-H 'Content-Type: application/xml' -d '<a><password>pw-123456</password></a>'"],
+  ])("leaves the body out of the log for %s, wherever its secrets are written", (_name, options) => {
+    for (const secretsAsEnv of [true, false]) {
+      const out = code(`curl https://api.example.com/login ${options}`, { secretsAsEnv });
+      expect(out).toContain("request.log().method().log().uri().log().headers().log().cookies();");
+      expect(out).not.toContain("request.log().all()");
+    }
+  });
+
+  it("hides secrets from the log when they are written in the test", () => {
+    const inline = (options: string) => code(`curl ${options}`, { secretsAsEnv: false });
+    const headers = inline("https://a.io -H 'Authorization: Bearer x' -H 'Referer: https://r.io/?token=abc' -H 'X-Page: 1'");
+    expect(headers).toContain('.blacklistHeader("Authorization", "Referer")');
+    expect(inline("https://a.io -u bob:pw")).toContain('.blacklistHeader("Authorization")');
+    expect(inline("'https://a.io?api_key=k&page=1'")).toContain("request.log().method().log().headers()");
+    expect(inline("https://a.io -b 'session_id=abc'")).toContain(".log().uri().log().headers().log().body();");
+    expect(inline("'https://a.io?page=1' -b theme=dark")).toContain("request.log().all();");
+  });
+
+  it("follows a redirect to the same address, whose refusal would print the secret in it", () => {
+    const circular = "request.redirects().allowCircular(true);";
+    expect(code("curl -L 'https://a.io/r?api_key=k'", { secretsAsEnv: true })).toContain(circular);
+    expect(code("curl -L 'https://a.io/r?page=1'", { secretsAsEnv: true })).not.toContain(circular);
+    expect(code("curl 'https://a.io/r?api_key=k'", { secretsAsEnv: true })).not.toContain(circular);
   });
 
   it("writes secrets into the code by default", () => {

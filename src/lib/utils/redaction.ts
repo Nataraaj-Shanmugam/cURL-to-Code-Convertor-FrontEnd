@@ -1078,11 +1078,15 @@ const CONFIG_SECTIONS = new Set([
   "mail_config",
 ]);
 
-function redactKeyedRecord(value: unknown, sub: Sub): unknown {
+function redactKeyedRecord(value: unknown, sub: Sub, opts: RedactOptions): unknown {
   if (!isPlainObject(value)) return clone(value);
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value))
-    out[k] = isSecretName(k) ? mapLeaves(v, sub) : clone(v);
+  for (const [k, v] of Object.entries(value)) {
+    if (isSecretName(k)) out[k] = mapLeaves(v, sub);
+    // A value can be a document of its own: -F 'data={"password":"..."}'.
+    else if (typeof v === "string" && /^\s*[{[<]/.test(v)) out[k] = redactBodyString(v, opts);
+    else out[k] = clone(v);
+  }
   return out;
 }
 
@@ -1223,7 +1227,7 @@ function redactSectionByName(key: string, value: unknown, opts: RedactOptions): 
       out[name] = isSecretCookie(name, v) ? mapLeaves(v, sub) : clone(v);
     return out;
   }
-  if (key === "query_params" || key === "form_data") return redactKeyedRecord(value, sub);
+  if (key === "query_params" || key === "form_data") return redactKeyedRecord(value, sub, opts);
   if (key === "data" || key === "raw_data" || key === "data_raw") {
     if (typeof value === "string") return redactBodyString(value, opts);
     return redactJsonValue(value, sub, opts);
@@ -1474,7 +1478,7 @@ export function countRedactions(value: unknown): number {
 }
 
 /** Backend bookkeeping fields: copies of the body, never shown or edited, so they never need re-entry. */
-export const INTERNAL_FIELDS: readonly string[] = ["data_raw", "data_type", "form_data_literal"];
+export const INTERNAL_FIELDS: readonly string[] = ["data_raw", "data_type", "form_data_literal", "data_binary_files"];
 
 /** Redactions in the fields the user can see and edit (internal copies of the body are not counted). */
 export function countVisibleRedactions(parsed: unknown): number {

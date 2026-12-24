@@ -4,6 +4,7 @@
  * when asked, with secret values replaced by environment variables.
  */
 import type { DataFormat, ParsedCurl } from "@/types/curl";
+import { FORM_MODIFIERS } from "@/lib/curl/formField";
 import { isInsecureCurl } from "@/lib/utils/insecureFlag";
 import {
   isSecretCookie,
@@ -235,7 +236,7 @@ function fileSpec(spec: unknown): { path: string; mime: string | null } {
     const m = s.type || s.content_type || s.mime_type;
     mime = m ? pyText(m) : null;
   } else {
-    const [first = "", ...modifiers] = pyText(spec).split(";");
+    const [first = "", ...modifiers] = pyText(spec).split(FORM_MODIFIERS);
     path = first;
     for (const modifier of modifiers) {
       const eq = modifier.indexOf("=");
@@ -540,7 +541,7 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     const keys = secretBodyKeys(body, form);
     if (keys.length)
       warnings.push(
-        `The request body holds ${keys.map((k) => `'${k}'`).join(", ")}, written into the test as given. Move ${keys.length > 1 ? "these values" : "this value"} to test data or an environment variable before you commit the test.`
+        `The request body holds ${keys.map((k) => `'${k}'`).join(", ")}, written into the test as given. Move ${keys.length > 1 ? "these values" : "this value"} to test data or an environment variable before you commit the test or share its reports, which can quote it.`
       );
   }
 

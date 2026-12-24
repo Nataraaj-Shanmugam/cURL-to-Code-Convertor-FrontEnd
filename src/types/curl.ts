@@ -18,6 +18,8 @@ export interface ParsedCurl {
   form_data_types?: Record<string, string>;
   /** Names of `--form-string` fields: their value is text even when it starts with `@` or `<`. */
   form_data_literal?: string[];
+  /** Body files sent byte for byte (--data-binary @file, --json @file); -d @file drops their line breaks. */
+  data_binary_files?: string[];
   form_files?: Record<string, string>;
   form_file_types?: Record<string, string>;
   cookies?: Record<string, unknown>;

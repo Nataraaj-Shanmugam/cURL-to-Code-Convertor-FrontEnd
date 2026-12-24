@@ -1,4 +1,5 @@
 import type { ParsedCurl } from "@/types/curl";
+import { fileFieldText, FORM_MODIFIERS, textField } from "@/lib/curl/formField";
 import { buildFullUrl } from "@/lib/utils/urlBuilder";
 import { isInsecureCurl } from "@/lib/utils/insecureFlag";
 
@@ -119,25 +120,24 @@ function limitOf(parsed: ParsedCurl, names: readonly string[]): string | undefin
 
 const FILE_MARKER = /^\[File contents: ([^\]\n]+)\]$/;
 
-/**
- * One multipart field as curl's own option. --form-string takes the value as typed, so it carries the text that -F
- * would read as a file name (`@`, `<`), as a modifier (`;type=`) or without its outer spaces.
- */
+/** One multipart field as curl's own option. */
 function formField(parsed: ParsedCurl, name: string, value: unknown): string {
   const text = isBlank(value) ? "" : String(value);
   const literal = Array.isArray(parsed.form_data_literal) && parsed.form_data_literal.includes(name);
   const type = parsed.form_data_types?.[name];
   const file = literal ? null : FILE_MARKER.exec(text);
-  const field = file ? `${name}=<${file[1]}` : `${name}=${text}`;
-  const special = /^</.test(text) || /;(?:type|filename|headers|encoder)=/.test(text) || text !== text.trim();
-  if (literal || (special && !type)) return `--form-string ${shellEscape(field)}`;
-  return `-F ${shellEscape(type ? `${field};type=${type}` : field)}`;
+  if (file) return `-F ${shellEscape(fileFieldText(name, file[1]!, type, "<"))}`;
+  // Unless marked as literal, a value that starts with @ is a file, as in the generated tests.
+  if (!literal && text.startsWith("@")) return fileField(parsed, name, text.slice(1));
+  const { field, literal: asTyped } = textField(name, text, type);
+  return `${asTyped ? "--form-string" : "-F"} ${shellEscape(field)}`;
 }
 
 function fileField(parsed: ParsedCurl, name: string, value: unknown): string {
-  const type = parsed.form_file_types?.[name];
-  const path = String(value ?? "");
-  return `-F ${shellEscape(`${name}=@${path}${type && !path.includes(";type=") ? `;type=${type}` : ""}`)}`;
+  // The path can carry its type (`photo.png;type=image/png`), typed in the editor.
+  const [path = "", ...modifiers] = String(value ?? "").split(FORM_MODIFIERS);
+  const field = fileFieldText(name, path, modifiers.length ? undefined : parsed.form_file_types?.[name]);
+  return `-F ${shellEscape([field, ...modifiers].join(";"))}`;
 }
 
 /**
@@ -153,7 +153,8 @@ function dataOptions(parsed: ParsedCurl, body: string): string[] {
     .filter((piece) => piece !== "")
     .map((piece) => {
       const file = FILE_MARKER.exec(piece);
-      return file ? `-d ${shellEscape(`@${file[1]}`)}` : asText(piece.replace(/^&/, ""));
+      const option = file && parsed.data_binary_files?.includes(file[1]!) ? "--data-binary" : "-d";
+      return file ? `${option} ${shellEscape(`@${file[1]}`)}` : asText(piece.replace(/^&/, ""));
     });
 }
 
@@ -197,7 +198,7 @@ export function reconstructCurl(parsed: ParsedCurl): string {
   // `-d`/`-F` make cURL switch to POST on their own, so any other method has to be said out loud.
   // A GET that carries a body must stay a GET.
   if (method === "HEAD" && !hasBody) parts.push("-I");
-  else if (method !== "GET" || hasBody) parts.push(`-X ${method}`);
+  else if (method !== "GET" || hasBody) parts.push(`-X ${/^[A-Z]+$/.test(method) ? method : shellEscape(method)}`);
 
   // Transfer options that change what is sent / how it is followed
   if (isInsecureCurl(parsed)) parts.push("-k");

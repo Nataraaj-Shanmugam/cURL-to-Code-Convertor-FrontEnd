@@ -29,6 +29,10 @@ function request(parsed: ParsedCurl): unknown {
   for (const key of ["transfer_config", "network_config"])
     if (copy[key] && !Object.keys(copy[key]).length) delete copy[key];
   if ((copy.data as unknown) === "") delete copy.data;
+  // --form-string is only a way to write a value, unless the value starts like a file name.
+  const literal = (parsed.form_data_literal ?? []).filter((n) => /^[@<]/.test(String(parsed.form_data?.[n])));
+  delete copy.form_data_literal;
+  if (literal.length) copy.form_data_literal = { ...literal };
   return copy;
 }
 
@@ -59,8 +63,44 @@ describe("the rebuilt cURL is the same request", () => {
     "curl -x http://u:pw@px:8080 -U other:pw2 --noproxy localhost -A 'My/1.0' -e https://ref.io --connect-timeout 1.5 -m 30 https://a.io",
     "curl --cert client.pem:pw --key client.key --cacert ca.pem https://a.io",
     "curl -b cookies.txt --retry 3 https://a.io",
+    `curl https://a.io -F 'a="red; green"' -F 'b="say \\"hi\\" \\\\ bye";type=text/plain' -F 'c="@me"' -F 'd=@"x;y,z.png";type=image/png'`,
+    "curl https://a.io --data-binary @photo.png -H 'Content-Type: image/png'",
+    "curl https://a.io -d @a.txt --data-binary @b.bin",
+    "curl https://a.io --json @order.json",
   ])("%s", (command) => {
     const parsed = parseCurl(command);
     expect(request(parseCurl(reconstructCurl(parsed)))).toEqual(request(parsed));
+  });
+
+  it.each([
+    ["red; green; blue", undefined, "--form-string 'v=red; green; blue'"],
+    ['"hi" there', undefined, `--form-string 'v="hi" there'`],
+    ["<b>hi</b>", "text/html", `-F 'v="<b>hi</b>";type=text/html'`],
+    ['a "b"; \\', "text/plain", `-F 'v="a \\"b\\"; \\\\";type=text/plain'`],
+    ["plain", "text/plain", "-F 'v=plain;type=text/plain'"],
+  ])("writes the form value %s so that curl sends all of it", (value, type, option) => {
+    const parsed = {
+      method: "POST",
+      url: "https://a.io",
+      base_url: "https://a.io",
+      endpoint: "/",
+      form_data: { v: value },
+      ...(type ? { form_data_types: { v: type } } : {}),
+    } as unknown as ParsedCurl;
+    const curl = reconstructCurl(parsed);
+    expect(curl).toContain(option);
+    expect(parseCurl(curl).form_data).toEqual({ v: value });
+  });
+
+  it("sends a file byte for byte when the command did", () => {
+    const copy = (curl: string) => reconstructCurl(parseCurl(curl));
+    expect(copy("curl https://a.io --data-binary @a.png")).toContain("--data-binary '@a.png'");
+    expect(copy("curl https://a.io --json @a.json")).toContain("--data-binary '@a.json'");
+    expect(copy("curl https://a.io -d @a.txt")).toContain("-d '@a.txt'");
+  });
+
+  it("quotes a method the shell would read as something else", () => {
+    expect(reconstructCurl(parseCurl("curl https://a.io -X 'GET>FILE;'"))).toContain("-X 'GET>FILE;'");
+    expect(reconstructCurl(parseCurl("curl https://a.io -X PATCH"))).toContain("-X PATCH");
   });
 });

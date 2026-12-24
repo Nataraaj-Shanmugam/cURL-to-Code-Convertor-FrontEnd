@@ -84,7 +84,7 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 - When a request gets no answer (connection refused, unknown host, bad certificate, timeout), the generated
   test fails with the reason only, so the headers and their secrets stay out of the output and the reports.
   Playwright's HTML report needs a small reporter for that (`hide-secrets.ts`, loaded by the generated
-  `playwright.config.ts`): add reporters there, since `--reporter` on the command line replaces it.
+  `playwright.config.ts`): add reporters there, since `--reporter` on the command line replaces it, and copy the file too when you move a test into another project.
 - Client and CA certificates (`--cert`, `--key`, `--cacert`) are not written into the test; a warning says so.
 - Generation is blocked while the request still contains redacted values (see below).
 

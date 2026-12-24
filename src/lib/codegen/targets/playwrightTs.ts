@@ -4,14 +4,15 @@
  * keeps secrets out of the reports.
  */
 import { toCamelCase } from "../java";
-import { hasSecret, valText, type RequestModel, type Val } from "../model";
+import type { RequestModel, Val } from "../model";
 import {
   MAX_LITERAL_VALUES,
   baseName,
   countValues,
   envFile,
   fileBodyWarning,
-  isSecretHeader,
+  loggedHeader,
+  loggedRequest,
   kebabCase,
   literal,
   modelWarnings,
@@ -203,12 +204,10 @@ function emitTest(
   if (opts.logging) {
     add(
       `${I}// Log the request and the response (secret header values are not printed)`,
-      `${I}console.log(${tsString(`${m.method} ${m.baseUrl}${m.endpoint}`)});`
+      `${I}console.log(${tsString(loggedRequest(m))});`
     );
     for (const [name, value] of headers)
-      add(
-        `${I}console.log(${tsString(`${name}: ${isSecretHeader(name) || hasSecret(value) ? "****" : valText(value)}`)});`
-      );
+      add(`${I}console.log(${tsString(loggedHeader(name, value))});`);
     add(
       `${I}console.log("Status:", response.status());`,
       `${I}console.log("Response:", await response.text());`,
@@ -238,7 +237,8 @@ const ENV_HELPER = [
   "function env(name: string): string {",
   "  const value = process.env[name] || dotEnv()[name];",
   "  if (!value) throw new Error(`Set the ${name} environment variable or add it to a .env file`);",
-  "  return value;",
+  "  // A line break at the end comes from the file or command that set it, and no header can carry one.",
+  '  return value.replace(/[\\r\\n]+$/, "");',
   "}",
   "",
   "let dotEnvValues: Record<string, string> | undefined;",
@@ -269,6 +269,8 @@ const SEND_HELPER = [
   "/**",
   " * Sends the request. When no answer comes (connection refused, unknown host, bad certificate, timeout), the",
   " * test fails with the reason only: Playwright's own error also lists the request's headers, secrets included.",
+  " * Its HTML report shows that error too, unless hide-secrets.ts is the first reporter in playwright.config.ts:",
+  " * copy that file as well when you copy this test into another project.",
   " */",
   "async function send(",
   "  request: APIRequestContext,",
@@ -393,7 +395,7 @@ export function emit(
       name: "hide-secrets.ts",
       content: HIDE_SECRETS,
       language: "typescript",
-      hint: "Keeps tokens, cookies and passwords out of the reports when a request gets no answer. playwright.config.ts loads it.",
+      hint: "Keeps tokens, cookies and passwords out of the reports when a request gets no answer. If you copy the test into a project of your own, copy this file too and list it first under reporter.",
     },
   ];
   const env = envFile(tests);

@@ -83,7 +83,7 @@ describe("request model", () => {
       `curl -X POST https://api.example.com/u -H 'Content-Type: application/json' -d '{"user":{"password":"p"},"list":[{"api_key":"k"}],"n":1}'`
     );
     expect(json.warnings).toContain(
-      "The request body holds 'password', 'api_key', written into the test as given. Move these values to test data or an environment variable before you commit the test."
+      "The request body holds 'password', 'api_key', written into the test as given. Move these values to test data or an environment variable before you commit the test or share its reports, which can quote it."
     );
     const form = env(
       "curl -X POST https://api.example.com/u -d 'client_secret=s&bad=%E0%A4&page=1'"

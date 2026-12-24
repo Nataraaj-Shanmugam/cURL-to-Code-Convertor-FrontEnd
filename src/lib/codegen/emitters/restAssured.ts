@@ -14,7 +14,21 @@ import {
   javaString,
   sanitizeJavaName,
 } from "../java";
-import { hasSecret, type Body, type RequestModel, type SecretPart, type Val } from "../model";
+import {
+  isSecretCookie,
+  isSecretName,
+  redactBodyString,
+  redactHeaderValue,
+  redactUrlString,
+} from "@/lib/utils/redaction";
+import {
+  hasSecret,
+  valText,
+  type Body,
+  type RequestModel,
+  type SecretPart,
+  type Val,
+} from "../model";
 import { formatPojoOutput, generatePojo, PojoError, type PojoClassSchema } from "../pojo";
 import {
   BodyObject,
@@ -266,17 +280,36 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       .map((p) => (typeof p === "string" ? javaString(p) : locals.get((p as SecretPart).env)!))
       .join(" + ");
   };
-  const secretHeaders = model.headers.filter(([, v]) => hasSecret(v)).map(([n]) => n);
+  // What the request log must not show. Judged by names and values, since secrets can be written in the test: the
+  // ones in a body always are, the others when "secrets as environment variables" is off.
+  const secretText = (text: string) => redactBodyString(text) !== text;
+  const secretHeaders = model.headers
+    .filter(([n, v]) => hasSecret(v) || redactHeaderValue(n, valText(v)) !== valText(v))
+    .map(([n]) => n);
   // A bearer token, or a Basic password read from the environment, travels in the Authorization header.
-  const basicSecret = model.auth?.type === "basic" && hasSecret(model.auth.password);
+  const basicSecret = model.auth?.type === "basic" && valText(model.auth.password) !== "";
   if (
-    ((model.bearer && hasSecret(model.bearer)) || basicSecret) &&
+    (model.bearer || basicSecret) &&
     !secretHeaders.some((h) => h.toLowerCase() === "authorization")
   )
     secretHeaders.push("Authorization");
-  const secretQuery = model.query.some(([, v]) => hasSecret(v));
-  const secretCookies = model.cookies.some(([, v]) => hasSecret(v));
-  const secretPart = model.parts.some((p) => p.kind === "text" && hasSecret(p.value));
+  const address = model.baseUrl + model.endpoint;
+  const secretUrl =
+    redactUrlString(address) !== address ||
+    model.query.some(([n, v]) => {
+      const pair = `?${encodeURIComponent(n)}=${encodeURIComponent(valText(v))}`;
+      return hasSecret(v) || redactUrlString(pair) !== pair;
+    });
+  const secretCookies = model.cookies.some(
+    ([n, v]) => hasSecret(v) || isSecretCookie(n, valText(v))
+  );
+  const secretBody =
+    (model.body.kind === "text" && secretText(model.body.text)) ||
+    model.parts.some(
+      (p) =>
+        p.kind === "text" &&
+        (hasSecret(p.value) || isSecretName(p.name) || secretText(valText(p.value)))
+    );
 
   const lines: string[] = [];
   const add = (...l: string[]) => lines.push(...l);
@@ -613,6 +646,13 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
         `${I}${target}redirects().max(${model.maxRedirects});`,
         ""
       );
+    if (model.followRedirects && secretUrl)
+      out.push(
+        `${I}// A redirect back to the same address counts as one more redirect, as in curl. Refusing it would print the`,
+        `${I}// address, secret included.`,
+        `${I}${target}redirects().allowCircular(true);`,
+        ""
+      );
     return out;
   }
 
@@ -771,15 +811,15 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
   }
 
   function requestLogLines(): { spec: string; fluent: string } {
-    if (!secretQuery && !secretCookies && !secretPart)
+    if (!secretUrl && !secretCookies && !secretBody)
       return { spec: "request.log().all();", fluent: ".log().all()" };
-    // log().all() would print the secret query string, cookies or form field: log the other parts only.
+    // log().all() would print the secret in the address, the cookies or the body: log the other parts only.
     const parts = [
       "method",
-      ...(secretQuery ? [] : ["uri"]),
+      ...(secretUrl ? [] : ["uri"]),
       "headers",
       ...(secretCookies ? [] : ["cookies"]),
-      ...(secretPart ? [] : ["body"]),
+      ...(secretBody ? [] : ["body"]),
     ];
     const chain = parts.map((p) => `.log().${p}()`).join("");
     return { spec: `request${chain};`, fluent: chain };

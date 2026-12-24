@@ -183,7 +183,9 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
       const segments = toSegments(path);
       const id = encodePath(segments);
       if (!editing[id]) {
-        setEditing({ ...editing, [id]: true });
+        // An editor left open inside this value would come back with its old text and undo what is saved here.
+        const open = Object.entries(editing).filter(([other]) => !other.startsWith(`${id}.`));
+        setEditing({ ...Object.fromEntries(open), [id]: true });
         setEditedValues({ ...editedValues, [id]: currentValue });
         return;
       }

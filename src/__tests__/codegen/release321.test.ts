@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { buildRequestModel } from "@/lib/codegen/model";
 import { parseCurl } from "@/lib/curl/parser";
+import { redactParsedCurl } from "@/lib/utils/redaction";
 import { countPostmanChecks } from "@/lib/parsers/postmanParser";
 import type { PostmanCollection } from "@/types/import";
 
@@ -38,6 +39,48 @@ describe("--form-string", () => {
     expect(parseCurl("curl https://a.io --form-string x").warnings).toEqual([
       "Invalid form entry format: x",
     ]);
+  });
+});
+
+describe("-F values", () => {
+  const parse = (options: string) => parseCurl(`curl https://a.io ${options}`);
+
+  it("are read as curl reads them: quoted, or up to the first semicolon", () => {
+    const parsed = parse(`-F 'a="x;y"' -F 'b=red; green' -F 'c="@me"' -F 'd=@"q;r.png";type=image/png'`);
+    expect(parsed.form_data).toEqual({ a: "x;y", b: "red", c: "@me" });
+    expect(parsed.form_data_literal).toEqual(["c"]);
+    expect(parsed.form_files).toEqual({ d: "q;r.png" });
+    expect(parsed.warnings).toEqual([
+      `The form field 'b' ends at its first ";", as in curl. Use --form-string to send the whole text.`,
+    ]);
+    expect(buildRequestModel(parsed, { secrets: "env" }).parts[3]).toMatchObject({ path: "q;r.png", mime: "image/png" });
+  });
+
+  it("say what is lost when a name is repeated or a file is renamed", () => {
+    const { warnings, form_files } = parse("-F f=@a.txt -F f=@b.txt -F f=@c.txt -F 'g=@d.txt;filename=e.txt'");
+    expect(form_files).toEqual({ f: "c.txt", g: "d.txt" });
+    expect(warnings).toEqual([
+      "The form field 'f' is given more than once: only the last one is kept. Add the others to the test yourself.",
+      ";filename= on the form field 'g' is not kept.",
+    ]);
+  });
+});
+
+describe("a body that starts with a file", () => {
+  it("is not taken for a JSON list", () => {
+    const parsed = parseCurl("curl https://a.io -d @a.txt -d 'x=1'");
+    expect(JSON.stringify(parsed.headers ?? {})).not.toContain("json");
+    expect(parsed.data_type).toBe("form-urlencoded");
+  });
+});
+
+describe("masked form values", () => {
+  it("hide the secrets of a JSON part", () => {
+    const parsed = parseCurl(`curl https://a.io -F 'data={"user":"bob","password":"pw-123456"}' -F note=hi`);
+    const masked = redactParsedCurl(parsed).form_data as Record<string, string>;
+    expect(masked.data).toContain("bob");
+    expect(masked.data).not.toContain("pw-123456");
+    expect(masked.note).toBe("hi");
   });
 });
 

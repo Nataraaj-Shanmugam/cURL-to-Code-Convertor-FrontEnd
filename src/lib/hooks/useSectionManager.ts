@@ -64,7 +64,7 @@ export const useSectionManager = (
       const valid: string[] = [];
       const skipKeys = [
         "method", "url", "base_url", "endpoint", "path_template",
-        "raw_data", "data_raw", "data_type", "form_data_literal", "all_options", "meta", "user_agent", "referer", "proxy",
+        "raw_data", "data_raw", "data_type", "form_data_literal", "data_binary_files", "all_options", "meta", "user_agent", "referer", "proxy",
       ];
 
       const record = data as unknown as Record<string, unknown>;

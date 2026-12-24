@@ -21,18 +21,20 @@ if (!outDir || !projectName || sep !== "--" || !command) {
   process.exit(2);
 }
 const projectDir = resolve(outDir, projectName);
-const { secrets, tests } = JSON.parse(readFileSync(join(outDir, "leaks.json"), "utf8"));
+const { secrets, tests } = JSON.parse(readFileSync(join(projectDir, "leaks.json"), "utf8"));
 const env = JSON.parse(readFileSync(join(projectDir, "env.json"), "utf8"));
 
-/** Every file under `dir` but installed packages. */
+/** Installed packages, and the compiled copies of the tests. */
+const SKIPPED = new Set(["node_modules", "__pycache__", "test-classes"]);
+/** Every file under `dir` but those. */
 function filesIn(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === "node_modules" ? [] : filesIn(path);
+    if (entry.isDirectory()) return SKIPPED.has(entry.name) ? [] : filesIn(path);
     return entry.isFile() ? [path] : [];
   });
 }
-// The generated files, which hold no secret but env.json; the run's own files are searched afterwards.
+// The generated files, which may hold secrets; the run's own files are searched afterwards.
 const before = new Map(filesIn(projectDir).map((path) => [path, statSync(path).mtimeMs]));
 
 // A certificate nothing trusts, made for this run.
@@ -55,7 +57,14 @@ rmSync(certDir, { recursive: true });
 
 const sockets = new Set();
 const servers = [
-  [createServer((_req, res) => res.writeHead(500).end("{}")), 8787],
+  [
+    createServer((req, res) =>
+      req.url.startsWith("/redirect")
+        ? res.writeHead(302, { Location: `http://${req.headers.host}${req.url}` }).end()
+        : res.writeHead(500).end("{}")
+    ),
+    8787,
+  ],
   [createTcpServer((s) => void sockets.add(s.on("error", () => {}))), 8788], // accepts and never answers
   [createTlsServer(tls, (_req, res) => res.end("{}")).on("tlsClientError", () => {}), 8943],
 ];
@@ -104,7 +113,9 @@ function contents(path) {
   const data = readFileSync(path);
   const label = relative(projectDir, path);
   const zips = data.subarray(0, 4).equals(Buffer.from("PK\x03\x04", "latin1")) ? [data] : [];
-  for (const m of data.toString("latin1").matchAll(/data:application\/zip;base64,([A-Za-z0-9+/=]+)/g))
+  for (const m of data
+    .toString("latin1")
+    .matchAll(/data:application\/zip;base64,([A-Za-z0-9+/=]+)/g))
     zips.push(Buffer.from(m[1], "base64"));
   const inner = zips.flatMap((zip) => unzip(zip).map(([name, d]) => [`${label} > ${name}`, d]));
   return [[label, data], ...inner];

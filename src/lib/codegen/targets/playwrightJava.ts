@@ -3,12 +3,12 @@
  * test, so each request keeps its own -k and proxy. No browser is started or downloaded.
  */
 import { commentSafe, javaString, sanitizeJavaName } from "../java";
-import { hasSecret, valText } from "../model";
 import {
   baseName,
   envFile,
   fileBodyWarning,
-  isSecretHeader,
+  loggedHeader,
+  loggedRequest,
   modelWarnings,
   pathParamPlaceholder,
   requestHeaders,
@@ -213,12 +213,10 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
   if (opts.logging) {
     add(
       `${J}// Log the request and the response (secret header values are not printed)`,
-      `${J}System.out.println(${javaString(`${m.method} ${m.baseUrl}${m.endpoint}`)});`
+      `${J}System.out.println(${javaString(loggedRequest(m))});`
     );
     for (const [name, value] of headers)
-      add(
-        `${J}System.out.println(${javaString(`${name}: ${isSecretHeader(name) || hasSecret(value) ? "****" : valText(value)}`)});`
-      );
+      add(`${J}System.out.println(${javaString(loggedHeader(name, value))});`);
     add(
       `${J}System.out.println("Status: " + response.status());`,
       `${J}System.out.println("Response: " + response.text());`,
