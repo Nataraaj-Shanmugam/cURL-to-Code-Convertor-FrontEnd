@@ -34,6 +34,11 @@ export const INTENDED_CHANGES = new Set<string>([
   "header-file",
   "data-urlencode-leading-eq",
   "cookie-no-equals",
+  // 3.2.1 notes which files are sent byte for byte, and says that ;filename= is not kept.
+  "data-binary-file",
+  "data-file-and-text",
+  "json-flag-file",
+  "form-file-filename",
   // Vite's JSON import drops a "__proto__" key from the fixture, so this one is checked by hand.
   "proto-key",
 ]);

@@ -345,8 +345,10 @@ export function redactUrlString(text: string, opts: RedactOptions = {}): string 
     .replace(
       /([?&#])([^=&#\s'"]+)=((?:[^&#\s'"^]|\^(?![&"]))*)/g,
       (m, sep: string, name: string, val: string) => {
-        if (!val || !isSecretName(safeDecode(name))) return m;
-        return `${sep}${name}=${sub(val)}`;
+        if (!val) return m;
+        if (isSecretName(safeDecode(name))) return `${sep}${name}=${sub(val)}`;
+        // An address inside the address: ?next=https%3A%2F%2Fx.io%2F%3Ftoken%3D...
+        return /%3A%2F%2F/i.test(val) ? `${sep}${name}=${redactEncodedValue(val, opts)}` : m;
       }
     );
   return scrubTokens(out, sub);
@@ -388,6 +390,23 @@ export function redactHeaderValue(name: string, value: unknown, opts: RedactOpti
   return redactUrlString(value, opts);
 }
 
+/** A value of a harmless name that is a document or an address of its own: JSON, XML or a URL. */
+function redactNestedValue(text: string, opts: RedactOptions): string {
+  if (/^\s*[{[<]/.test(text)) return redactBodyString(text, opts);
+  return text.includes("://") ? redactUrlString(text, opts) : text;
+}
+
+/** redactNestedValue for a percent-encoded value; one without a secret is returned as it is. */
+function redactEncodedValue(value: string, opts: RedactOptions): string {
+  const text = safeDecode(value);
+  const next = redactNestedValue(text, opts);
+  if (next === text) return value;
+  // Keep a value typed without encoding (-d 'payload={"a":1}') readable, and the placeholder findable.
+  if (text === value) return next;
+  const placeholder = opts.placeholder ?? REDACTED_PLACEHOLDER;
+  return next.split(placeholder).map(encodeURIComponent).join(placeholder);
+}
+
 function redactFormEncoded(body: string, opts: RedactOptions): string {
   const sub = makeSub(opts);
   return body
@@ -397,8 +416,8 @@ function redactFormEncoded(body: string, opts: RedactOptions): string {
       if (eq < 0) return pair;
       const name = pair.slice(0, eq);
       const val = pair.slice(eq + 1);
-      if (!name.trim() || !val || val.startsWith("@") || !isSecretName(safeDecode(name.trim())))
-        return pair;
+      if (!name.trim() || !val || val.startsWith("@")) return pair;
+      if (!isSecretName(safeDecode(name.trim()))) return `${name}=${redactEncodedValue(val, opts)}`;
       return `${name}=${sub(val)}`;
     })
     .join("&");
@@ -442,6 +461,12 @@ function redactJsonValue(value: unknown, sub: Sub, opts: RedactOptions, depth = 
 /** A request body held as a string: JSON, url-encoded form, or anything else. */
 export function redactBodyString(body: string, opts: RedactOptions = {}): string {
   return redactBodyStringAt(body, opts, 0);
+}
+
+/** Whether a body, or one value of it, holds a secret; also as YAML lines (`password: x`). */
+export function holdsSecret(text: string): boolean {
+  if (redactBodyString(text) !== text) return true;
+  return [...text.matchAll(/^[ \t-]*["']?([\w.-]+)["']?[ \t]*:[ \t]+\S/gm)].some((m) => isSecretName(m[1]!));
 }
 
 function redactBodyStringAt(body: string, opts: RedactOptions, depth: number): string {
@@ -1078,11 +1103,13 @@ const CONFIG_SECTIONS = new Set([
   "mail_config",
 ]);
 
-function redactKeyedRecord(value: unknown, sub: Sub): unknown {
+function redactKeyedRecord(value: unknown, sub: Sub, opts: RedactOptions): unknown {
   if (!isPlainObject(value)) return clone(value);
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value))
-    out[k] = isSecretName(k) ? mapLeaves(v, sub) : clone(v);
+  for (const [k, v] of Object.entries(value)) {
+    if (isSecretName(k)) out[k] = mapLeaves(v, sub);
+    else out[k] = typeof v === "string" ? redactNestedValue(v, opts) : clone(v);
+  }
   return out;
 }
 
@@ -1223,7 +1250,7 @@ function redactSectionByName(key: string, value: unknown, opts: RedactOptions): 
       out[name] = isSecretCookie(name, v) ? mapLeaves(v, sub) : clone(v);
     return out;
   }
-  if (key === "query_params" || key === "form_data") return redactKeyedRecord(value, sub);
+  if (key === "query_params" || key === "form_data") return redactKeyedRecord(value, sub, opts);
   if (key === "data" || key === "raw_data" || key === "data_raw") {
     if (typeof value === "string") return redactBodyString(value, opts);
     return redactJsonValue(value, sub, opts);
@@ -1474,7 +1501,7 @@ export function countRedactions(value: unknown): number {
 }
 
 /** Backend bookkeeping fields: copies of the body, never shown or edited, so they never need re-entry. */
-export const INTERNAL_FIELDS: readonly string[] = ["data_raw", "data_type"];
+export const INTERNAL_FIELDS: readonly string[] = ["data_raw", "data_type", "form_data_literal", "data_binary_files"];
 
 /** Redactions in the fields the user can see and edit (internal copies of the body are not counted). */
 export function countVisibleRedactions(parsed: unknown): number {

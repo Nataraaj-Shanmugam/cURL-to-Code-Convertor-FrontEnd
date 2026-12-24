@@ -7,10 +7,10 @@
  * - the class has no "_Test" suffix;
  * - timeouts use the parameter names in place of the deprecated CoreConnectionPNames constants;
  * - the request disables redirects unless -L, sends -x proxies, configures the method snippet's timeouts
- *   and hides secret headers from the log (these blocks are removed here and tested on their own);
+ *   and hides secrets from the log (these blocks are removed here and tested on their own);
  * - the method snippet sets the base URI and -k on the RequestSpecification (3.0 did that in the UI);
  * - multipart text parts keep their ;type=;
- * - retries are left out for methods that are not idempotent;
+ * - there is no retry loop, and no Excel or Faker dependency in the pom (the app never offered them);
  * - the "(POJOGenerationError)" detail is gone from the POJO warning.
  */
 import { readFileSync } from "node:fs";
@@ -37,17 +37,16 @@ const data = JSON.parse(
   poms: Record<string, string>;
 };
 
-const RETRY_SKIPPED = /^Retry was not added: /;
 /** Warnings 3.1 adds. */
 const NEW_WARNINGS = [
-  RETRY_SKIPPED,
   /--aws-sigv4/,
+  /^The (?:client|CA) certificate \(--/,
   /^--noproxy /,
   /^The SOCKS proxy /,
   /^The proxy '.*' could not be read/,
 ];
 
-function normaliseOld(code: string, retrySkipped: boolean, contentType?: string): string {
+function normaliseOld(code: string, contentType?: string): string {
   let out = code
     .split("\n")
     .filter((l) => !/^import /.test(l))
@@ -74,13 +73,10 @@ function normaliseOld(code: string, retrySkipped: boolean, contentType?: string)
     );
   // 3.0 used challenged Basic auth (credentials only after a 401); 3.1 sends them up front, as curl does.
   out = out.replace(/\.auth\(\)\.basic\(/g, ".auth().preemptive().basic(");
-  if (retrySkipped) {
-    out = out.replace(
-      / {8}\/\/ Retry configuration:[\s\S]*? {16}response = (.*);\n[\s\S]*? {8}Assert\.assertNotNull\(response, "No response received"\);\n/,
-      (_m, call: string) => `        // Execute request\n        Response response = ${call};\n`
-    );
-  }
-  return out;
+  return out.replace(
+    / {8}\/\/ Retry configuration:[\s\S]*? {16}response = (.*);\n[\s\S]*? {8}Assert\.assertNotNull\(response, "No response received"\);\n/,
+    (_m, call: string) => `        // Execute request\n        Response response = ${call};\n`
+  );
 }
 
 // 3.0 put @AllArgsConstructor on a class with no fields too, which Lombok rejects (two no-argument
@@ -95,7 +91,11 @@ function normaliseOldPojo(code: string | undefined): string | undefined {
 // 3.0 pinned Lombok 1.18.30, which fails on Java 22 and later; 3.2 uses a newer Lombok and names it as the
 // annotation processor, since Java 23 and later run only the processors that are named.
 const LOMBOK = "1.18.48";
-function normaliseOldPom(pom: string | undefined): string | undefined {
+function normaliseOldPom(old: string | undefined): string | undefined {
+  const pom = old?.replace(
+    /\n\n *<!-- [^\n]* -->\n *<dependency>\n *<groupId>(?:org\.apache\.poi|com\.github\.javafaker)<[\s\S]*?<\/dependency>/g,
+    ""
+  );
   if (!pom?.includes("<artifactId>lombok</artifactId>")) return pom;
   return pom
     .replace(/(<artifactId>lombok<\/artifactId>\s*<version>)1\.18\.30</g, `$1${LOMBOK}<`)
@@ -112,7 +112,7 @@ function normaliseNew(code: string): string {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]!;
     if (
-      /^ {8}\/\/ (curl follows redirects only with -L|Follow at most \d+ redirects|Send the request through the proxy|Request configuration: )/.test(
+      /^ {8}\/\/ (curl follows redirects only with -L|curl follows a redirect back to the same address|Follow at most \d+ redirects|Send the request through the proxy|Request configuration: )/.test(
         l
       )
     ) {
@@ -126,6 +126,11 @@ function normaliseNew(code: string): string {
     .replace(
       /RequestSpecification request = RestAssured\.given\(\)[^;]*;/,
       "RequestSpecification request = RestAssured.given();"
+    )
+    .replace(
+      // 3.2.1 leaves secrets out of the request log.
+      /request(?:\.log\(\)\.(?:method|uri|headers|cookies|body)\(\))+;/,
+      "request.log().all();"
     )
     .replace(
       /request\.multiPart\(("(?:\\.|[^"\\])*"), ("(?:\\.|[^"\\])*"), "(?:\\.|[^"\\])*"\);/g,
@@ -156,7 +161,6 @@ describe("REST Assured generator matches the 3.0 back end", () => {
     const parsed = data.requests[c.id.split("/")[0]!]!;
     const result = generateResponse(parsed, c.config as unknown as CodeGenerationConfig);
     const warnings = result.warnings ?? [];
-    const retrySkipped = warnings.some((w) => RETRY_SKIPPED.test(w));
     const merged = c.pojo_code ? LIST_ITEMS_MERGED[c.id.split("/")[0]!] : undefined;
     if (merged) {
       const code = `${result.generated_code ?? ""}\n${result.pojo_code ?? ""}`;
@@ -164,7 +168,7 @@ describe("REST Assured generator matches the 3.0 back end", () => {
       expect(code).not.toMatch(/\.(?:total|note|a|b)\(null\)/);
     } else {
       expect(normaliseNew(result.generated_code ?? "")).toBe(
-        normaliseOld(c.generated_code, retrySkipped, contentTypeOf(parsed))
+        normaliseOld(c.generated_code, contentTypeOf(parsed))
       );
       expect(result.pojo_code ?? "").toBe(normaliseOldPojo(c.pojo_code));
     }

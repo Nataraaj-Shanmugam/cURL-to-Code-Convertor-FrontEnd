@@ -1,7 +1,8 @@
-import { memo, useState } from "react";
+import { memo, useId, useState } from "react";
 import { BODY_CHILD_PAGE } from "@/lib/utils/bodySize";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Edit2, Trash2, Save, ChevronDown, ChevronRight } from "lucide-react";
 import { useEditorContext, useFieldState } from "./EditorContext";
@@ -12,8 +13,10 @@ import {
   countRedactions,
   isSecretField,
   redactFieldValue,
+  redactText,
   secretReason,
 } from "@/lib/utils/redaction";
+import { jsonLosesDigits } from "@/lib/codegen/values";
 import { decodePath, encodePath, toDisplayPath } from "@/lib/utils/fieldPath";
 
 interface BodyFieldNodeProps {
@@ -76,6 +79,80 @@ function BodyChildListImpl({ value, path, level, bracketIndices = true }: BodyCh
 
 export const BodyChildList = memo(BodyChildListImpl);
 
+/** Why the JSON typed for an object or list can't be saved; null when it can. */
+function jsonProblem(text: string): string | null {
+  try {
+    JSON.parse(text);
+  } catch {
+    return "This is not valid JSON. Correct it to save.";
+  }
+  return jsonLosesDigits(text)
+    ? "Saving would change what you typed: a number with too many digits, one like 10.0 or 1e2, or numeric names out of order."
+    : null;
+}
+
+interface JsonEditorProps {
+  /** Id for the message under the box. */
+  errorId: string;
+  label: string;
+  keyPath: string;
+  text: string;
+  problem: string | null;
+  onChange: (text: string) => void;
+}
+
+/** A whole object or list of the body as JSON. Secret values in it stay masked, and it read-only, until revealed. */
+function JsonEditor({ errorId, label, keyPath, text, problem, onChange }: JsonEditorProps) {
+  const [revealed, setRevealed] = useState(false);
+  let masked = text;
+  try {
+    const value = JSON.parse(text) as unknown;
+    if (isSecretField(keyPath, value))
+      masked = JSON.stringify(redactFieldValue(keyPath, value, { placeholder: MASK }), null, 2);
+  } catch {
+    masked = redactText(text, { placeholder: MASK });
+  }
+  // Decided when the editor opens: typing a password into it must not turn the box read-only half way.
+  const [hadSecrets] = useState(masked !== text);
+  const hidden = hadSecrets && !revealed;
+  return (
+    <div className="space-y-1 py-1">
+      <div className="flex items-start gap-2">
+        <Textarea
+          value={hidden ? masked : text}
+          readOnly={hidden}
+          onChange={(e) => onChange(e.target.value)}
+          rows={Math.min(16, Math.max(3, text.split("\n").length))}
+          spellCheck={false}
+          aria-label={`Value of ${label}`}
+          aria-invalid={problem !== null}
+          aria-describedby={problem !== null || hidden ? errorId : undefined}
+          className="font-mono text-xs"
+        />
+        {hadSecrets && (
+          <RevealToggle
+            label={label}
+            revealed={revealed}
+            onToggle={() => setRevealed((r) => !r)}
+          />
+        )}
+      </div>
+      {(problem !== null || hidden) && (
+        <div id={errorId} className="text-xs">
+          {problem !== null && (
+            <p role="alert" className="text-destructive">
+              {problem}
+            </p>
+          )}
+          {hidden && (
+            <p className="text-muted-foreground">Reveal the hidden values to edit this.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps) {
   const { toggleBodyCollapse, toggleEdit, handleEditChange, deleteSingle } = useEditorContext();
   const { isEditing, editedValue, isCollapsed } = useFieldState(path);
@@ -90,8 +167,12 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
   const isSecret = !isComplex && isSecretField(keyPath, value);
   const needsReentry = !isComplex && countRedactions(value) > 0;
   const hidden = isSecret && !revealed;
+  const errorId = useId();
 
   if (isComplex) {
+    const jsonText =
+      typeof currentValue === "string" ? currentValue : JSON.stringify(currentValue, null, 2);
+    const problem = isEditing ? jsonProblem(jsonText) : null;
     const isArray = Array.isArray(value);
     const complexValue = value as Record<string, unknown> | unknown[];
 
@@ -130,6 +211,7 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
               size="icon"
               className="h-6 w-6"
               onClick={() => toggleEdit(path, value)}
+              disabled={problem !== null}
               aria-label={isEditing ? `Save ${fieldKey}` : `Edit ${fieldKey}`}
             >
               {isEditing ? <Save className="h-3 w-3" /> : <Edit2 className="h-3 w-3" />}
@@ -146,8 +228,21 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
           </div>
         </div>
 
-        {/* Children mount only while expanded. */}
-        {!isCollapsed && <BodyChildList value={complexValue} path={path} level={level + 1} />}
+        {/* The JSON editor takes the children's place; they mount only while expanded. */}
+        {isEditing ? (
+          <div style={{ marginLeft: `${Math.min((level + 1) * 24, 120)}px` }}>
+            <JsonEditor
+              errorId={errorId}
+              label={fieldKey}
+              keyPath={keyPath}
+              text={jsonText}
+              problem={problem}
+              onChange={(text) => handleEditChange(path, text)}
+            />
+          </div>
+        ) : (
+          !isCollapsed && <BodyChildList value={complexValue} path={path} level={level + 1} />
+        )}
       </div>
     );
   }

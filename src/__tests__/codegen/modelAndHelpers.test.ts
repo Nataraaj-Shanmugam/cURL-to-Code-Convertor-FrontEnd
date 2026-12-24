@@ -49,7 +49,7 @@ describe("request model", () => {
       { ...parsed, auth_config: { user: "bob:pw", type: "basic" } },
       { secrets: "inline" }
     );
-    expect(model.auth).toMatchObject({ user: "bob", password: ["pw"] });
+    expect(model.auth).toMatchObject({ user: ["bob"], password: ["pw"] });
   });
 
   it("names secrets by header, reusing a variable for the same value", () => {
@@ -83,7 +83,7 @@ describe("request model", () => {
       `curl -X POST https://api.example.com/u -H 'Content-Type: application/json' -d '{"user":{"password":"p"},"list":[{"api_key":"k"}],"n":1}'`
     );
     expect(json.warnings).toContain(
-      "The request body holds 'password', 'api_key', written into the test as given. Move these values to test data or an environment variable before you commit the test."
+      "The request body holds 'password', 'api_key', written into the test as given. Move these values to test data or an environment variable before you commit the test or share its reports, which can quote it."
     );
     const form = env(
       "curl -X POST https://api.example.com/u -d 'client_secret=s&bad=%E0%A4&page=1'"
@@ -103,7 +103,6 @@ describe("authentication output", () => {
     loggingRequired: false,
     needPojo: false,
     useFluentApi: false,
-    includeRetry: false,
     assertResponseTime: false,
     generatePom: false,
   };
@@ -202,17 +201,14 @@ describe("JSON values", () => {
 });
 
 describe("pom dependencies", () => {
-  it("adds XMLUnit and Extent when asked", () => {
+  it("adds XMLUnit when asked", () => {
     const ids = collectDependencies({
       pomType: "full",
       needPojo: false,
       dataFormat: "json",
       includeXmlUnit: true,
-      includeExtent: true,
     }).map((d) => d.artifactId);
-    expect(ids).toEqual(
-      expect.arrayContaining(["xmlunit-core", "xmlunit-matchers", "extentreports"])
-    );
+    expect(ids).toEqual(expect.arrayContaining(["xmlunit-core", "xmlunit-matchers"]));
   });
 
   it("uses a Lombok that builds on new Java and names it as the annotation processor", () => {

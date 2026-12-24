@@ -224,7 +224,9 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
       }
 
       setParsed(newParsed);
-      closeEditor();
+      // An editor left open inside this value would come back with its old text and undo what was just saved.
+      const others = Object.entries(editing).filter(([other]) => other !== id && !other.startsWith(`${id}.`));
+      setEditing(Object.fromEntries(others));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editing, editedValues, parsed, setParsed],

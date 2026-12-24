@@ -8,6 +8,7 @@ import {
   buildTestngXml,
   downloadAllFiles,
   downloadPlan,
+  generateForTarget,
   isNonBodyMethod,
   publicTypeNames,
   readGenerateResponse,
@@ -44,7 +45,6 @@ describe("buildGenerateConfig (production contract)", () => {
         "assertionRequired",
         "dataFormat",
         "generatePom",
-        "includeRetry",
         "loggingRequired",
         "maxResponseTimeMs",
         "methodName",
@@ -68,7 +68,6 @@ describe("buildGenerateConfig (production contract)", () => {
       testGroups: ["smoke"],
       testPriority: 1,
       useFluentApi: false,
-      includeRetry: false,
       dataFormat: "json",
       maxResponseTimeMs: 2000,
       assertResponseTime: false,
@@ -103,9 +102,6 @@ describe("buildGenerateConfig (production contract)", () => {
       },
       includeJunit: false,
       includeAllure: false,
-      includeExtent: false,
-      includeExcel: false,
-      includeFaker: false,
       includeLogging: true,
       includeCommonsIo: false,
       javaVersion: "17",
@@ -391,7 +387,7 @@ describe("test style options", () => {
   });
 });
 
-describe("Download All for a Java project: one .zip in Maven layout, with build.gradle", () => {
+describe("Download All: one .zip per project, Java ones in Maven layout with build.gradle", () => {
   const curl = parseCurlFor(
     "curl -X POST https://api.example.com/users -H 'Content-Type: application/json' -d '{\"a\":1}'"
   );
@@ -411,8 +407,29 @@ describe("Download All for a Java project: one .zip in Maven layout, with build.
     expect(paths).toEqual(
       expect.arrayContaining(["pom.xml", "build.gradle", "testng.xml", ".gitignore"])
     );
-    expect(plan.files.find((f) => f.path === ".gitignore")!.content).toContain(".env\n");
+    expect(plan.files.find((f) => f.path === ".gitignore")!.content).toBe(
+      ".env*\n!.env*.example\ntarget/\nbuild/\n.gradle/\n"
+    );
     expect(resultFiles(r).map((f) => f.name)).toContain("build.gradle");
+  });
+
+  it.each([
+    ["playwright-ts", ["node_modules/", "test-results/", "playwright-report/"]],
+    ["python-pytest", ["__pycache__/", ".pytest_cache/", ".venv/"]],
+    ["playwright-java", ["target/", ".gradle/"]],
+    ["java-httpclient", ["target/", ".gradle/"]],
+  ] as const)("saves a %s project as one .zip with a .gitignore", async (target, output) => {
+    const r = await generateForTarget(full({ target }), curl);
+    const plan = downloadPlan(r);
+    expect(plan.zip).toBe("ApiTest.zip");
+    const ignored = plan.files.find((f) => f.path === ".gitignore")!.content.split("\n");
+    // The example is let back in after every .env file is left out.
+    expect(ignored.slice(0, 2)).toEqual([".env*", "!.env*.example"]);
+    expect(ignored).toEqual(expect.arrayContaining([...output]));
+    if (target === "playwright-ts")
+      expect(plan.files.map((f) => f.path)).toEqual(
+        expect.arrayContaining(["package.json", "playwright.config.ts", "hide-secrets.ts"])
+      );
   });
 
   it("keeps a method snippet and a dependency list as plain files", () => {

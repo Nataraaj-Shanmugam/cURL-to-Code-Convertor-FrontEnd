@@ -4,8 +4,10 @@
  * when asked, with secret values replaced by environment variables.
  */
 import type { DataFormat, ParsedCurl } from "@/types/curl";
+import { FORM_MODIFIERS } from "@/lib/curl/formField";
 import { isInsecureCurl } from "@/lib/utils/insecureFlag";
 import {
+  holdsSecret,
   isSecretCookie,
   isSecretHeaderName,
   isSecretName,
@@ -38,7 +40,7 @@ export type AuthType = "basic" | "digest" | "ntlm" | "negotiate";
 
 export interface Auth {
   type: AuthType;
-  user: string;
+  user: Val;
   password: Val;
   /** NTLM: the DOMAIN of DOMAIN\user. */
   domain: string;
@@ -235,7 +237,7 @@ function fileSpec(spec: unknown): { path: string; mime: string | null } {
     const m = s.type || s.content_type || s.mime_type;
     mime = m ? pyText(m) : null;
   } else {
-    const [first = "", ...modifiers] = pyText(spec).split(";");
+    const [first = "", ...modifiers] = pyText(spec).split(FORM_MODIFIERS);
     path = first;
     for (const modifier of modifiers) {
       const eq = modifier.indexOf("=");
@@ -300,6 +302,26 @@ function parseProxy(
   };
 }
 
+/**
+ * No target sets certificate files, so say which options were left out and what that breaks. The values stay out
+ * of the text: --cert can hold a password (client.pem:password).
+ */
+function certificateWarnings(ssl: Record<string, unknown>, insecure: boolean): string[] {
+  const out: string[] = [];
+  const given = (names: string[]) => names.filter((n) => truthy(ssl[n])).map((n) => `--${n}`);
+  const client = given(["cert", "key"]);
+  if (client.length)
+    out.push(
+      `The client certificate (${client.join(", ")}) is not in the generated test, so a server that asks for one will refuse the request. Add it to the test yourself.`
+    );
+  const ca = given(["cacert", "capath"]);
+  if (ca.length && !insecure)
+    out.push(
+      `The CA certificate (${ca.join(", ")}) is not in the generated test, which trusts only the CAs known where it runs. If the server's certificate comes from a private CA, add that CA there or in the test.`
+    );
+  return out;
+}
+
 /** Secret keys in a JSON body or a form body, for a warning (their values stay in the body). */
 function secretBodyKeys(body: Body, form: boolean): string[] {
   const keys = new Set<string>();
@@ -323,7 +345,8 @@ function secretBodyKeys(body: Body, form: boolean): string[] {
       } catch {
         /* keep as is */
       }
-      if (decoded && isSecretName(decoded)) keys.add(decoded);
+      // A piece of a value cut at its own "&" is no name, and could hold the secret itself.
+      if (/^[\w.[\]-]+$/.test(decoded) && isSecretName(decoded)) keys.add(decoded);
     }
   return [...keys];
 }
@@ -331,7 +354,8 @@ function secretBodyKeys(body: Body, form: boolean): string[] {
 const SENTINEL = "\u0000SECRET\u0000";
 
 export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): RequestModel {
-  const warnings: string[] = [];
+  // What the parser could not keep of a form is missing from the test too.
+  const warnings: string[] = (parsed.warnings ?? []).filter((w) => / form field '/.test(w));
   const secrets: SecretPart[] = [];
   const named = opts.registry ?? secrets;
   const env = opts.secrets === "env";
@@ -461,7 +485,17 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
       domain = slash >= 0 ? user.slice(0, slash) : "";
       user = slash >= 0 ? user.slice(slash + 1) : user;
     }
-    auth = { type: authType as AuthType, user, password: secret("API_PASSWORD", password), domain };
+    // `-u KEY:` signs in with a key as the user name (Stripe); a token can stand there without the colon too.
+    const isKey =
+      password === "" &&
+      user !== "" &&
+      (authConfig.password === "" || pyText(authConfig.user).includes(":") || holdsSecret(user));
+    auth = {
+      type: authType as AuthType,
+      user: isKey ? secret("API_KEY", user) : [user],
+      password: secret("API_PASSWORD", password),
+      domain,
+    };
   }
   const bearer = truthy(authConfig.bearer_token)
     ? secret("API_TOKEN", pyText(authConfig.bearer_token))
@@ -473,9 +507,10 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
 
   const multipart = isMultipart(parsed);
   const parts: Part[] = [];
+  const literal = new Set(parsed.form_data_literal ?? []);
   const formTypes = (parsed.form_data_types ?? {}) as Record<string, string>;
   for (const [name, value] of Object.entries(parsed.form_data ?? {})) {
-    if (typeof value === "string" && value.startsWith("@"))
+    if (typeof value === "string" && value.startsWith("@") && !literal.has(name))
       parts.push({ kind: "file", name, ...fileSpec(value.slice(1)) });
     else {
       const text = value === null || value === undefined ? "" : pyText(value);
@@ -517,13 +552,26 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
   const form = isFormUrlencoded(parsed);
   if (env) {
     const keys = secretBodyKeys(body, form);
+    const texts = [
+      ...(body.kind === "text" ? [body.text] : []),
+      ...(body.kind === "files" ? body.pieces.filter((p) => !p.file).map((p) => p.text) : []),
+      ...parts.flatMap((p) => (p.kind === "text" && !hasSecret(p.value) ? [valText(p.value)] : [])),
+    ];
+    if (!keys.length && texts.some(holdsSecret))
+      warnings.push(
+        "The request body holds a secret, written into the test as given. Move it to test data or an environment variable before you commit the test or share its reports, which can quote it."
+      );
     if (keys.length)
       warnings.push(
-        `The request body holds ${keys.map((k) => `'${k}'`).join(", ")}, written into the test as given. Move ${keys.length > 1 ? "these values" : "this value"} to test data or an environment variable before you commit the test.`
+        `The request body holds ${keys.map((k) => `'${k}'`).join(", ")}, written into the test as given. Move ${keys.length > 1 ? "these values" : "this value"} to test data or an environment variable before you commit the test or share its reports, which can quote it.`
       );
   }
 
   const network = rec(parsed.network_config);
+  const insecure =
+    // The parser records -k as ssl_config.basic.insecure; the editor's "Add flag" can record it elsewhere.
+    truthy(rec(rec(parsed.ssl_config).basic).insecure) || isInsecureCurl(parsed);
+  warnings.push(...certificateWarnings(rec(rec(parsed.ssl_config).basic), insecure));
   const proxy = parseProxy(parsed, secret, warnings);
   // The editor shows one "Follow redirects" switch (follow_redirects); curl's own name, location, counts only
   // when that switch is absent, so turning it off in the editor takes effect.
@@ -548,8 +596,7 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     form,
     multipart,
     parts,
-    // The parser records -k as ssl_config.basic.insecure; the editor's "Add flag" can record it elsewhere.
-    insecure: truthy(rec(rec(parsed.ssl_config).basic).insecure) || isInsecureCurl(parsed),
+    insecure,
     connectMs: millis(network.connect_timeout),
     maxMs: millis(network.max_time),
     proxy,

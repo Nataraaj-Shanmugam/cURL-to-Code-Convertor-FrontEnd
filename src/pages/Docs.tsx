@@ -283,7 +283,16 @@ export default function Docs() {
               <li>
                 A Java project with a full <code>pom.xml</code> downloads as one .zip: the tests
                 under <code>src/test/java</code>, with a <code>build.gradle</code> next to the pom,
-                so <code>mvn test</code> and <code>gradle test</code> both run it as unzipped.
+                so <code>mvn test</code> and <code>gradle test</code> both run it as unzipped. A
+                Playwright TypeScript or pytest project is one .zip too. Each has a{" "}
+                <code>.gitignore</code> that keeps <code>.env</code> and the reports out of version
+                control.
+              </li>
+              <li>
+                When a request gets no answer, the generated test says why and leaves out the
+                headers, so tokens stay out of the output and the reports. For Playwright TypeScript,
+                add reporters in <code>playwright.config.ts</code>: <code>--reporter</code> on the
+                command line replaces the one that hides them.
               </li>
             </ul>
           </Section>

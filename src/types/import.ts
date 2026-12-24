@@ -79,11 +79,18 @@ export interface PostmanRequest {
   auth?: PostmanAuth;
 }
 
+/** A script attached to a request, a folder or the collection. */
+export interface PostmanEvent {
+  listen?: string;
+  script?: { exec?: string | string[] };
+}
+
 export interface PostmanItem {
   id?: string;
   name?: string;
   request?: PostmanRequest | string;
   item?: PostmanItem[]; // folder
+  event?: PostmanEvent[];
   auth?: PostmanAuth;
   variable?: PostmanVariable[];
 }
@@ -91,6 +98,7 @@ export interface PostmanItem {
 export interface PostmanCollection {
   info?: { _postman_id?: string; name?: string; schema?: string };
   item?: PostmanItem[];
+  event?: PostmanEvent[];
   auth?: PostmanAuth;
   variable?: PostmanVariable[];
 }

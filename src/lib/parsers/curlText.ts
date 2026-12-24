@@ -31,7 +31,7 @@ export function renderCurl(p: CurlParts): string {
   const method = p.method.toUpperCase();
   const hasBody = p.data !== undefined || p.dataBinary !== undefined || (p.forms?.length ?? 0) > 0;
   // -d/-F turn a request into a POST by themselves, so a GET that carries a body must say -X GET.
-  if (method !== "GET" || hasBody) out.push(`-X ${method}`);
+  if (method !== "GET" || hasBody) out.push(`-X ${/^[A-Z]+$/.test(method) ? method : shellEscape(method)}`);
   out.push(shellEscape(p.url));
   for (const [name, value] of p.headers ?? []) out.push(`-H ${shellEscape(`${name}: ${value}`)}`);
   if (p.userMode) out.push(`--${p.userMode}`);
