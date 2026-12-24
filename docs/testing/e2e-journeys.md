@@ -27,6 +27,13 @@ of code (that is the Vitest gate).
 Also known, and not something a page test can see: when the API cannot be reached, the generated Playwright
 TypeScript, Playwright Java and pytest tests print real secrets in their failure output.
 
+Smaller things seen on the way, with no failing test:
+
+- With `-u user:password` and secrets read from the environment, only the password moves out of the code. The
+  user name stays in it and counts as a secret, so "Copy redacted" gives a test with `[REDACTED]` as its user.
+- README says every cookie value is masked. The app masks the ones that look like a session, token or ID;
+  `theme=dark` is shown.
+
 ## Not covered
 
 | Journey | Why |

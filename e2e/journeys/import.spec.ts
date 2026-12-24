@@ -283,7 +283,8 @@ test.describe("Import journeys", () => {
     await page.getByRole("button", { name: "Parse cURL" }).click();
     await expect(page).toHaveURL(/\/editor$/);
     const code = page.getByRole("region", { name: "Live code" }).getByRole("tabpanel");
-    await expect(code).toContainText('basic("demo", apiPassword)');
+    // The user name is hidden on screen like the rest of a sign-in.
+    await expect(code).toContainText('basic("••••••••", apiPassword)');
     await expect(code).toContainText('request.multiPart("doc", new File("/tmp/invoice.pdf"));');
     await expect(code).toContainText('request.multiPart("category", "invoices");');
   });
