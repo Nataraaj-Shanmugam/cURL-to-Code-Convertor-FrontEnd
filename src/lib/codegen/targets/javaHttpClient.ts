@@ -10,6 +10,7 @@ import {
   fileBodyWarning,
   loggedHeader,
   loggedRequest,
+  mergeVal,
   modelWarnings,
   pathParamPlaceholder,
   requestHeaders,
@@ -52,6 +53,22 @@ interface Needs {
 const CURL_MAX_REDIRS = 50;
 const JDK_MAX_REDIRS = 5;
 
+/**
+ * The address as java.net.URI takes it: it refuses characters that curl sends as they are (a|b), and its error
+ * shows the whole address.
+ */
+function uriText(text: string, withHost: boolean): string {
+  const host = withHost ? (/^[a-z][\w+.-]*:\/\/[^/]*/i.exec(text)?.[0] ?? "") : "";
+  const path = text
+    .slice(host.length)
+    .replace(/%(?![0-9a-f]{2})/gi, "%25")
+    .replace(
+      /[^!-~\u0080-\uFFFF]|["<>[\\\]^`{|}]/g,
+      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`
+    );
+  return host + path;
+}
+
 function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: string[]): string[] {
   const m = test.model;
   const out: string[] = [];
@@ -76,7 +93,7 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
   const pieces: Array<{ text: string } | { expr: string }> = [];
   const params: string[] = [];
   for (const piece of urlPieces(m)) {
-    if ("text" in piece) pieces.push({ text: piece.text });
+    if ("text" in piece) pieces.push({ text: uriText(piece.text, pieces.length === 0) });
     else {
       const local = javaParamLocal(piece.param, used);
       used.add(local);
@@ -229,7 +246,7 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
     if (a.type === "basic") {
       imp("java.util.Base64", "java.nio.charset.StandardCharsets");
       req.push(
-        `.header("Authorization", "Basic " + Base64.getEncoder().encodeToString((${javaString(`${a.user}:`)} + ${javaVal(a.password)}).getBytes(StandardCharsets.UTF_8)))`
+        `.header("Authorization", "Basic " + Base64.getEncoder().encodeToString((${javaVal(mergeVal([...a.user, ":"]))} + ${javaVal(a.password)}).getBytes(StandardCharsets.UTF_8)))`
       );
     } else {
       warnings.push(

@@ -60,7 +60,8 @@ describe("redirects, proxy and timeouts", () => {
   it("turns redirects off unless -L, as curl does", () => {
     expect(code("curl https://api.example.com/u")).toContain("request.redirects().follow(false);");
     const followed = code("curl -L https://api.example.com/u");
-    expect(followed).not.toContain("redirects()");
+    expect(followed).not.toContain("redirects().follow");
+    expect(followed).toContain("request.redirects().allowCircular(true);");
     expect(code("curl -L --max-redirs 3 https://api.example.com/u")).toContain(
       "request.redirects().max(3);"
     );
@@ -253,6 +254,9 @@ describe("secrets as environment variables", () => {
     ["a form login", "-d 'grant_type=password&username=bob&password=pw-123456'"],
     ["a JSON login", `-H 'Content-Type: application/json' -d '{"user":"bob","password":"pw-123456"}'`],
     ["a JSON part", `-F 'data={"password":"pw-123456"};type=application/json'`],
+    ["JSON in a form field", `--data-urlencode 'payload={"password":"pw-123456"}'`],
+    ["text next to a file", "-d @a.txt -d 'password=pw-123456'"],
+    ["a YAML body", "-H 'Content-Type: text/plain' -d 'user: bob\npassword: pw-123456'"],
     ["an XML body", "-H 'Content-Type: application/xml' -d '<a><password>pw-123456</password></a>'"],
   ])("leaves the body out of the log for %s, wherever its secrets are written", (_name, options) => {
     for (const secretsAsEnv of [true, false]) {
@@ -272,11 +276,23 @@ describe("secrets as environment variables", () => {
     expect(inline("'https://a.io?page=1' -b theme=dark")).toContain("request.log().all();");
   });
 
-  it("follows a redirect to the same address, whose refusal would print the secret in it", () => {
-    const circular = "request.redirects().allowCircular(true);";
-    expect(code("curl -L 'https://a.io/r?api_key=k'", { secretsAsEnv: true })).toContain(circular);
-    expect(code("curl -L 'https://a.io/r?page=1'", { secretsAsEnv: true })).not.toContain(circular);
-    expect(code("curl 'https://a.io/r?api_key=k'", { secretsAsEnv: true })).not.toContain(circular);
+  it("reads a key given as the user name from the environment, and hides it from the log", () => {
+    for (const secretsAsEnv of [true, false]) {
+      const out = code("curl https://a.io/charges -u made-up-key: -d amount=5", { secretsAsEnv });
+      expect(out).toContain('.blacklistHeader("Authorization")');
+      expect(out.includes("made-up-key")).toBe(!secretsAsEnv);
+    }
+    expect(code("curl https://a.io -u alice:pw", { secretsAsEnv: true })).toContain('.basic("alice", apiPassword)');
+  });
+
+  it("sends a text body of a type REST Assured has no encoder for as text", () => {
+    const encode = (type: string) => code(`curl https://a.io -H 'Content-Type: ${type}' -d '{"index":{}}'`);
+    expect(encode("application/x-ndjson")).toContain('.encodeContentTypeAs("application/x-ndjson", ContentType.TEXT))');
+    expect(encode("application/graphql; charset=utf-8")).toContain(
+      '.encoderConfig(EncoderConfig.encoderConfig()\n                .encodeContentTypeAs("application/graphql", ContentType.TEXT))'
+    );
+    for (const type of ["application/json", "application/vnd.api+json", "text/xml", "text/plain"])
+      expect(encode(type)).not.toContain("encodeContentTypeAs");
   });
 
   it("writes secrets into the code by default", () => {

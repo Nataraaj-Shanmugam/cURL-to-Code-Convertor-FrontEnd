@@ -77,6 +77,7 @@ describe("the rebuilt cURL is the same request", () => {
     ['"hi" there', undefined, `--form-string 'v="hi" there'`],
     ["<b>hi</b>", "text/html", `-F 'v="<b>hi</b>";type=text/html'`],
     ['a "b"; \\', "text/plain", `-F 'v="a \\"b\\"; \\\\";type=text/plain'`],
+    ["(555) 123-4567", undefined, "--form-string 'v=(555) 123-4567'"],
     ["plain", "text/plain", "-F 'v=plain;type=text/plain'"],
   ])("writes the form value %s so that curl sends all of it", (value, type, option) => {
     const parsed = {

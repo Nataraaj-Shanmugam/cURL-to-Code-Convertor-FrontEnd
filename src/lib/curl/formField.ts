@@ -21,9 +21,9 @@ export function readFormWord(text: string): { word: string; rest: string; quoted
 
 const quoteWord = (text: string) => `"${text.replace(/(["\\])/g, "\\$1")}"`;
 
-/** Text that -F would cut, change or read as a file name. */
+/** Text that -F would cut, change, or read as a file name or (with "(") as the start of a nested form. */
 const changedByForm = (text: string) =>
-  /^[@<"]/.test(text) || text.includes(";") || text !== text.trim();
+  /^[@<"(]/.test(text) || text.includes(";") || text !== text.trim();
 
 /**
  * A text field: --form-string takes it as typed. That option has no ;type=, so a field with a type is quoted in -F.

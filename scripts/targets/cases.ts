@@ -156,4 +156,41 @@ export const CASES: TargetCase[] = [
       jsonText: '{"id":12345678901234567890,"ratio":0.1}',
     },
   },
+  {
+    id: "c11",
+    title: "JSON lines, a type REST Assured has no encoder for",
+    curl: `curl '${BASE}/c11/_bulk' -H 'Content-Type: application/x-ndjson' -d '{"index":{}}\n{"item":"book"}\n'`,
+    statusCode: 200,
+    expect: {
+      method: "POST",
+      path: "/c11/_bulk",
+      headers: { "content-type": "application/x-ndjson" },
+      text: '{"index":{}}\n{"item":"book"}\n',
+    },
+  },
+  {
+    id: "c12",
+    title: "A type with a charset",
+    curl: `curl '${BASE}/c12/graphql' -H 'Content-Type: application/graphql; charset=utf-8' -d '{ user { id } }'`,
+    statusCode: 200,
+    expect: { method: "POST", path: "/c12/graphql", text: "{ user { id } }" },
+  },
+  {
+    id: "c13",
+    title: "A key as the user name, with no password",
+    curl: `curl '${BASE}/c13/charges' -u '${TOKEN}:'`,
+    statusCode: 200,
+    expect: {
+      method: "GET",
+      path: "/c13/charges",
+      headers: { authorization: `Basic ${Buffer.from(`${TOKEN}:`).toString("base64")}` },
+    },
+  },
+  {
+    id: "c14",
+    title: "CSV text",
+    curl: `curl '${BASE}/c14/import' -H 'Content-Type: text/csv' -d 'a,b'`,
+    statusCode: 200,
+    expect: { method: "POST", path: "/c14/import", text: "a,b" },
+  },
 ];

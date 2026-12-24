@@ -187,10 +187,10 @@ function emitTest(
 
   const a = m.auth;
   if (a && !headers.some(([n]) => n.toLowerCase() === "authorization")) {
-    if (a.type === "basic") args.push(`${O}auth=(${pyString(a.user)}, ${pyVal(a.password)}),`);
+    if (a.type === "basic") args.push(`${O}auth=(${pyVal(a.user)}, ${pyVal(a.password)}),`);
     else if (a.type === "digest") {
       needs.digest = true;
-      args.push(`${O}auth=HTTPDigestAuth(${pyString(a.user)}, ${pyVal(a.password)}),`);
+      args.push(`${O}auth=HTTPDigestAuth(${pyVal(a.user)}, ${pyVal(a.password)}),`);
     } else
       warnings.push(
         `--${a.type} authentication is not generated: requests needs a separate package for it (requests-ntlm or requests-kerberos). Install one and pass its auth object as auth=.`

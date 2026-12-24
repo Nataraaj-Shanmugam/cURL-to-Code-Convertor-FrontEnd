@@ -15,9 +15,9 @@ import {
   sanitizeJavaName,
 } from "../java";
 import {
+  holdsSecret,
   isSecretCookie,
   isSecretName,
-  redactBodyString,
   redactHeaderValue,
   redactUrlString,
 } from "@/lib/utils/redaction";
@@ -217,6 +217,10 @@ function usedImports(lines: readonly string[], framework: "testng" | "junit5"): 
 /** JUnit 5 tag names cannot hold spaces, control characters or , ( ) & | ! */
 const junitTag = (tag: string) => tag.trim().replace(/[\s,()&|!\p{Cc}]+/gu, "-");
 
+/** Content types REST Assured can encode a string for. */
+const HAS_ENCODER =
+  /^(?:text\/(?:plain|html|xml|json|javascript)|application\/(?:json|xml|javascript|x-www-form-urlencoded|xhtml\+xml)|.*\+(?:json|xml))$/;
+
 export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): RestAssuredResult {
   const warnings = [...model.warnings];
   const format = opts.dataFormat;
@@ -282,12 +286,11 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
   };
   // What the request log must not show. Judged by names and values, since secrets can be written in the test: the
   // ones in a body always are, the others when "secrets as environment variables" is off.
-  const secretText = (text: string) => redactBodyString(text) !== text;
   const secretHeaders = model.headers
     .filter(([n, v]) => hasSecret(v) || redactHeaderValue(n, valText(v)) !== valText(v))
     .map(([n]) => n);
   // A bearer token, or a Basic password read from the environment, travels in the Authorization header.
-  const basicSecret = model.auth?.type === "basic" && valText(model.auth.password) !== "";
+  const basicSecret = model.auth?.type === "basic";
   if (
     (model.bearer || basicSecret) &&
     !secretHeaders.some((h) => h.toLowerCase() === "authorization")
@@ -304,11 +307,13 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     ([n, v]) => hasSecret(v) || isSecretCookie(n, valText(v))
   );
   const secretBody =
-    (model.body.kind === "text" && secretText(model.body.text)) ||
+    (model.body.kind === "text" && holdsSecret(model.body.text)) ||
+    (model.body.kind === "files" &&
+      model.body.pieces.some((p) => !p.file && holdsSecret(p.text))) ||
     model.parts.some(
       (p) =>
         p.kind === "text" &&
-        (hasSecret(p.value) || isSecretName(p.name) || secretText(valText(p.value)))
+        (hasSecret(p.value) || isSecretName(p.name) || holdsSecret(valText(p.value)))
     );
 
   const lines: string[] = [];
@@ -373,7 +378,10 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     (model.body.kind !== "none" || !!ctHeader) &&
     !/;\s*charset=/i.test(ctHeader ?? "") &&
     !sendsJson;
-  if (snippetConfig || secretHeaders.length || keepCharset) {
+  // REST Assured has an encoder for JSON, XML, text and forms only, and its error for another type prints the body.
+  const encodeAsText =
+    model.body.kind === "text" && !model.form && ctBase !== "" && !HAS_ENCODER.test(ctBase);
+  if (snippetConfig || secretHeaders.length || keepCharset || encodeAsText) {
     // config() replaces the specification's whole config, so the snippet sets -k again here; a full class
     // starts from RestAssured.config(), which the setup method already configured.
     if (snippetConfig) requestConfig.push(...configChain(model, false));
@@ -386,12 +394,18 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     if (keepCharset)
       requestConfig.push(
         '            .encoderConfig(EncoderConfig.encoderConfig().defaultContentCharset("UTF-8")',
-        "                .appendDefaultContentCharsetToContentTypeIfUndefined(false))"
+        `                .appendDefaultContentCharsetToContentTypeIfUndefined(false)${encodeAsText ? "" : ")"}`
+      );
+    if (encodeAsText)
+      requestConfig.push(
+        ...(keepCharset ? [] : ["            .encoderConfig(EncoderConfig.encoderConfig()"]),
+        `                .encodeContentTypeAs(${javaString(ctBase)}, ContentType.TEXT))`
       );
   }
   const what = [
     snippetConfig ? "timeouts (--connect-timeout / -m)" : "",
     secretHeaders.length ? "secret headers hidden from the log" : "",
+    encodeAsText ? "the body sent as text" : "",
     keepCharset ? "Content-Type sent as given and the body as UTF-8, as curl does" : "",
   ].filter(Boolean);
 
@@ -595,7 +609,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     const out: string[] = [];
     const a = model.auth;
     if (a) {
-      const user = javaString(a.user);
+      const user = jv(a.user);
       const pw = jv(a.password);
       out.push(`${I}// Add ${a.type} authentication`);
       // preemptive(): send the header on the first request, as curl -u does, not only after a 401 challenge.
@@ -646,10 +660,9 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
         `${I}${target}redirects().max(${model.maxRedirects});`,
         ""
       );
-    if (model.followRedirects && secretUrl)
+    if (model.followRedirects)
       out.push(
-        `${I}// A redirect back to the same address counts as one more redirect, as in curl. Refusing it would print the`,
-        `${I}// address, secret included.`,
+        `${I}// curl follows a redirect back to the same address too; REST Assured's refusal would print that address`,
         `${I}${target}redirects().allowCircular(true);`,
         ""
       );

@@ -7,6 +7,7 @@ import type { DataFormat, ParsedCurl } from "@/types/curl";
 import { FORM_MODIFIERS } from "@/lib/curl/formField";
 import { isInsecureCurl } from "@/lib/utils/insecureFlag";
 import {
+  holdsSecret,
   isSecretCookie,
   isSecretHeaderName,
   isSecretName,
@@ -39,7 +40,7 @@ export type AuthType = "basic" | "digest" | "ntlm" | "negotiate";
 
 export interface Auth {
   type: AuthType;
-  user: string;
+  user: Val;
   password: Val;
   /** NTLM: the DOMAIN of DOMAIN\user. */
   domain: string;
@@ -352,7 +353,8 @@ function secretBodyKeys(body: Body, form: boolean): string[] {
 const SENTINEL = "\u0000SECRET\u0000";
 
 export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): RequestModel {
-  const warnings: string[] = [];
+  // What the parser could not keep of a form is missing from the test too.
+  const warnings: string[] = (parsed.warnings ?? []).filter((w) => / form field '/.test(w));
   const secrets: SecretPart[] = [];
   const named = opts.registry ?? secrets;
   const env = opts.secrets === "env";
@@ -482,7 +484,17 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
       domain = slash >= 0 ? user.slice(0, slash) : "";
       user = slash >= 0 ? user.slice(slash + 1) : user;
     }
-    auth = { type: authType as AuthType, user, password: secret("API_PASSWORD", password), domain };
+    // `-u KEY:` signs in with a key as the user name (Stripe); a token can stand there without the colon too.
+    const isKey =
+      password === "" &&
+      user !== "" &&
+      (authConfig.password === "" || pyText(authConfig.user).includes(":") || holdsSecret(user));
+    auth = {
+      type: authType as AuthType,
+      user: isKey ? secret("API_KEY", user) : [user],
+      password: secret("API_PASSWORD", password),
+      domain,
+    };
   }
   const bearer = truthy(authConfig.bearer_token)
     ? secret("API_TOKEN", pyText(authConfig.bearer_token))
@@ -539,6 +551,15 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
   const form = isFormUrlencoded(parsed);
   if (env) {
     const keys = secretBodyKeys(body, form);
+    const texts = [
+      ...(body.kind === "text" ? [body.text] : []),
+      ...(body.kind === "files" ? body.pieces.filter((p) => !p.file).map((p) => p.text) : []),
+      ...parts.flatMap((p) => (p.kind === "text" && !hasSecret(p.value) ? [valText(p.value)] : [])),
+    ];
+    if (!keys.length && texts.some(holdsSecret))
+      warnings.push(
+        "The request body holds a secret, written into the test as given. Move it to test data or an environment variable before you commit the test or share its reports, which can quote it."
+      );
     if (keys.length)
       warnings.push(
         `The request body holds ${keys.map((k) => `'${k}'`).join(", ")}, written into the test as given. Move ${keys.length > 1 ? "these values" : "this value"} to test data or an environment variable before you commit the test or share its reports, which can quote it.`

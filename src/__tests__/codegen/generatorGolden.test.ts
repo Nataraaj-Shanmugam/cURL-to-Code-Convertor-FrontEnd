@@ -112,7 +112,7 @@ function normaliseNew(code: string): string {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]!;
     if (
-      /^ {8}\/\/ (curl follows redirects only with -L|Follow at most \d+ redirects|Send the request through the proxy|Request configuration: )/.test(
+      /^ {8}\/\/ (curl follows redirects only with -L|curl follows a redirect back to the same address|Follow at most \d+ redirects|Send the request through the proxy|Request configuration: )/.test(
         l
       )
     ) {

@@ -1,5 +1,6 @@
 import type { HttpMethod, ImportedRequest, OpenApiSpec } from "@/types/import";
 import { encodePathValue, encodeQueryPart } from "@/lib/utils/urlBuilder";
+import { textField } from "@/lib/curl/formField";
 import { type CurlForm, type CurlParts, hasHeaderNamed, renderCurl } from "./curlText";
 
 type Obj = Record<string, unknown>;
@@ -349,7 +350,7 @@ function formFields(spec: Obj, properties: Array<[string, unknown]>, example: un
       if (multipart) {
         const text = scalar(item);
         const json = isObj(item) || Array.isArray(item);
-        forms.push({ field: `${name}=${text}${json ? ";type=application/json" : ""}`, literal: /^[@<]/.test(text) });
+        forms.push(textField(name, text, json ? "application/json" : undefined));
       } else {
         pairs.push(`${encodeQueryPart(name, true)}=${encodeQueryPart(scalar(item))}`);
       }

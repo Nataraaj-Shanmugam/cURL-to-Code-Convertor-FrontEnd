@@ -183,6 +183,8 @@ describe("Java · HttpClient", () => {
   });
 
   it("warns about digest auth and reads bodies from files and multipart parts", async () => {
+    const odd = await emit("java-httpclient", "curl 'https://a.io/a|b/[c]/100%/%20?q=x|y'");
+    expect(odd.code).toContain('"https://a.io/a%7Cb/%5Bc%5D/100%25/%20?q=x%7Cy"');
     const digest = await emit("java-httpclient", "curl --digest -u a:b https://a.io");
     expect(digest.warnings.join(" ")).toMatch(/digest/);
     const file = await emit("java-httpclient", "curl https://a.io -d @body.json");

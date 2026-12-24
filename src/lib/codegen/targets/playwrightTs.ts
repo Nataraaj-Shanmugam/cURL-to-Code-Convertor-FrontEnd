@@ -13,6 +13,7 @@ import {
   fileBodyWarning,
   loggedHeader,
   loggedRequest,
+  mergeVal,
   kebabCase,
   literal,
   modelWarnings,
@@ -142,7 +143,7 @@ function emitTest(
   if (a && !hasAuthHeader) {
     if (a.type === "basic")
       headerLines.push(
-        `${O}  Authorization: "Basic " + Buffer.from(${tsString(`${a.user}:`)} + ${tsVal(a.password)}).toString("base64"),`
+        `${O}  Authorization: "Basic " + Buffer.from(${tsVal(mergeVal([...a.user, ":"]))} + ${tsVal(a.password)}).toString("base64"),`
       );
     else
       warnings.push(

@@ -581,8 +581,8 @@ function parse(command: string): ParsedCurl {
   }
 
   /** One value is kept per name (a list of files under one name is not supported), so say what is lost. */
-  function warnRepeated(fields: object, key: string): void {
-    if (!Object.prototype.hasOwnProperty.call(fields, key)) return;
+  function warnRepeated(fields: object, key: string, several = false): void {
+    if (!several && !Object.prototype.hasOwnProperty.call(fields, key)) return;
     const text = `The form field '${key}' is given more than once: only the last one is kept. Add the others to the test yourself.`;
     if (!warnings.includes(text)) warnings.push(text);
   }
@@ -597,7 +597,10 @@ function parse(command: string): ParsedCurl {
     const val = entry.slice(eq + 1).trim();
     const isFile = val.startsWith("@");
     const fromFile = val.startsWith("<");
-    const { word: first, rest, quoted } = readFormWord(isFile || fromFile ? val.slice(1).trimStart() : val);
+    const { word, rest, quoted } = readFormWord(isFile || fromFile ? val.slice(1).trimStart() : val);
+    // `@a.png,b.png` is two files under one name; a name with a comma in it is quoted.
+    const files = isFile && !quoted ? word.split(",") : [word];
+    const first = files[files.length - 1]!.trim();
     const [ignored = "", ...modifiers] = rest.split(FORM_MODIFIERS);
     if (ignored.replace(/;/g, "").trim())
       warnings.push(
@@ -612,7 +615,7 @@ function parse(command: string): ParsedCurl {
       else if (modValue) warnings.push(`;${name}= on the form field '${key}' is not kept.`);
     }
     if (isFile) {
-      warnRepeated(formFiles, key);
+      warnRepeated(formFiles, key, files.length > 1);
       putKey(formFiles, key, first);
       if (type) putKey(formFileTypes, key, type);
       return;

@@ -66,6 +66,30 @@ describe("-F values", () => {
   });
 });
 
+describe("what the test leaves out or writes down", () => {
+  it("is said where the code is generated: repeated form names and several files", () => {
+    const text = "The form field 'f' is given more than once";
+    expect(model("curl https://a.io -F f=@a.txt -F f=@b.txt").warnings.join()).toContain(text);
+    const several = parseCurl("curl https://a.io -F f=@a.txt,b.txt");
+    expect(several.form_files).toEqual({ f: "b.txt" });
+    expect(several.warnings?.join()).toContain(text);
+    expect(parseCurl(`curl https://a.io -F 'f=@"a,b.txt"'`).form_files).toEqual({ f: "a,b.txt" });
+  });
+
+  it.each([
+    `-F 'data={"password":"pw"};type=application/json'`,
+    "-H 'Content-Type: text/xml' -d '<a><password>pw</password></a>'",
+    `-d 'payload={"password":"pw"}'`,
+    "-d @a.txt -d 'password=pw'",
+  ])("warns about a secret written in the body: %s", (options) => {
+    expect(model(`curl https://a.io ${options}`).warnings.join()).toContain("The request body holds a secret");
+  });
+
+  it("does not warn about a body without one", () => {
+    expect(model(`curl https://a.io -d 'payload={"page":1}&next=https://b.io/?p=2'`).warnings).toEqual([]);
+  });
+});
+
 describe("a body that starts with a file", () => {
   it("is not taken for a JSON list", () => {
     const parsed = parseCurl("curl https://a.io -d @a.txt -d 'x=1'");
@@ -81,6 +105,21 @@ describe("masked form values", () => {
     expect(masked.data).toContain("bob");
     expect(masked.data).not.toContain("pw-123456");
     expect(masked.note).toBe("hi");
+  });
+
+  it("hide secrets inside a url-encoded field, a URL in a field, and a URL in the query", () => {
+    const secret = "pw-123456";
+    const hidden = (curl: string) => {
+      const text = JSON.stringify(redactParsedCurl(parseCurl(curl)));
+      expect(text).not.toContain(secret);
+      return text;
+    };
+    expect(hidden(`curl https://a.io -d 'payload={"user":"bob","password":"${secret}"}&page=1'`)).toContain("bob");
+    expect(hidden(`curl https://a.io --data-urlencode 'payload={"password":"${secret}"}'`)).toContain("[REDACTED]");
+    expect(hidden(`curl https://a.io -F 'cb=https://x.io/?token=${secret}'`)).toContain("https://x.io/");
+    hidden(`curl 'https://a.io/?next=https%3A%2F%2Fx.io%2F%3Ftoken%3D${secret}'`);
+    const plain = parseCurl("curl 'https://a.io/?next=https%3A%2F%2Fx.io%2F%3Fp%3D1' -d 'q=a%20b&u=https%3A%2F%2Fb.io'");
+    expect(redactParsedCurl(plain)).toEqual(plain);
   });
 });
 

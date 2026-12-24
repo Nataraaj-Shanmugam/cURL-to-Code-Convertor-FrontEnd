@@ -49,7 +49,7 @@ describe("request model", () => {
       { ...parsed, auth_config: { user: "bob:pw", type: "basic" } },
       { secrets: "inline" }
     );
-    expect(model.auth).toMatchObject({ user: "bob", password: ["pw"] });
+    expect(model.auth).toMatchObject({ user: ["bob"], password: ["pw"] });
   });
 
   it("names secrets by header, reusing a variable for the same value", () => {

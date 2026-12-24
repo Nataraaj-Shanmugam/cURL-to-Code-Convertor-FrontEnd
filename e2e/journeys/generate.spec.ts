@@ -53,7 +53,7 @@ test.describe("One request, each language", () => {
     );
     const code = files.get("src/test/java/UsersApiTest.java")!;
     expect(code).toContain('String url = "https://api.example.com/users";');
-    expect(code).toContain('.header("Authorization", "Bearer " + env("API_TOKEN"))');
+    expect(code).toContain('.header("Authorization", headerValue("Bearer " + env("API_TOKEN")))');
     expect(code).toContain("Assert.assertEquals(response.statusCode(), 200");
     expect(files.get(".env.example")).toContain("API_TOKEN=");
     expect(files.get(".gitignore")).toContain(".env");

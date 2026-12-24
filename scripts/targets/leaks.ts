@@ -76,6 +76,16 @@ curls.push(
     "bodyPart",
     `curl 'http://localhost:9/up' -F 'data={"password":"${inTest("part")}"};type=application/json'`,
   ],
+  ["userKey", `curl 'http://localhost:9/charges' -u '${made("userkey", "refused")}:' -d amount=5`],
+  [
+    "bodyPayload",
+    `curl 'http://localhost:9/hook' --data-urlencode 'payload={"password":"${inTest("payload")}"}'`,
+  ],
+  [
+    "bodyLines",
+    `curl 'http://localhost:9/_bulk' -H 'Content-Type: application/x-ndjson' -d '{"password":"${inTest("lines")}"}'`,
+  ],
+  ["oddPath", `curl 'http://localhost:9/a|b?api_key=${made("query", "path")}'`],
   [
     "refererUrl",
     `curl 'http://localhost:8787/orders' -H 'Referer: https://r.example/?token=${inTest("referer")}'`,

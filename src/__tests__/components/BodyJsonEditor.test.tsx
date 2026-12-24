@@ -82,7 +82,7 @@ describe("editing a whole object or list of the body", () => {
     expect(tags).not.toHaveAttribute("readonly");
   });
 
-  it("closes an editor left open inside the value, so it can't bring the old text back", async () => {
+  it("closes an editor left open inside the value on save, so it can't bring the old text back", async () => {
     render(<ParsedCurlEditor initialData={parsed} />);
     await user.click(await screen.findByRole("button", { name: "Edit city" }));
     await user.click(screen.getByRole("button", { name: "Edit address" }));

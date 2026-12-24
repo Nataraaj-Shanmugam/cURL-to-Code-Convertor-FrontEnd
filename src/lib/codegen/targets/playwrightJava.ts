@@ -9,6 +9,7 @@ import {
   fileBodyWarning,
   loggedHeader,
   loggedRequest,
+  mergeVal,
   modelWarnings,
   pathParamPlaceholder,
   requestHeaders,
@@ -142,7 +143,7 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
     if (a.type === "basic") {
       imp("java.util.Base64", "java.nio.charset.StandardCharsets");
       options.push(
-        `.setHeader("Authorization", "Basic " + Base64.getEncoder().encodeToString((${javaString(`${a.user}:`)} + ${javaVal(a.password)}).getBytes(StandardCharsets.UTF_8)))`
+        `.setHeader("Authorization", "Basic " + Base64.getEncoder().encodeToString((${javaVal(mergeVal([...a.user, ":"]))} + ${javaVal(a.password)}).getBytes(StandardCharsets.UTF_8)))`
       );
     } else
       warnings.push(
