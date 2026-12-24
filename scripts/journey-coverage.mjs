@@ -24,6 +24,7 @@ const rows = readFileSync(join(root, "docs/testing/e2e-journeys.md"), "utf8")
   .split("\n")
   .filter((line) => /^\| [A-Z]{3}-\d\d \|/.test(line))
   .map((line) => line.split(" | ").map((cell) => cell.replace(/^\| | \|$/g, "").trim()))
+  .filter((cells) => cells.length === 5) // not the "Not covered" table
   .map(([id, name, test, before, now]) => ({ id, name, test, before, now }));
 
 const problems = [];
