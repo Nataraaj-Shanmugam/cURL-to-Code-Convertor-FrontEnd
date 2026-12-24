@@ -1474,7 +1474,7 @@ export function countRedactions(value: unknown): number {
 }
 
 /** Backend bookkeeping fields: copies of the body, never shown or edited, so they never need re-entry. */
-export const INTERNAL_FIELDS: readonly string[] = ["data_raw", "data_type"];
+export const INTERNAL_FIELDS: readonly string[] = ["data_raw", "data_type", "form_data_literal"];
 
 /** Redactions in the fields the user can see and edit (internal copies of the body are not counted). */
 export function countVisibleRedactions(parsed: unknown): number {

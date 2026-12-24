@@ -310,9 +310,6 @@ test.describe("Editing a request", () => {
   });
 
   test("EDT-21 a whole object of the body is edited as JSON", async ({ mockPage: page }) => {
-    // Known failure in 3.2.0 (BUG-1): the pencil on an object or array opens no editor.
-    // Remove this line when it is fixed; the test then fails until it goes.
-    test.fail();
     await openEditor(page);
     await page.getByRole("button", { name: "Edit address", exact: true }).click();
     const box = page.getByRole("textbox").filter({ visible: true }).first();
@@ -433,9 +430,6 @@ test.describe("Reviewing a request", () => {
   });
 
   test("EDT-31 the copied cURL of an upload keeps its file", async ({ mockPage: page }) => {
-    // Known failure in 3.2.0 (BUG-2): the reconstructed cURL leaves out files.
-    // Remove this line when it is fixed; the test then fails until it goes.
-    test.fail();
     await openEditor(
       page,
       'curl -X POST https://api.example.com/upload -F "file=@document.pdf" -F "category=documents"'
@@ -448,9 +442,6 @@ test.describe("Reviewing a request", () => {
   test("EDT-32 the copied cURL keeps the proxy, user agent, referer and time limits", async ({
     mockPage: page,
   }) => {
-    // Known failure in 3.2.0 (BUG-3): the reconstructed cURL leaves out these options.
-    // Remove this line when it is fixed; the test then fails until it goes.
-    test.fail();
     await openEditor(
       page,
       'curl -x http://proxy.example.com:8080 -A "MyAgent/1.0" -e "https://ref.example.com" --max-time 30 https://api.example.com/slow'

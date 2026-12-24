@@ -210,7 +210,6 @@ export function buildGenerateConfig(
     useFluentApi: form.fluentStyle,
     testFramework: form.testFramework,
     secretsAsEnv: form.secretsAsEnv,
-    includeRetry: false,
     testGroups: parseTestGroups(form.testGroups),
     testPriority: 1,
     testDescription: TEST_DESCRIPTION,
@@ -231,9 +230,6 @@ export function buildGenerateConfig(
           },
           includeJunit: form.testFramework === "junit5",
           includeAllure: false,
-          includeExtent: false,
-          includeExcel: false,
-          includeFaker: false,
           includeLogging: true,
           includeCommonsIo: false,
           javaVersion: form.javaVersion,
@@ -546,32 +542,48 @@ export function resultFromBatch(
       };
 }
 
-/** Whether the files are a Java project (a full pom.xml and Java tests), which Download All saves as one .zip. */
-export function isJavaProject(files: readonly ResultFile[]): boolean {
-  return files.some((f) => f.name === "pom.xml") && files.some((f) => f.name.endsWith(".java"));
+type ProjectKind = "java" | "typescript" | "python";
+
+/** The kind of project the files make up, which Download All saves as one .zip; null for loose files. */
+export function projectKind(files: readonly ResultFile[]): ProjectKind | null {
+  const has = (name: string) => files.some((f) => f.name === name);
+  if (has("pom.xml") && files.some((f) => f.name.endsWith(".java"))) return "java";
+  if (has("package.json")) return "typescript";
+  if (has("requirements.txt")) return "python";
+  return null;
 }
 
 /** Where a file goes in a downloaded Java project: Java sources under src/test/java, where Maven and Gradle look. */
 export const projectPath = (file: ResultFile): string =>
   file.name.endsWith(".java") ? `src/test/java/${file.name}` : file.name;
 
+/** What each kind of project writes when it is installed and run. */
+const BUILD_OUTPUT: Record<ProjectKind, string[]> = {
+  java: ["target/", "build/", ".gradle/"],
+  typescript: ["node_modules/", "test-results/", "playwright-report/", "blob-report/"],
+  python: ["__pycache__/", ".pytest_cache/", ".venv/", "venv/"],
+};
+
+/** Keeps every .env file but the example, and the build and report folders, out of version control. */
+const gitignore = (kind: ProjectKind): string =>
+  [".env*", "!.env*.example", ...BUILD_OUTPUT[kind], ""].join("\n");
+
 /**
- * What "Download All" saves: one .zip (named `zipName`, or after the class for a Java project, with the tests
- * under src/test/java so mvn test and gradle test find them), or else each file on its own.
+ * What "Download All" saves: one .zip (named `zipName`, or after the class for a project, with Java tests under
+ * src/test/java so mvn test and gradle test find them), or else each file on its own.
  */
 export function downloadPlan(
   result: GeneratedResult,
   zipName?: string
 ): { zip: string | null; files: Array<{ path: string; content: string }> } {
   const files = downloadAllFiles(result);
-  const java = isJavaProject(files);
+  const kind = projectKind(files);
   const base = (result.serviceName ?? "").trim().replace(/[^\w.-]+/g, "") || "api-tests";
   return {
-    zip: zipName ?? (java ? `${base}.zip` : null),
+    zip: zipName ?? (kind ? `${base}.zip` : null),
     files: [
-      ...files.map((f) => ({ path: java ? projectPath(f) : f.name, content: f.content })),
-      // A project keeps its secrets file and build output out of version control.
-      ...(java ? [{ path: ".gitignore", content: ".env\ntarget/\nbuild/\n.gradle/\n" }] : []),
+      ...files.map((f) => ({ path: kind === "java" ? projectPath(f) : f.name, content: f.content })),
+      ...(kind ? [{ path: ".gitignore", content: gitignore(kind) }] : []),
     ],
   };
 }

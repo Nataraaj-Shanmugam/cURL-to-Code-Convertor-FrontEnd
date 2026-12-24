@@ -4,6 +4,7 @@ import type {
   PostmanBody,
   PostmanCollection,
   PostmanEnvironment,
+  PostmanEvent,
   PostmanFormField,
   PostmanHeader,
   PostmanItem,
@@ -445,4 +446,26 @@ export function parsePostmanCollection(
     out,
   );
   return out;
+}
+
+const COMMENTS = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm;
+/** `pm.test("...", ...)`, and `tests["..."] = ...` from older collections. */
+const CHECK = /\bpm\.test(?:\.skip)?\s*\(|\btests\s*\[[^\]]*\]\s*=(?!=)/g;
+
+function checksIn(events: PostmanEvent[] | undefined): number {
+  let count = 0;
+  for (const event of Array.isArray(events) ? events : []) {
+    if (event?.listen !== "test") continue;
+    const exec = event.script?.exec;
+    const code = Array.isArray(exec) ? exec.join("\n") : String(exec ?? "");
+    count += code.replace(COMMENTS, "").match(CHECK)?.length ?? 0;
+  }
+  return count;
+}
+
+/** How many checks the collection's test scripts hold (its own, its folders' and its requests'). None is converted. */
+export function countPostmanChecks(collection: PostmanCollection): number {
+  const inItems = (items: PostmanItem[] | undefined): number =>
+    (items ?? []).reduce((n, item) => n + checksIn(item?.event) + inItems(item?.item), 0);
+  return checksIn(collection.event) + inItems(collection.item);
 }

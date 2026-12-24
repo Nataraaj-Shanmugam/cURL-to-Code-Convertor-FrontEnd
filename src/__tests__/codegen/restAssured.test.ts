@@ -16,7 +16,6 @@ const BASE: CodeGenerationConfig = {
   loggingRequired: true,
   needPojo: false,
   useFluentApi: false,
-  includeRetry: false,
   assertResponseTime: false,
   generatePom: false,
 };
@@ -105,40 +104,6 @@ describe("redirects, proxy and timeouts", () => {
   });
 });
 
-describe("retries", () => {
-  it("retries idempotent requests with the configured attempts", () => {
-    const out = code("curl -X PUT https://api.example.com/u -d '{}'", {
-      includeRetry: true,
-      maxRetries: 4,
-      retryDelay: 50,
-    });
-    expect(out).toContain("int maxRetries = 4;");
-    expect(out).toContain("int retryDelay = 50;");
-    expect(out).toContain("import static java.util.concurrent.TimeUnit.MILLISECONDS;");
-  });
-
-  it("does not retry a POST and says why", () => {
-    const res = gen("curl -X POST https://api.example.com/u -d '{}'", { includeRetry: true });
-    expect(res.generated_code).not.toContain("maxRetries");
-    expect(res.warnings).toContain(
-      "Retry was not added: POST is not idempotent, so sending the request again could repeat its effect (for example, create a second record)."
-    );
-  });
-
-  it("falls back to 3 attempts and 1000 ms for values that are not numbers", () => {
-    const out = code("curl https://api.example.com/u", {
-      includeRetry: true,
-      maxRetries: "x" as unknown as number,
-      retryDelay: 5,
-    });
-    expect(out).toContain("int maxRetries = 3;");
-    expect(out).toContain("int retryDelay = 1000;");
-    expect(
-      code("curl https://api.example.com/u", { includeRetry: true, maxRetries: 0, retryDelay: -1 })
-    ).toContain("int maxRetries = 1;");
-  });
-});
-
 describe("multipart", () => {
   it("keeps a text part's ;type=", () => {
     const out = code(
@@ -202,25 +167,6 @@ describe("given/when/then", () => {
     expect(out).toContain("import static io.restassured.RestAssured.given;");
     expect(out).toContain("import static org.hamcrest.Matchers.lessThan;");
     expect(out).not.toContain("RequestSpecification");
-  });
-
-  it("builds the specification first when retrying", () => {
-    const out = code("curl https://api.example.com/u", { useFluentApi: true, includeRetry: true });
-    expect(out).toContain("RequestSpecification request = given()");
-    expect(out).toContain('response = request.when().get("/u");');
-    expect(out).toContain(
-      "response.then()\n            .log().all()\n            .statusCode(200);"
-    );
-  });
-
-  it("retries without checks when none are asked for", () => {
-    const out = code("curl https://api.example.com/u", {
-      useFluentApi: true,
-      includeRetry: true,
-      loggingRequired: false,
-      assertionRequired: false,
-    });
-    expect(out).not.toContain("response.then()");
   });
 
   it("sets the base URI, -k and timeouts in the method snippet and checks XML", () => {
@@ -292,6 +238,17 @@ describe("secrets as environment variables", () => {
     expect(out).toContain(".config(RestAssured.config()");
   });
 
+  it("leaves the body out of the log when a form field holds a secret", () => {
+    const form = "curl https://api.example.com/up -F password=pw-123456 -F note=hi";
+    expect(code(form, { secretsAsEnv: true })).toContain(
+      "request.log().method().log().uri().log().headers().log().cookies();"
+    );
+    expect(code(form, { secretsAsEnv: false })).toContain("request.log().all();");
+    expect(code("curl https://api.example.com/up -F note=hi", { secretsAsEnv: true })).toContain(
+      "request.log().all();"
+    );
+  });
+
   it("writes secrets into the code by default", () => {
     const res = gen(curl);
     expect(res.generated_code).toContain(TOKEN);
@@ -316,7 +273,6 @@ describe("secrets as environment variables", () => {
       needPojo: false,
       style: "spec",
       framework: "testng",
-      retry: false,
       testGroups: [],
       assertResponseTime: false,
       dataFormat: "json",

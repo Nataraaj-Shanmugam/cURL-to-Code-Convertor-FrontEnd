@@ -197,9 +197,6 @@ test.describe("Commands the editor understands", () => {
   test("CMD-13 a text form field written with --form-string is kept", async ({
     mockPage: page,
   }) => {
-    // Known failure in 3.2.0 (BUG-4): the field is dropped.
-    // Remove this line when it is fixed; the test then fails until it goes.
-    test.fail();
     await openEditor(
       page,
       'curl https://api.example.com/upload -F "category=documents" --form-string "handle=@demo"'
@@ -213,9 +210,6 @@ test.describe("Commands the editor understands", () => {
   test("CMD-14 a client certificate reaches the code, or the user is told it was left out", async ({
     mockPage: page,
   }) => {
-    // Known failure in 3.2.0 (BUG-5): the option is read, then left out without a word.
-    // Remove this line when it is fixed; the test then fails until it goes.
-    test.fail();
     await openEditor(page, "curl --cert client.pem --key client.key https://api.example.com/secure");
     const live = page.getByRole("region", { name: "Live code" });
     await expect(live.getByRole("tabpanel")).toContainText("public class ApiTest");

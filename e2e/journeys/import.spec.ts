@@ -309,6 +309,22 @@ test.describe("Import journeys", () => {
     );
   });
 
+  test("IMP-15 the checks in a collection's test scripts are counted, since none is imported", async ({
+    mockPage: page,
+  }) => {
+    const dialog = await openImport(page);
+    const withChecks = {
+      ...COLLECTION,
+      event: [{ listen: "test", script: { exec: ["pm.test('up', () => {});", "pm.test('ok', () => {});"] } }],
+    };
+    await dialog.getByPlaceholder(SOURCE).fill(JSON.stringify(withChecks));
+    await expect(dialog.getByTestId("postman-checks")).toContainText(
+      "This collection has 2 checks in its test scripts that are not imported."
+    );
+    await dialog.getByPlaceholder(SOURCE).fill(JSON.stringify(COLLECTION));
+    await expect(dialog.getByTestId("postman-checks")).toHaveCount(0);
+  });
+
   test("IMP-14 requests whose host is still a variable wait in the Playground to be filled in", async ({
     mockPage: page,
   }) => {

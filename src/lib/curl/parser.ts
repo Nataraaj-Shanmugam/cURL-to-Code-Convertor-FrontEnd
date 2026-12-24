@@ -7,6 +7,7 @@
  * - Blank query values are kept: `?a=&b` gives a: "" and b: "" (B6).
  * - Headers match case-insensitively. Repeated list headers such as Accept are combined; for other
  *   headers the last value wins (B7). `-H 'X:'` removes header X and `-H 'X;'` sends it empty, as curl does.
+ * - `--form-string f=v` is a text field, whatever its value starts with (3.0 dropped it).
  * - `-F 'f=v;type=...'` keeps the type for text fields, `-F 'f=<file'` and `-d @-` give placeholders (B8).
  * - A URL with no scheme defaults to http:// with a warning; a second URL and `-H @file` are warned about;
  *   unsupported-flag warnings keep their order.
@@ -44,7 +45,7 @@ const UNSUPPORTED_WITH_VALUE = new Set([
   "--retry-max-time", "--keepalive-time", "--expect100-timeout", "--request-target",
   "--ciphers", "--pinnedpubkey", "--output-dir", "--trace", "--trace-ascii", "--stderr",
   "--proxy-cacert", "--proxy-cert", "--proxy-key", "--hostpubmd5", "--pubkey", "--krb",
-  "--form-string", "--variable", "--url-query", "--happy-eyeballs-timeout-ms",
+  "--variable", "--url-query", "--happy-eyeballs-timeout-ms",
 ]);
 /** Headers whose repeated values combine into one comma-separated list (RFC 9110 5.3). */
 const LIST_HEADERS = new Set([
@@ -245,6 +246,7 @@ function parse(command: string): ParsedCurl {
   const headers = new HeaderMap();
   const formData: Record<string, string> = {};
   const formDataTypes: Record<string, string> = {};
+  const formLiterals = new Set<string>();
   const formFiles: Record<string, string> = {};
   const formFileTypes: Record<string, string> = {};
   const cookies: Record<string, string> = {};
@@ -333,6 +335,20 @@ function parse(command: string): ParsedCurl {
       case "-F":
       case "--form":
         valued((entry) => addFormEntry(entry));
+        continue;
+      case "--form-string":
+        // The value is sent as typed: a leading @ or < and a ;type= mean nothing here.
+        valued((entry) => {
+          const eq = entry.indexOf("=");
+          if (eq < 0) {
+            warnings.push(`Invalid form entry format: ${entry}`);
+            return;
+          }
+          const key = entry.slice(0, eq);
+          putKey(formData, key, entry.slice(eq + 1));
+          delete formDataTypes[key];
+          formLiterals.add(key);
+        });
         continue;
       case "-b":
       case "--cookie":
@@ -584,6 +600,7 @@ function parse(command: string): ParsedCurl {
     // `-F 'f=<file'` sends the file's text as a plain field.
     putKey(formData, key, first.startsWith("<") ? `[File contents: ${first.slice(1)}]` : first);
     if (type) putKey(formDataTypes, key, type);
+    formLiterals.delete(key);
   }
 
   // ============ URL ============
@@ -706,6 +723,7 @@ function parse(command: string): ParsedCurl {
     ["data_raw", result.data_raw],
     ["form_data", formData],
     ["form_data_types", formDataTypes],
+    ["form_data_literal", [...formLiterals]],
     ["form_files", formFiles],
     ["form_file_types", formFileTypes],
     ["cookies", cookies],

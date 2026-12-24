@@ -16,6 +16,8 @@ export interface ParsedCurl {
   form_data?: Record<string, unknown>;
   /** `-F 'field=value;type=…'`: the part's content type, by field name. */
   form_data_types?: Record<string, string>;
+  /** Names of `--form-string` fields: their value is text even when it starts with `@` or `<`. */
+  form_data_literal?: string[];
   form_files?: Record<string, string>;
   form_file_types?: Record<string, string>;
   cookies?: Record<string, unknown>;
@@ -83,9 +85,6 @@ export interface PomGenerationConfig {
   projectInfo?: PomProjectInfo;
   includeJunit: boolean;
   includeAllure: boolean;
-  includeExtent: boolean;
-  includeExcel: boolean;
-  includeFaker: boolean;
   includeLogging: boolean;
   includeCommonsIo: boolean;
   javaVersion: "8" | "11" | "17" | "21";
@@ -107,10 +106,6 @@ export interface CodeGenerationConfig {
   pojoClassName?: string;
   /** given().when().then() in place of a RequestSpecification variable. */
   useFluentApi: boolean;
-  includeRetry: boolean;
-  /** Attempts and delay (ms) when includeRetry is on; 3 and 1000 when absent. */
-  maxRetries?: number;
-  retryDelay?: number;
   /** Test framework; TestNG when absent. */
   testFramework?: "testng" | "junit5";
   /** Read secret headers, cookies, query parameters, passwords and tokens from environment variables. */

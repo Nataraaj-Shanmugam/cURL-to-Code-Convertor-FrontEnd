@@ -103,7 +103,6 @@ describe("authentication output", () => {
     loggingRequired: false,
     needPojo: false,
     useFluentApi: false,
-    includeRetry: false,
     assertResponseTime: false,
     generatePom: false,
   };
@@ -202,17 +201,14 @@ describe("JSON values", () => {
 });
 
 describe("pom dependencies", () => {
-  it("adds XMLUnit and Extent when asked", () => {
+  it("adds XMLUnit when asked", () => {
     const ids = collectDependencies({
       pomType: "full",
       needPojo: false,
       dataFormat: "json",
       includeXmlUnit: true,
-      includeExtent: true,
     }).map((d) => d.artifactId);
-    expect(ids).toEqual(
-      expect.arrayContaining(["xmlunit-core", "xmlunit-matchers", "extentreports"])
-    );
+    expect(ids).toEqual(expect.arrayContaining(["xmlunit-core", "xmlunit-matchers"]));
   });
 
   it("uses a Lombok that builds on new Java and names it as the annotation processor", () => {

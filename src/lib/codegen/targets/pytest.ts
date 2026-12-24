@@ -57,6 +57,8 @@ const RESERVED = new Set([
   "start",
   "elapsed_ms",
   "env",
+  "send",
+  "pytest",
   "requests",
   "session",
   "os",
@@ -236,7 +238,7 @@ function emitTest(
     needs.time = true;
     add(`${I}start = time.perf_counter()`);
   }
-  add(`${I}response = ${caller}.request(`, ...args, `${I})`);
+  add(`${I}response = send(`, `${O}${caller}.request,`, ...args, `${I})`);
   if (opts.assertResponseTime) add(`${I}elapsed_ms = (time.perf_counter() - start) * 1000`);
   add("");
 
@@ -297,6 +299,27 @@ const ENV_HELPER = [
   "    return _DOT_ENV",
 ];
 
+// requests' error holds the address with its query, and pytest's traceback prints the headers of every call on
+// the way down. pytrace=False leaves the traceback out, whatever
+// --tb or --showlocals says; --full-trace still prints it, so the options are emptied first.
+const SEND_HELPER = [
+  "def send(request, method, url, **options):",
+  '    """Sends the request. When no answer comes (connection refused, unknown host, bad certificate, timeout), the',
+  "    test fails with the reason only: the error from requests and pytest's traceback also show the headers,",
+  '    secrets included."""',
+  "    try:",
+  "        return request(method, url, **options)",
+  "    except Exception as error:",
+  "        reason = type(error).__name__",
+  "        cause = error",
+  "        while cause:  # the system's own words for it, such as Connection refused",
+  '            if getattr(cause, "strerror", None):',
+  '                reason = f"{type(error).__name__}: {cause.strerror}"',
+  "            cause = cause.__cause__ or cause.__context__",
+  "    options.clear()  # --full-trace prints this function's variables",
+  '    pytest.fail(f"Request failed: {reason}", pytrace=False)',
+];
+
 export function emit(
   tests: readonly TestCase[],
   opts: TargetOptions
@@ -330,6 +353,7 @@ export function emit(
     ...(needs.quote ? ["from urllib.parse import quote"] : []),
   ];
   const third = [
+    "import pytest",
     "import requests",
     ...(needs.insecure ? ["import urllib3"] : []),
     ...(needs.digest ? ["from requests.auth import HTTPDigestAuth"] : []),
@@ -349,6 +373,9 @@ export function emit(
     "",
     "",
     ...(secrets ? [...ENV_HELPER, "", ""] : []),
+    ...SEND_HELPER,
+    "",
+    "",
     bodies.join("\n\n\n"),
     "",
   ].join("\n");
@@ -360,7 +387,7 @@ export function emit(
       label: "requirements.txt",
       name: "requirements.txt",
       content: REQUIREMENTS,
-      hint: "Save requirements.txt and the test file in one folder, run pip install -r requirements.txt, then pytest.",
+      hint: "Download All saves the project as a .zip: run pip install -r requirements.txt in its folder, then pytest.",
     },
   ];
   const env = envFile(tests);

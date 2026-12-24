@@ -60,7 +60,7 @@ test.describe("One request, each language", () => {
     expect([...files.values()].join("\n")).not.toContain(FAKE_TOKEN);
   });
 
-  test("GEN-03 Playwright TypeScript: a spec file and package.json, saved one by one", async ({
+  test("GEN-03 Playwright TypeScript: a project that runs as unzipped", async ({
     mockPage: page,
   }) => {
     await openEditor(page);
@@ -72,25 +72,30 @@ test.describe("One request, each language", () => {
     await expect(dialog.getByLabel("Test framework")).toHaveCount(0);
     await generate(dialog);
 
-    const names: string[] = [];
-    const contents: string[] = [];
-    page.on("download", (d) => {
-      names.push(d.suggestedFilename());
-      void textOf(d).then((t) => contents.push(t));
-    });
-    await dialog.getByRole("button", { name: "Download All", exact: true }).click();
-    await expect.poll(() => names.length).toBe(3);
-    // The browser saves a name that starts with a dot as "env.example" or "_env.example".
-    expect(names.filter((n) => !/env\.example/.test(n)).sort()).toEqual([
-      "api-test.spec.ts",
-      "package.json",
-    ]);
-    await expect.poll(() => contents.length).toBe(3);
-    const all = contents.join("\n");
-    expect(all).toContain('await request.fetch("https://api.example.com/users", {');
-    expect(all).toContain('expect(response.status(), "Unexpected status code").toBe(200);');
-    expect(all).toContain('"@playwright/test"');
-    expect(all).not.toContain(FAKE_TOKEN);
+    const zip = await downloadFrom(
+      page,
+      dialog.getByRole("button", { name: "Download All (.zip)" })
+    );
+    expect(zip.suggestedFilename()).toBe("ApiTest.zip");
+    const files = await filesInZip(zip);
+    expect([...files.keys()].sort()).toEqual(
+      [
+        ".env.example",
+        ".gitignore",
+        "api-test.spec.ts",
+        "hide-secrets.ts",
+        "package.json",
+        "playwright.config.ts",
+      ].sort()
+    );
+    const spec = files.get("api-test.spec.ts")!;
+    expect(spec).toContain('await send(request, "https://api.example.com/users", {');
+    expect(spec).toContain('expect(response.status(), "Unexpected status code").toBe(200);');
+    expect(files.get("package.json")).toContain('"@playwright/test"');
+    // Secrets stay out of the reports and out of version control.
+    expect(files.get("playwright.config.ts")).toContain('reporter: [["./hide-secrets.ts"]');
+    expect(files.get(".gitignore")).toMatch(/^\.env\*\n!\.env\*\.example\n/);
+    expect([...files.values()].join("\n")).not.toContain(FAKE_TOKEN);
   });
 
   test("GEN-04 Playwright Java: a project zip, with JUnit 5 when chosen", async ({
@@ -129,6 +134,12 @@ test.describe("One request, each language", () => {
       dialog.getByRole("button", { name: "Download", exact: true })
     );
     expect(file.suggestedFilename()).toBe("requirements.txt");
+    const files = await filesInZip(
+      await downloadFrom(page, dialog.getByRole("button", { name: "Download All (.zip)" }))
+    );
+    expect([...files.keys()].sort()).toEqual(
+      [".env.example", ".gitignore", "requirements.txt", "test_api_test.py"].sort()
+    );
   });
 });
 

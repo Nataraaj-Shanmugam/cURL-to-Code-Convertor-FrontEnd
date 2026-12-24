@@ -1,6 +1,7 @@
 /**
  * Playwright API tests in TypeScript: one spec file with a test per request, using the `request` fixture (no
- * browser is started), and a package.json to install @playwright/test.
+ * browser is started), a package.json to install @playwright/test, and a config with a small reporter that
+ * keeps secrets out of the reports.
  */
 import { toCamelCase } from "../java";
 import { hasSecret, valText, type RequestModel, type Val } from "../model";
@@ -56,6 +57,7 @@ const RESERVED = new Set([
   "start",
   "elapsedMs",
   "env",
+  "send",
   "test",
   "expect",
   "playwright",
@@ -194,7 +196,7 @@ function emitTest(
     );
 
   if (opts.assertResponseTime) add(`${I}const start = Date.now();`);
-  add(`${I}const response = await request.fetch(${url}, {`, ...options, `${I}});`);
+  add(`${I}const response = await send(request, ${url}, {`, ...options, `${I}});`);
   if (opts.assertResponseTime) add(`${I}const elapsedMs = Date.now() - start;`);
   add("");
 
@@ -260,6 +262,65 @@ const ENV_HELPER = [
   "}",
 ];
 
+// Playwright's error for a request that gets no answer ends with a "Call log" of every header sent, and each
+// step keeps that raw error. The test's own error is cut in send(); the step's, which the HTML report shows,
+// can only be cut by a reporter (HIDE_SECRETS).
+const SEND_HELPER = [
+  "/**",
+  " * Sends the request. When no answer comes (connection refused, unknown host, bad certificate, timeout), the",
+  " * test fails with the reason only: Playwright's own error also lists the request's headers, secrets included.",
+  " */",
+  "async function send(",
+  "  request: APIRequestContext,",
+  "  url: string,",
+  '  options: Parameters<APIRequestContext["fetch"]>[1]',
+  "): Promise<APIResponse> {",
+  "  try {",
+  "    return await request.fetch(url, options);",
+  "  } catch (error) {",
+  '    throw new Error(`Request failed: ${String(error).split("Call log:")[0]!.trim()}`);',
+  "  }",
+  "}",
+];
+
+const CONFIG = `import { defineConfig } from "@playwright/test";
+
+export default defineConfig({
+  // hide-secrets has to stay first: it cleans each error before the reporters after it read it. Add other
+  // reporters (junit, json) to this list. --reporter on the command line replaces the whole list, and an HTML
+  // report made that way shows the headers of a request that got no answer, secrets included.
+  reporter: [["./hide-secrets.ts"], ["list"], ["html", { open: "never" }]],
+});
+`;
+
+const HIDE_SECRETS = `import type { Reporter, TestCase, TestError, TestResult, TestStep } from "@playwright/test/reporter";
+
+/**
+ * Cuts Playwright's "Call log" out of every error before the other reporters read it. For a request that got no
+ * answer, that log lists the headers it sent, tokens and cookies included.
+ */
+export default class HideSecrets implements Reporter {
+  onStepEnd(_test: TestCase, _result: TestResult, step: TestStep) {
+    if (step.error) cutCallLog(step.error);
+  }
+
+  onTestEnd(_test: TestCase, result: TestResult) {
+    result.errors.forEach(cutCallLog);
+  }
+
+  printsToStdio() {
+    return false;
+  }
+}
+
+function cutCallLog(error: TestError) {
+  error.message = error.message?.split("Call log:")[0];
+  error.stack = error.stack?.split("Call log:")[0];
+  error.value = error.value?.split("Call log:")[0];
+  if (error.cause) cutCallLog(error.cause);
+}
+`;
+
 export function emit(
   tests: readonly TestCase[],
   opts: TargetOptions
@@ -277,7 +338,7 @@ export function emit(
   const suite = opts.className || "ApiTest";
   const fileBase = kebabCase(suite) || "api-test";
   const code = [
-    'import { test, expect } from "@playwright/test";',
+    'import { test, expect, type APIRequestContext, type APIResponse } from "@playwright/test";',
     ...(needs.readFile || testSecrets(tests).length
       ? [
           `import { ${testSecrets(tests).length ? "existsSync, " : ""}readFileSync } from "node:fs";`,
@@ -288,6 +349,8 @@ export function emit(
     `test.describe(${tsString(suite)}, () => {`,
     bodies.join("\n\n"),
     "});",
+    "",
+    ...SEND_HELPER,
     "",
   ].join("\n");
 
@@ -314,7 +377,23 @@ export function emit(
       name: "package.json",
       content: `${JSON.stringify(pkg, null, 2)}\n`,
       language: "json",
-      hint: "Save package.json and the spec file in one folder, run npm install, then npx playwright test. API tests start no browser, so no browser download is needed.",
+      hint: "Download All saves the project as a .zip: run npm install in its folder, then npx playwright test. API tests start no browser, so no browser download is needed.",
+    },
+    {
+      tab: "config",
+      label: "playwright.config.ts",
+      name: "playwright.config.ts",
+      content: CONFIG,
+      language: "typescript",
+      hint: "Lists the reporters, with hide-secrets.ts first. Keep both files next to package.json.",
+    },
+    {
+      tab: "reporter",
+      label: "hide-secrets.ts",
+      name: "hide-secrets.ts",
+      content: HIDE_SECRETS,
+      language: "typescript",
+      hint: "Keeps tokens, cookies and passwords out of the reports when a request gets no answer. playwright.config.ts loads it.",
     },
   ];
   const env = envFile(tests);

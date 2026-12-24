@@ -44,6 +44,21 @@ const ENC_HELPER = [
   "    }",
 ];
 
+// Playwright's exception for a request that gets no answer ends with a "Call log" of every header sent.
+const SEND_HELPER = [
+  "    /**",
+  "     * Sends the request. When no answer comes (connection refused, unknown host, bad certificate, timeout), the",
+  "     * test fails with the reason only: Playwright's own error also lists the request's headers, secrets included.",
+  "     */",
+  "    private static APIResponse send(APIRequestContext request, String url, RequestOptions options) {",
+  "        try {",
+  "            return request.fetch(url, options);",
+  "        } catch (PlaywrightException e) {",
+  '            throw new AssertionError("Request failed: " + String.valueOf(e.getMessage()).split("Call log:")[0].trim());',
+  "        }",
+  "    }",
+];
+
 const I = "        ";
 const J = "            ";
 const CONT = "                    ";
@@ -191,7 +206,7 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
     const comment = comments.get(i);
     return `${CONT}${o}${i === last ? ");" : ""}${comment ? `  // ${comment}` : ""}`;
   });
-  add(`${J}APIResponse response = request.fetch(url, RequestOptions.create()`, ...optionLines);
+  add(`${J}APIResponse response = send(request, url, RequestOptions.create()`, ...optionLines);
   if (opts.assertResponseTime) add(`${J}long elapsedMs = (System.nanoTime() - start) / 1_000_000;`);
   add("");
 
@@ -235,6 +250,7 @@ export function emit(
       "com.microsoft.playwright.APIRequestContext",
       "com.microsoft.playwright.APIResponse",
       "com.microsoft.playwright.Playwright",
+      "com.microsoft.playwright.PlaywrightException",
       "com.microsoft.playwright.options.RequestOptions",
       "java.util.Collections",
     ]),
@@ -292,6 +308,8 @@ export function emit(
     "    }",
     "",
     body,
+    "",
+    ...SEND_HELPER,
     ...(needs.enc ? ["", ...ENC_HELPER] : []),
     ...(testSecrets(tests).length ? ["", ...JAVA_ENV_HELPER] : []),
     "}",

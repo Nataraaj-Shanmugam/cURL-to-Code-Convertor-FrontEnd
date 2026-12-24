@@ -176,8 +176,8 @@ jobs:
       - name: Playwright TypeScript
         run: |
           (cd "$OUT/playwright-ts" && npm install --no-audit --no-fund)
-          (cd "$OUT/playwright-ts" && npx -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --types node --skipLibCheck *.spec.ts)
-          node scripts/targets/run.mjs "$OUT" playwright-ts -- npx playwright test --reporter=line
+          (cd "$OUT/playwright-ts" && npx -p typescript@5 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --types node --skipLibCheck *.spec.ts playwright.config.ts hide-secrets.ts)
+          node scripts/targets/run.mjs "$OUT" playwright-ts -- npx playwright test
 
       - name: Python pytest
         run: |
@@ -192,8 +192,21 @@ jobs:
           node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo --dotenv -- mvn -q -B test
           node scripts/targets/run.mjs "$OUT" java-httpclient-junit5 --dotenv -- mvn -q -B test
           node scripts/targets/run.mjs "$OUT" playwright-java-junit5 --dotenv -- mvn -q -B test
-          node scripts/targets/run.mjs "$OUT" playwright-ts --dotenv -- npx playwright test --reporter=line
+          node scripts/targets/run.mjs "$OUT" playwright-ts --dotenv -- npx playwright test
           node scripts/targets/run.mjs "$OUT" python-pytest --dotenv -- python -m pytest -q -p no:cacheprovider
+
+      # Requests that get no answer (refused, unknown host, bad certificate, timeout, dead proxy) or the wrong
+      # status, with every kind of credential: none of them may be in the output or in any report file.
+      - name: No secrets in the output or reports of failed tests
+        run: |
+          npx vite-node scripts/targets/leaks.ts "$OUT/leaks"
+          (cd "$OUT/leaks/playwright-ts" && npm install --no-audit --no-fund)
+          node scripts/targets/leaks.mjs "$OUT/leaks" playwright-ts -- npx playwright test -c all-reports.config.ts
+          node scripts/targets/leaks.mjs "$OUT/leaks" python-pytest -- python -m pytest --junitxml=reports/junit.xml
+          node scripts/targets/leaks.mjs "$OUT/leaks" python-pytest -- python -m pytest --full-trace --showlocals
+          for p in playwright-java playwright-java-junit5 java-restassured java-restassured-junit5 java-httpclient; do
+            node scripts/targets/leaks.mjs "$OUT/leaks" "$p" -- mvn -q -B test
+          done
 
       # Lombok POJOs on the newest Java: Java 23 and later run only annotation processors that are named,
       # and older Lombok versions fail on Java 22 and later. Gradle 9.1 is the first to run on Java 25.

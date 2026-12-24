@@ -332,6 +332,7 @@ function ParsedCurlEditor({
       "raw_data",
       "data_raw",
       "data_type",
+      "form_data_literal",
       "all_options",
       "meta",
       "user_agent",

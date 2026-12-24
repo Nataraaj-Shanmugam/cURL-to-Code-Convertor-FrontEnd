@@ -66,6 +66,9 @@ Run everything with `npm run test:coverage` (thresholds: 90% statements, branche
 | Editor state, batch editor, parsed-curl editor hooks | `hooks/useEditorState.test.ts`, `hooks/useBatchEditor.test.ts`, `hooks/useParsedCurlEditor*.test.ts` |
 | Parsing and generating send nothing over the network | `components/CurlPlayground.test.tsx`, `components/CodeGenerationDialog.test.tsx` |
 | Import dialog (select, deselect, env file, size limit, close/reset, single vs multiple) | `components/ImportDialog.test.tsx`, `components/ImportDialogFlows.test.tsx` |
+| 3.2.1 fixes: secrets kept out of failure output, project .zip and `.gitignore`, `--form-string`, certificate warnings, Postman check count | `codegen/release321.test.ts` |
+| Copy cURL keeps every option (files, proxy, time limits): the parser corpus goes out and back in | `utils/curlReconstructorRoundTrip.test.ts` |
+| JSON editor for whole body objects and lists | `components/BodyJsonEditor.test.tsx` |
 | Theme provider, nav theme toggle, error boundary reload, dropdown shortcut | `components/SmallUnits.test.tsx`, `components/ErrorBoundary.test.tsx` |
 | Editor, playground, code-generation dialogs, feedback, pages | the remaining files under `components/` and `pages/` |
 | Home page sections (hero and highlight pictures, Powerful Features window, How It Works ring) | `components/HomePictures.test.tsx`, `components/FeaturesSpotlight.test.tsx`, `pages/Home.test.tsx` |

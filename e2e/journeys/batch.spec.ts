@@ -126,7 +126,15 @@ test.describe("Batch journeys", () => {
     const { name, files } = await zipOf(page, dialog);
     expect(name).toBe("ShopSuite.zip");
     expect([...files.keys()].sort()).toEqual(
-      [".env.example", "get-users-test.spec.ts", "package.json", "post-orders-test.spec.ts"].sort()
+      [
+        ".env.example",
+        ".gitignore",
+        "get-users-test.spec.ts",
+        "hide-secrets.ts",
+        "package.json",
+        "playwright.config.ts",
+        "post-orders-test.spec.ts",
+      ].sort()
     );
     expect(files.get("post-orders-test.spec.ts")).toContain("https://shop.example.com/orders");
   });

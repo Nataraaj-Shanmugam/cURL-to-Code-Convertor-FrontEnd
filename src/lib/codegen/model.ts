@@ -300,6 +300,26 @@ function parseProxy(
   };
 }
 
+/**
+ * No target sets certificate files, so say which options were left out and what that breaks. The values stay out
+ * of the text: --cert can hold a password (client.pem:password).
+ */
+function certificateWarnings(ssl: Record<string, unknown>, insecure: boolean): string[] {
+  const out: string[] = [];
+  const given = (names: string[]) => names.filter((n) => truthy(ssl[n])).map((n) => `--${n}`);
+  const client = given(["cert", "key"]);
+  if (client.length)
+    out.push(
+      `The client certificate (${client.join(", ")}) is not in the generated test, so a server that asks for one will refuse the request. Add it to the test yourself.`
+    );
+  const ca = given(["cacert", "capath"]);
+  if (ca.length && !insecure)
+    out.push(
+      `The CA certificate (${ca.join(", ")}) is not in the generated test, which trusts only the CAs known where it runs. If the server's certificate comes from a private CA, add that CA there or in the test.`
+    );
+  return out;
+}
+
 /** Secret keys in a JSON body or a form body, for a warning (their values stay in the body). */
 function secretBodyKeys(body: Body, form: boolean): string[] {
   const keys = new Set<string>();
@@ -473,9 +493,10 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
 
   const multipart = isMultipart(parsed);
   const parts: Part[] = [];
+  const literal = new Set(parsed.form_data_literal ?? []);
   const formTypes = (parsed.form_data_types ?? {}) as Record<string, string>;
   for (const [name, value] of Object.entries(parsed.form_data ?? {})) {
-    if (typeof value === "string" && value.startsWith("@"))
+    if (typeof value === "string" && value.startsWith("@") && !literal.has(name))
       parts.push({ kind: "file", name, ...fileSpec(value.slice(1)) });
     else {
       const text = value === null || value === undefined ? "" : pyText(value);
@@ -524,6 +545,10 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
   }
 
   const network = rec(parsed.network_config);
+  const insecure =
+    // The parser records -k as ssl_config.basic.insecure; the editor's "Add flag" can record it elsewhere.
+    truthy(rec(rec(parsed.ssl_config).basic).insecure) || isInsecureCurl(parsed);
+  warnings.push(...certificateWarnings(rec(rec(parsed.ssl_config).basic), insecure));
   const proxy = parseProxy(parsed, secret, warnings);
   // The editor shows one "Follow redirects" switch (follow_redirects); curl's own name, location, counts only
   // when that switch is absent, so turning it off in the editor takes effect.
@@ -548,8 +573,7 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     form,
     multipart,
     parts,
-    // The parser records -k as ssl_config.basic.insecure; the editor's "Add flag" can record it elsewhere.
-    insecure: truthy(rec(rec(parsed.ssl_config).basic).insecure) || isInsecureCurl(parsed),
+    insecure,
     connectMs: millis(network.connect_timeout),
     maxMs: millis(network.max_time),
     proxy,

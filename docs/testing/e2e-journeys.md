@@ -1,6 +1,6 @@
 # End-to-end journeys
 
-What a user can do in Curl Craft Assured 3.2.0, and the Playwright test that does it. The list was made
+What a user can do in Curl Craft Assured 3.2.1, and the Playwright test that does it. The list was made
 from the screens, dialogs and options in the code.
 
 **A journey counts as covered only when a test drives it through the page and checks the outcome.** A test
@@ -12,20 +12,21 @@ of code (that is the Vitest gate).
 - **Before:** covered by the tests that shipped with 3.2.0.
 - **Now:** covered with `e2e/journeys/`, whose tests start with the journey's ID.
 - **Known failure:** the test runs and fails because of a bug in the app. It is marked `test.fail()`, so the
-  suite stays green until the bug is fixed; then the marker has to go.
+  suite stays green until the bug is fixed; then the marker has to go. There is none now.
 
-## Known failures in 3.2.0
+## Found in 3.2.0, fixed in 3.2.1
 
-| Bug | What happens | Journey |
-|-----|--------------|---------|
-| BUG-1 | In the body tree, the pencil on an object or array turns into a save icon and opens no editor. | EDT-21 |
-| BUG-2 | Preview's "Reconstructed cURL" and "Copy cURL" leave out files (`-F file=@...`), with no warning. | EDT-31 |
-| BUG-3 | They also leave out the proxy, user agent, referer and time limits, with no warning. | EDT-32 |
-| BUG-4 | A field given with `--form-string` is dropped. The app's own import writes that option for a text value that starts with `@` or `<`. Known before this work. | CMD-13 |
-| BUG-5 | `--cert` and `--key` are read and then left out of the code, with no warning. Known before this work. | CMD-14 |
+| Bug | What happened | Journey |
+|-----|---------------|---------|
+| BUG-1 | In the body tree, the pencil on an object or array turned into a save icon and opened no editor. | EDT-21 |
+| BUG-2 | Preview's "Reconstructed cURL" and "Copy cURL" left out files (`-F file=@...`), with no warning. | EDT-31 |
+| BUG-3 | They also left out the proxy, user agent, referer and time limits, with no warning. | EDT-32 |
+| BUG-4 | A field given with `--form-string` was dropped. | CMD-13 |
+| BUG-5 | `--cert`, `--key` and `--cacert` were read and then left out of the code, with no warning. They still are left out, and a warning says so. | CMD-14 |
 
-Also known, and not something a page test can see: when the API cannot be reached, the generated Playwright
-TypeScript, Playwright Java and pytest tests print real secrets in their failure output.
+The generated Playwright TypeScript, Playwright Java and pytest tests also printed real secrets when the API could
+not be reached. No page test can see that: the `generated-code` job in CI runs the generated projects against dead
+hosts and searches the output and the reports (`scripts/targets/leaks.ts`).
 
 Smaller things seen on the way, with no failing test:
 
@@ -99,8 +100,8 @@ projects against a mock server is the `generated-code` job in CI.
 | CMD-10 | Options that are not supported are named | CMD-10 in `e2e/journeys/` | no | yes |
 | CMD-11 | Very large numbers | CMD-11 in `e2e/journeys/` | no | yes |
 | CMD-12 | HEAD (-I) | CMD-12 in `e2e/journeys/` | no | yes |
-| CMD-13 | Text form fields with --form-string | CMD-13 in `e2e/journeys/` | no | known failure (BUG-4) |
-| CMD-14 | Client certificates (--cert, --key) | CMD-14 in `e2e/journeys/` | no | known failure (BUG-5) |
+| CMD-13 | Text form fields with --form-string | CMD-13 in `e2e/journeys/` | no | yes |
+| CMD-14 | Client certificates (--cert, --key) | CMD-14 in `e2e/journeys/` | no | yes |
 
 ### Import
 
@@ -120,6 +121,7 @@ projects against a mock server is the `generated-code` job in CI.
 | IMP-12 | Import a form body with a file and basic auth | IMP-12 in `e2e/journeys/` | no | yes |
 | IMP-13 | Import a spec that needs a sign-in | IMP-13 in `e2e/journeys/` | no | yes |
 | IMP-14 | Fill in a host left as a variable, after import | IMP-14 in `e2e/journeys/` | no | yes |
+| IMP-15 | Be told how many Postman checks are not imported | IMP-15 in `e2e/journeys/` | no | yes |
 
 ### Editor
 
@@ -145,7 +147,7 @@ projects against a mock server is the `generated-code` job in CI.
 | EDT-18 | Collapse and expand the body | EDT-18 in `e2e/journeys/` | no | yes |
 | EDT-19 | Page through a long list | EDT-19 in `e2e/journeys/` | no | yes |
 | EDT-20 | Work on a very large body | EDT-20 in `e2e/journeys/` | no | yes |
-| EDT-21 | Edit a whole object of the body | EDT-21 in `e2e/journeys/` | no | known failure (BUG-1) |
+| EDT-21 | Edit a whole object of the body | EDT-21 in `e2e/journeys/` | no | yes |
 | EDT-22 | Reset every edit | Reset restores the body and disarms the unload warning | yes | yes |
 | EDT-23 | Revert one change | EDT-23 in `e2e/journeys/` | no | yes |
 | EDT-24 | Compare the raw JSON before and after | EDT-24 in `e2e/journeys/` | no | yes |
@@ -155,8 +157,8 @@ projects against a mock server is the `generated-code` job in CI.
 | EDT-28 | Export JSON without secrets | EDT-28 in `e2e/journeys/` | no | yes |
 | EDT-29 | Export JSON with secrets | EDT-29 in `e2e/journeys/` | no | yes |
 | EDT-30 | Copy the exported JSON | EDT-30 in `e2e/journeys/` | no | yes |
-| EDT-31 | Copy an upload as cURL, file included | EDT-31 in `e2e/journeys/` | no | known failure (BUG-2) |
-| EDT-32 | Copy as cURL with proxy, agent, referer, time limit | EDT-32 in `e2e/journeys/` | no | known failure (BUG-3) |
+| EDT-31 | Copy an upload as cURL, file included | EDT-31 in `e2e/journeys/` | no | yes |
+| EDT-32 | Copy as cURL with proxy, agent, referer, time limit | EDT-32 in `e2e/journeys/` | no | yes |
 | EDT-33 | Leave with edits: stay or discard | Back with edits shows one confirm dialog: Keep editing stays, Discard leaves | yes | yes |
 | EDT-34 | Leave with edits by menu or browser Back | a nav-bar link and browser Back are guarded too; Escape means stay | yes | yes |
 | EDT-35 | Close the tab with edits | after one edit the unload warning arms and Review Changes lists only that edit | yes | yes |

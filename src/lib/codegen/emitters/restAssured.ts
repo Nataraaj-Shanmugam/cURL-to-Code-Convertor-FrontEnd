@@ -2,7 +2,7 @@
  * Java REST Assured tests (TestNG or JUnit 5), as a whole test class or one test method, in the
  * RequestSpecification style of 3.0 or the given/when/then style. The spec style follows the 3.0 back end's
  * generator line for line, with these fixes: no "_Test" suffix on the class, imports only for what is used,
- * redirects only with -L (curl's default), the -x proxy, retries only for idempotent methods, base URI,
+ * redirects only with -L (curl's default), the -x proxy, base URI,
  * -k and timeouts in the method-only snippet, and (optionally) secrets read from environment variables.
  */
 import type { DataFormat } from "@/types/curl";
@@ -36,7 +36,6 @@ const LITERAL_CHUNK = 10_000;
 /** Above this many builder calls the test method would pass the JVM's 64 KB bytecode limit. */
 const MAX_BUILDER_NODES = 1_500;
 const STANDARD_METHODS = new Set(["get", "post", "put", "patch", "delete", "head", "options"]);
-const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE", "TRACE"]);
 
 export interface RestAssuredOptions {
   option: "full" | "method";
@@ -51,9 +50,6 @@ export interface RestAssuredOptions {
   /** "spec": RequestSpecification request = ...; "fluent": given().when().then(). */
   style: "spec" | "fluent";
   framework: "testng" | "junit5";
-  retry: boolean;
-  maxRetries?: number;
-  retryDelay?: number;
   testGroups: string[];
   priority?: number;
   description?: string;
@@ -172,7 +168,6 @@ const USAGE_IMPORTS: Array<[RegExp, string]> = [
   [/\bProxySpecification\./, "import io.restassured.specification.ProxySpecification"],
   [/new ObjectMapper\(\)/, "import com.fasterxml.jackson.databind.ObjectMapper"],
   [/\bObjects\.requireNonNull\(/, "import java.util.Objects"],
-  [/\bMILLISECONDS\./, "import static java.util.concurrent.TimeUnit.MILLISECONDS"],
   [/(?<![.\w])given\(\)/, "import static io.restassured.RestAssured.given"],
   [/\blessThan\(/, "import static org.hamcrest.Matchers.lessThan"],
   [/^\s*@Test\b/m, "@TEST"],
@@ -255,9 +250,6 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     "requestBody",
     "requestBodyJson",
     "xmlPath",
-    "maxRetries",
-    "retryDelay",
-    "attempt",
     "responseTime",
     "e",
   ]);
@@ -284,6 +276,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     secretHeaders.push("Authorization");
   const secretQuery = model.query.some(([, v]) => hasSecret(v));
   const secretCookies = model.cookies.some(([, v]) => hasSecret(v));
+  const secretPart = model.parts.some((p) => p.kind === "text" && hasSecret(p.value));
 
   const lines: string[] = [];
   const add = (...l: string[]) => lines.push(...l);
@@ -374,13 +367,6 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
   const call = STANDARD_METHODS.has(method.toLowerCase())
     ? `${method.toLowerCase()}("${endpoint}")`
     : `request("${javaEscape(method)}", "${endpoint}")`;
-  let retry = opts.retry;
-  if (retry && !IDEMPOTENT_METHODS.has(method)) {
-    retry = false;
-    warnings.push(
-      `Retry was not added: ${method} is not idempotent, so sending the request again could repeat its effect (for example, create a second record).`
-    );
-  }
 
   const bodyLines = buildBodyLines();
   const logLines = requestLogLines();
@@ -448,8 +434,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     for (const l of multipartLines("request.")) add(l);
 
     if (opts.logging) add(`${I}// Enable request/response logging`, `${I}${logLines.spec}`, "");
-    if (retry) retryLines(`request.${call}`);
-    else add(`${I}// Execute request`, `${I}Response response = request.${call};`, "");
+    add(`${I}// Execute request`, `${I}Response response = request.${call};`, "");
     if (opts.logging) add(`${I}// Log response`, `${I}response.then().log().all();`, "");
     assertionLines();
   }
@@ -489,28 +474,16 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     if (opts.assertStatus) thenChain.push(`.statusCode(${statusCode()})`);
     if (opts.assertResponseTime) thenChain.push(`.time(lessThan(${maxTime()}L))`);
 
-    if (retry) {
-      add(`${I}RequestSpecification request = given()`, ...chain);
-      lines[lines.length - 1] += ";";
-      add("");
-      retryLines(`request.when().${call}`);
-      if (thenChain.length) {
-        add(`${I}response.then()`, ...thenChain.map((l) => `${G}${l}`));
-        lines[lines.length - 1] += ";";
-        add("");
-      }
-    } else {
-      add(
-        `${I}Response response = given()`,
-        ...chain,
-        `${I}.when()`,
-        `${G}.${call}`,
-        `${I}.then()`,
-        ...thenChain.map((l) => `${G}${l}`),
-        `${G}.extract().response();`,
-        ""
-      );
-    }
+    add(
+      `${I}Response response = given()`,
+      ...chain,
+      `${I}.when()`,
+      `${G}.${call}`,
+      `${I}.then()`,
+      ...thenChain.map((l) => `${G}${l}`),
+      `${G}.extract().response();`,
+      ""
+    );
     if (format === "xml")
       add(
         `${I}// Example XML assertion (customize as needed; it fails when the response is not XML)`,
@@ -798,60 +771,18 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
   }
 
   function requestLogLines(): { spec: string; fluent: string } {
-    if (!secretQuery && !secretCookies)
+    if (!secretQuery && !secretCookies && !secretPart)
       return { spec: "request.log().all();", fluent: ".log().all()" };
-    // log().all() would print the secret query string or cookies: log the other parts only.
+    // log().all() would print the secret query string, cookies or form field: log the other parts only.
     const parts = [
       "method",
       ...(secretQuery ? [] : ["uri"]),
       "headers",
       ...(secretCookies ? [] : ["cookies"]),
-      "body",
+      ...(secretPart ? [] : ["body"]),
     ];
     const chain = parts.map((p) => `.log().${p}()`).join("");
     return { spec: `request${chain};`, fluent: chain };
-  }
-
-  function retryLines(fullCall: string) {
-    // Python's int(): a whole number or digits; anything else resets both values.
-    const toInt = (v: unknown): number => {
-      if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : NaN;
-      return /^\s*[+-]?\d+\s*$/.test(String(v)) ? Number(String(v).trim()) : NaN;
-    };
-    let maxRetries = toInt(opts.maxRetries ?? 3);
-    let retryDelay = toInt(opts.retryDelay ?? 1000);
-    if (Number.isNaN(maxRetries) || Number.isNaN(retryDelay)) [maxRetries, retryDelay] = [3, 1000];
-    else [maxRetries, retryDelay] = [Math.max(1, maxRetries), Math.max(0, retryDelay)];
-    add(
-      `${I}// Retry configuration: ${maxRetries} attempts with ${retryDelay}ms delay`,
-      `${I}int maxRetries = ${maxRetries};`,
-      `${I}int retryDelay = ${retryDelay};`,
-      `${I}Response response = null;`,
-      "",
-      `${I}// Execute request (retried on an exception or a 5xx response)`,
-      `${I}for (int attempt = 1; attempt <= maxRetries; attempt++) {`,
-      `${I}    try {`,
-      `${I}        response = ${fullCall};`,
-      `${I}        if (response.getStatusCode() < 500) {`,
-      `${I}            break;`,
-      `${I}        }`,
-      `${I}    } catch (Exception e) {  // REST Assured can rethrow I/O errors unchecked`,
-      `${I}        if (attempt == maxRetries) {`,
-      `${I}            throw e;`,
-      `${I}        }`,
-      `${I}    }`,
-      `${I}    if (attempt < maxRetries) {`,
-      `${I}        try {`,
-      `${I}            MILLISECONDS.sleep(retryDelay);`,
-      `${I}        } catch (InterruptedException e) {`,
-      `${I}            Thread.currentThread().interrupt();`,
-      `${I}            break;`,
-      `${I}        }`,
-      `${I}    }`,
-      `${I}}`,
-      `${I}${A}.assertNotNull(response, "No response received");`,
-      ""
-    );
   }
 
   function statusCode(): number {
