@@ -249,13 +249,13 @@ test.describe("REST Assured options", () => {
     await dialog.locator("#data-format-both").check();
     await expect(dialog.getByText("XML dependencies:")).toBeVisible();
     await generate(dialog);
-    await expect(await openTab(dialog, "pom.xml")).toContainText("jackson-dataformat-xml");
+    await expect(await openTab(dialog, "pom.xml")).toContainText("jakarta.xml.bind-api");
 
     await dialog.getByRole("button", { name: /Back to Config/ }).click();
     await dialog.getByRole("button", { name: /^Use detected/ }).click();
     await expect(dialog.getByText(/^Auto-detected: JSON/)).toBeVisible();
     await generate(dialog);
-    await expect(await openTab(dialog, "pom.xml")).not.toContainText("jackson-dataformat-xml");
+    await expect(await openTab(dialog, "pom.xml")).not.toContainText("jakarta.xml.bind-api");
   });
 });
 
@@ -388,7 +388,7 @@ test.describe("Checks, secrets and files", () => {
     expect(decodeURIComponent(href!)).not.toContain(FAKE_TOKEN);
   });
 
-  test("GEN-27 a method on its own is copied whole and downloaded under its class name", async ({
+  test("GEN-06 a method on its own is copied whole and downloaded under its class name", async ({
     mockPage: page,
     context,
   }) => {
@@ -408,5 +408,19 @@ test.describe("Checks, secrets and files", () => {
       dialog.getByRole("button", { name: "Download", exact: true })
     );
     expect(file.suggestedFilename()).toBe("createsUser.java");
+  });
+
+  test("GEN-28 a password inside the JSON body stays in the code, and a warning says so", async ({
+    mockPage: page,
+  }) => {
+    await openEditor(
+      page,
+      `curl -X POST https://api.example.com/login -H "Content-Type: application/json" -d '{"user":"demo","password":"fake-pass-77"}'`
+    );
+    const dialog = await openGenerate(page);
+    await generate(dialog);
+    await expect(dialog.getByText("Warnings:")).toBeVisible();
+    await expect(dialog.getByRole("listitem").filter({ hasText: /password/i })).toBeVisible();
+    await expect(dialog).not.toContainText("fake-pass-77"); // masked on screen all the same
   });
 });

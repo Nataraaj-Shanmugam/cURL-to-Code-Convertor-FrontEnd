@@ -218,4 +218,20 @@ test.describe("Batch journeys", () => {
     await expect(dialog.getByRole("tabpanel")).toContainText('env("API_TOKEN")');
     await expect(dialog.getByRole("tabpanel")).not.toContainText("[REDACTED]");
   });
+
+  test("BAT-24 leaving and coming back with Forward restores the batch with its live values", async ({
+    mockPage: page,
+  }) => {
+    await openBatch(page, [USERS, ORDERS]);
+    await expect
+      .poll(() => page.evaluate(() => JSON.stringify(window.history.state)))
+      .toContain("[REDACTED]");
+    await page.goBack();
+    await expect(page).toHaveURL(/\/playground$/);
+    await page.goForward();
+    await expect(requests(page).getByRole("listitem")).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Generate All", exact: true })).toBeEnabled();
+    await page.getByRole("button", { name: "Reveal value of Authorization" }).click();
+    await expect(page.getByTestId("batch-editor-panel")).toContainText(TOKEN);
+  });
 });

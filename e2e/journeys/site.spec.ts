@@ -61,6 +61,19 @@ test.describe("Getting around", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Documentation" })).toBeVisible();
   });
 
+  test("NAV-10 a copy the browser refuses is reported, not shown as done", async ({
+    mockPage: page,
+  }) => {
+    await page.addInitScript(() => {
+      Clipboard.prototype.writeText = () => Promise.reject(new Error("denied"));
+    });
+    await page.goto("/playground");
+    await page.getByRole("button", { name: /GET Request$/ }).click();
+    await page.getByRole("button", { name: "Copy cURL command" }).click();
+    await expect(page.getByText("Could not copy to clipboard")).toBeVisible();
+    await expect(page.getByText("cURL command copied to clipboard")).toHaveCount(0);
+  });
+
   test("HOM-05 the How It Works ring turns by itself until it is stopped", async ({
     mockPage: page,
   }) => {

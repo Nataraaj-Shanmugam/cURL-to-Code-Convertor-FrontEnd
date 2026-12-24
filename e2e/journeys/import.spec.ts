@@ -192,13 +192,17 @@ test.describe("Import journeys", () => {
     await expect(dialog.getByRole("button", { name: "Import Selected (0)" })).toBeDisabled();
     await dialog.getByRole("button", { name: "Select All" }).click();
     await expect(dialog.getByText("3 selected")).toBeVisible();
-    await dialog.getByText("Health", { exact: true }).click();
+    await dialog.getByText("Create order", { exact: true }).click();
+    await expect(dialog.getByText("2 selected")).toBeVisible();
+    // The choice is kept when an environment fills in the variables.
+    await dialog.getByLabel(/Postman environment/).fill(JSON.stringify(ENVIRONMENT));
     await dialog.getByRole("button", { name: "Import Selected (2)" }).click();
 
     await expect(page).toHaveURL(/\/batch-editor$/);
     const list = page.getByRole("list", { name: "Requests" });
     await expect(list.getByRole("listitem")).toHaveCount(2);
-    await expect(list).not.toContainText("/health");
+    await expect(list.getByRole("button", { name: "GET /orders", exact: true })).toBeVisible();
+    await expect(list.getByRole("button", { name: "GET /health", exact: true })).toBeVisible();
   });
 
   test("IMP-09 text that is not a collection or a spec is explained, then corrected", async ({
@@ -241,5 +245,90 @@ test.describe("Import journeys", () => {
     await page.getByRole("button", { name: "Import" }).click();
     await expect(dialog.getByPlaceholder(SOURCE)).toHaveValue("");
     await expect(dialog.getByText("No requests selected")).toBeVisible();
+  });
+
+  test("IMP-12 a Postman form body and basic auth arrive as form fields and a sign-in", async ({
+    mockPage: page,
+  }) => {
+    const dialog = await openImport(page);
+    await dialog.getByPlaceholder(SOURCE).fill(
+      JSON.stringify({
+        info: COLLECTION.info,
+        item: [
+          {
+            name: "Upload",
+            request: {
+              method: "POST",
+              url: "https://shop.example.com/upload",
+              auth: {
+                type: "basic",
+                basic: [
+                  { key: "username", value: "demo" },
+                  { key: "password", value: "fake-pass-55" },
+                ],
+              },
+              body: {
+                mode: "formdata",
+                formdata: [
+                  { key: "category", value: "invoices", type: "text" },
+                  { key: "doc", src: "/tmp/invoice.pdf", type: "file" },
+                ],
+              },
+            },
+          },
+        ],
+      })
+    );
+    await dialog.getByRole("button", { name: "Import Selected (1)" }).click();
+    await page.getByRole("button", { name: "Parse cURL" }).click();
+    await expect(page).toHaveURL(/\/editor$/);
+    const code = page.getByRole("region", { name: "Live code" }).getByRole("tabpanel");
+    await expect(code).toContainText('basic("demo", apiPassword)');
+    await expect(code).toContainText('request.multiPart("doc", new File("/tmp/invoice.pdf"));');
+    await expect(code).toContainText('request.multiPart("category", "invoices");');
+  });
+
+  test("IMP-13 an OpenAPI spec's sign-in becomes a placeholder to fill in", async ({
+    mockPage: page,
+  }) => {
+    const dialog = await openImport(page);
+    await dialog.getByPlaceholder(SOURCE).fill(
+      JSON.stringify({
+        openapi: "3.0.3",
+        info: { title: "Secured", version: "1" },
+        servers: [{ url: "https://secure.example.com" }],
+        components: { securitySchemes: { bearer: { type: "http", scheme: "bearer" } } },
+        security: [{ bearer: [] }],
+        paths: { "/me": { get: { summary: "Me", responses: { 200: { description: "ok" } } } } },
+      })
+    );
+    await dialog.getByRole("button", { name: "Import Selected (1)" }).click();
+    await expect(page.getByRole("textbox", { name: "cURL command" })).toHaveValue(
+      /Authorization: Bearer YOUR_BEARER_TOKEN/
+    );
+  });
+
+  test("IMP-14 requests whose host is still a variable wait in the Playground to be filled in", async ({
+    mockPage: page,
+  }) => {
+    const dialog = await openImport(page);
+    await dialog.getByPlaceholder(SOURCE).fill(JSON.stringify(COLLECTION));
+    await dialog.getByText("Health", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Import Selected (2)" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/\/playground$/);
+    await expect(
+      page.getByText("None of the 2 cURL commands could be parsed.", { exact: true })
+    ).toBeVisible();
+
+    for (const n of [1, 2]) {
+      const box = page.getByRole("textbox", { name: `cURL command ${n}` });
+      await box.fill((await box.inputValue()).replace("{{baseUrl}}", "https://qa.example.com"));
+    }
+    await page.getByRole("button", { name: "Parse All (2)" }).click();
+    await expect(page).toHaveURL(/\/batch-editor$/);
+    await expect(
+      page.getByRole("list", { name: "Requests" }).getByRole("listitem")
+    ).toHaveCount(2);
   });
 });

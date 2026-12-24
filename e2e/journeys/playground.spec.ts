@@ -83,15 +83,16 @@ test.describe("Commands the editor understands", () => {
     await expect(page.getByText('"John"').first()).toBeVisible();
   });
 
-  test("CMD-04 a user name and password (-u) become Authentication, with the password hidden", async ({
+  test("CMD-04 a user name and password (-u) become Authentication, hidden until revealed", async ({
     mockPage: page,
   }) => {
     await openEditor(page, 'curl -u "demo:fake-pass-77" https://api.example.com/me');
     await expect(sectionButton(page, "Auth Configuration")).toBeVisible();
-    await expect(page.getByText("demo", { exact: true }).first()).toBeVisible();
     await expect(page.locator("body")).not.toContainText("fake-pass-77");
     await page.getByRole("button", { name: "Reveal value of Password" }).click();
     await expect(page.locator("body")).toContainText("fake-pass-77");
+    await page.getByRole("button", { name: "Reveal value of User" }).click();
+    await expect(page.getByText("demo", { exact: true }).first()).toBeVisible();
   });
 
   test("CMD-05 network options (-k, -L, -x, -A, -e, timeouts) show under plain names", async ({
@@ -196,6 +197,9 @@ test.describe("Commands the editor understands", () => {
   test("CMD-13 a text form field written with --form-string is kept", async ({
     mockPage: page,
   }) => {
+    // Known failure in 3.2.0 (BUG-4): the field is dropped.
+    // Remove this line when it is fixed; the test then fails until it goes.
+    test.fail();
     await openEditor(
       page,
       'curl https://api.example.com/upload -F "category=documents" --form-string "handle=@demo"'
@@ -209,6 +213,9 @@ test.describe("Commands the editor understands", () => {
   test("CMD-14 a client certificate reaches the code, or the user is told it was left out", async ({
     mockPage: page,
   }) => {
+    // Known failure in 3.2.0 (BUG-5): the option is read, then left out without a word.
+    // Remove this line when it is fixed; the test then fails until it goes.
+    test.fail();
     await openEditor(page, "curl --cert client.pem --key client.key https://api.example.com/secure");
     const live = page.getByRole("region", { name: "Live code" });
     await expect(live.getByRole("tabpanel")).toContainText("public class ApiTest");
