@@ -76,7 +76,8 @@ function credentialsOf(parsed: ParsedCurl): { user: string; mode?: string } | nu
   // `--negotiate -u :` signs in as the user of the machine.
   if (isBlank(username) && isBlank(password)) return type === "negotiate" ? { user: ":", mode: type } : null;
   const user = isBlank(username) ? "" : String(username);
-  const full = user.includes(":") || isBlank(password) ? user : `${user}:${String(password)}`;
+  // `KEY:` keeps its colon: without one, curl asks for a password.
+  const full = user.includes(":") || password === undefined || password === null ? user : `${user}:${String(password)}`;
   return { user: full, mode: type };
 }
 

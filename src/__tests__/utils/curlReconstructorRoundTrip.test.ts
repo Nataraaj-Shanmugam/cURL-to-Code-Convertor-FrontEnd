@@ -100,6 +100,12 @@ describe("the rebuilt cURL is the same request", () => {
     expect(copy("curl https://a.io -d @a.txt")).toContain("-d '@a.txt'");
   });
 
+  it("keeps the colon of a key given as the user name", () => {
+    const copy = (user: string) => reconstructCurl(parseCurl(`curl -u ${user} https://a.io`));
+    expect(copy("made-up-key:")).toContain("-u 'made-up-key:'");
+    expect(copy("bob")).toContain("-u 'bob'");
+  });
+
   it("quotes a method the shell would read as something else", () => {
     expect(reconstructCurl(parseCurl("curl https://a.io -X 'GET>FILE;'"))).toContain("-X 'GET>FILE;'");
     expect(reconstructCurl(parseCurl("curl https://a.io -X PATCH"))).toContain("-X PATCH");

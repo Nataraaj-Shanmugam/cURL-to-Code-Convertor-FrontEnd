@@ -599,8 +599,8 @@ function parse(command: string): ParsedCurl {
     const fromFile = val.startsWith("<");
     const { word, rest, quoted } = readFormWord(isFile || fromFile ? val.slice(1).trimStart() : val);
     // `@a.png,b.png` is two files under one name; a name with a comma in it is quoted.
-    const files = isFile && !quoted ? word.split(",") : [word];
-    const first = files[files.length - 1]!.trim();
+    const files = isFile && !quoted ? word.split(",").map((f) => f.trim()) : [word];
+    const first = files[files.length - 1]!;
     const [ignored = "", ...modifiers] = rest.split(FORM_MODIFIERS);
     if (ignored.replace(/;/g, "").trim())
       warnings.push(
@@ -618,6 +618,7 @@ function parse(command: string): ParsedCurl {
       warnRepeated(formFiles, key, files.length > 1);
       putKey(formFiles, key, first);
       if (type) putKey(formFileTypes, key, type);
+      else delete formFileTypes[key];
       return;
     }
     // `-F 'f=<file'` sends the file's text as a plain field.

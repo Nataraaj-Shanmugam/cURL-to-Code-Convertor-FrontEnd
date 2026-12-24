@@ -56,6 +56,13 @@ describe("-F values", () => {
     expect(buildRequestModel(parsed, { secrets: "env" }).parts[3]).toMatchObject({ path: "q;r.png", mime: "image/png" });
   });
 
+  it("keep the spaces of a quoted value, and no type of an earlier file", () => {
+    expect(parse(`-F 'a=" both "' -F 'b=  cut  '`).form_data).toEqual({ a: " both ", b: "cut" });
+    const later = parse("-F 'f=@a.png;type=image/png' -F 'f=@b.txt'");
+    expect(later.form_files).toEqual({ f: "b.txt" });
+    expect(later.form_file_types).toBeUndefined();
+  });
+
   it("say what is lost when a name is repeated or a file is renamed", () => {
     const { warnings, form_files } = parse("-F f=@a.txt -F f=@b.txt -F f=@c.txt -F 'g=@d.txt;filename=e.txt'");
     expect(form_files).toEqual({ f: "c.txt", g: "d.txt" });
@@ -83,6 +90,11 @@ describe("what the test leaves out or writes down", () => {
     "-d @a.txt -d 'password=pw'",
   ])("warns about a secret written in the body: %s", (options) => {
     expect(model(`curl https://a.io ${options}`).warnings.join()).toContain("The request body holds a secret");
+  });
+
+  it("never quotes a value that its own & cut in two", () => {
+    const { warnings } = model(`curl https://a.io -d 'payload={"text":"a & b","password":"pw-123456"}'`);
+    expect(warnings.join()).not.toContain("pw-123456");
   });
 
   it("does not warn about a body without one", () => {

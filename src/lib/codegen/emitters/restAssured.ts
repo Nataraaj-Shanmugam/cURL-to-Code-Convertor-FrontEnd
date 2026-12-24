@@ -399,7 +399,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     if (encodeAsText)
       requestConfig.push(
         ...(keepCharset ? [] : ["            .encoderConfig(EncoderConfig.encoderConfig()"]),
-        `                .encodeContentTypeAs(${javaString(ctBase)}, ContentType.TEXT))`
+        `                .encodeContentTypeAs(${javaString((ctHeader ?? "").split(";")[0]!.trim())}, ContentType.TEXT))`
       );
   }
   const what = [

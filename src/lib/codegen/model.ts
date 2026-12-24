@@ -345,7 +345,8 @@ function secretBodyKeys(body: Body, form: boolean): string[] {
       } catch {
         /* keep as is */
       }
-      if (decoded && isSecretName(decoded)) keys.add(decoded);
+      // A piece of a value cut at its own "&" is no name, and could hold the secret itself.
+      if (/^[\w.[\]-]+$/.test(decoded) && isSecretName(decoded)) keys.add(decoded);
     }
   return [...keys];
 }

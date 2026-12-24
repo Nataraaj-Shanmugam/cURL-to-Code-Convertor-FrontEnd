@@ -291,6 +291,8 @@ describe("secrets as environment variables", () => {
     expect(encode("application/graphql; charset=utf-8")).toContain(
       '.encoderConfig(EncoderConfig.encoderConfig()\n                .encodeContentTypeAs("application/graphql", ContentType.TEXT))'
     );
+    // REST Assured compares the type letter by letter.
+    expect(encode("Application/X-NDJSON")).toContain('encodeContentTypeAs("Application/X-NDJSON"');
     for (const type of ["application/json", "application/vnd.api+json", "text/xml", "text/plain"])
       expect(encode(type)).not.toContain("encodeContentTypeAs");
   });
