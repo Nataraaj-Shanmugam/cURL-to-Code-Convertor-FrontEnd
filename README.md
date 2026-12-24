@@ -199,6 +199,8 @@ makes no network calls, so there is no HTTP mocking. Run `npm test`, or `npm run
 
 **End-to-end (Playwright, `e2e/`).** Runs in Chromium on desktop against the dev server. Install the
 browser once with `npx playwright install chromium`, then run `npm run test:e2e`.
+[`docs/testing/e2e-journeys.md`](docs/testing/e2e-journeys.md) lists every user journey and the test that
+covers it; `node scripts/journey-coverage.mjs` counts them.
 
 **Generated code (CI).** The `generated-code` job generates what Generate All's Download All saves for
 every target (`scripts/targets/`) and runs it with Maven, Gradle, npm and pytest against a mock server,
