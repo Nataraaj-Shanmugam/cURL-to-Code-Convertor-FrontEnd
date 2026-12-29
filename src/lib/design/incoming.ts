@@ -1,7 +1,7 @@
 /** cURL commands on their way into a suite, with what an imported file knows about each of them. */
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 import type { ImportedEnvironment, ImportedRequest } from "@/types/import";
-import { hostSettings } from "@/lib/codegen/hosts";
+import { hostSettings, isOpenHost } from "@/lib/codegen/hosts";
 import type { Flow, SuiteDesign } from "@/types/design";
 import { splitNext } from "@/lib/curl/next";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
@@ -360,22 +360,43 @@ const isAddress = (name: string): boolean =>
   /^((GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+)?(https?:\/\/|\/)\S*$/i.test(name) ||
   /^request$/i.test(name);
 
-/** The host that "http://{{host}}:{{port}}" stands for with these variables, or null when one has no value. */
-function hostOf(template: string, variables: Record<string, string>): string | null {
+interface Address {
+  /** "http://localhost:8080", without a user name and password. */
+  origin: string;
+  /** "/api/v1", or nothing. */
+  path: string;
+  /** The variables it is made of. */
+  used: string[];
+}
+
+/** What "http://{{host}}:{{port}}" stands for with these variables, or null when one has no value. */
+function addressOf(template: string, variables: Record<string, string>): Address | null {
+  const used: string[] = [];
   let text = template;
   for (let i = 0; i < 5 && text.includes("{{"); i++)
-    text = text.replace(
-      /\{\{\s*([^{}]+?)\s*\}\}/g,
-      (whole, name: string) => variables[name] || whole
-    );
-  const address = /^\w+:\/\//.test(text) ? text : `https://${text}`;
-  return text.includes("{{") ? null : (/^\w+:\/\/[^/?#\s]+/.exec(address)?.[0] ?? null);
+    text = text.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (whole, name: string) => {
+      if (!variables[name]) return whole;
+      used.push(name);
+      return variables[name].trim();
+    });
+  if (text.includes("{{")) return null;
+  // The variable can bring its own scheme, http://{{baseUrl}}, and its own port.
+  const full = /^\w+:\/\//.test(text)
+    ? text.replace(/^\w+:\/\/(?=\w+:\/\/)/, "")
+    : `https://${text}`;
+  const [, scheme, host, path] = /^(\w+:\/\/)(?:[^/?#\s]*@)?([^/?#\s]+)([^?#\s]*)/.exec(full) ?? [];
+  if (!scheme || !host) return null;
+  return {
+    origin: `${scheme}${host.replace(/(:\d+):\d+$/, "$1")}`.toLowerCase(),
+    path: path!.replace(/\/+$/, ""),
+    used,
+  };
 }
 
 /**
  * The suite with an imported environment as a column of its table; the first column is filled when it is empty.
  * `bases` are the hosts of all requests, and `templates` says which variables gave the new ones: these set the host
- * for each environment. What path they hold is part of each request already.
+ * for each environment. The path they hold is part of each request already.
  */
 export function withEnvironment(
   given: SuiteDesign,
@@ -386,18 +407,30 @@ export function withEnvironment(
   const values = { ...env.values };
   const hosts = { ...given.hosts };
   const names = hostSettings(bases.filter(Boolean), hosts);
-  for (const [base, template] of Object.entries(templates))
+  for (const [base, name] of names) {
+    if (hosts[base]?.variable) continue;
+    // https://{{baseUrl}}, from an import without an environment, says it by itself.
+    const template = isOpenHost(base) ? base : templates[base];
+    const address = template ? addressOf(template, variables) : null;
     // An address that was typed over in the Playground is no longer the variable's.
-    if (names.has(base) && !hosts[base]?.variable && hostOf(template, variables) === base)
-      hosts[base] = { ...hosts[base], name: names.get(base)!, variable: template };
-  const found = Object.values(hosts).flatMap(({ name, variable }) => {
-    const host = variable && hostOf(variable, variables);
-    return host ? [{ name, variable, host }] : [];
+    if (!template || !(isOpenHost(base) || address?.origin === base.toLowerCase())) continue;
+    const path = isOpenHost(base) ? "" : address!.path;
+    hosts[base] = { ...hosts[base], name, variable: template, ...(path && { path }) };
+  }
+  const found = Object.entries(hosts).flatMap(([base, { variable }]) => {
+    const address = variable ? addressOf(variable, variables) : null;
+    return address ? [{ base, ...address }] : [];
   });
-  for (const { variable } of found)
-    for (const [, name] of variable.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g))
-      delete values[settingName(name!)];
-  for (const { name, host } of found) values[name] = host;
+  // Only what is worked out here is a host: a variable that is called baseUrl can belong to another API.
+  for (const name of [...names.values(), ...Object.values(hosts).map((h) => h.name)])
+    delete values[name];
+  for (const { used } of found) for (const name of used) delete values[settingName(name)];
+  for (const { base, origin, path } of found) {
+    const host = hosts[base]!;
+    values[host.name] = host.path ? origin : origin + path;
+    if (host.path && path !== host.path)
+      hosts[base] = { ...host, paths: { ...host.paths, [env.name]: path } };
+  }
   const column = { ...env, values };
   const suite = { ...given, hosts };
   const [first, ...rest] = suite.environments;

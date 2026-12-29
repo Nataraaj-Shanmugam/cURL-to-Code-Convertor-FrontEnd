@@ -275,6 +275,9 @@ export interface HostSetting {
   required?: boolean;
   /** The variable of the collection it was imported from: another environment gives it another host. */
   variable?: string;
+  /** What that variable holds after the host, which the requests have in their address, and what others hold there. */
+  path?: string;
+  paths?: Record<string, string>;
 }
 
 /** "My framework": the user's own base class, client or fixture. */

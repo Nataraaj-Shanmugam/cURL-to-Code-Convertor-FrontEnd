@@ -394,7 +394,11 @@ describe("a variable that holds several parts of an address", () => {
 });
 
 describe("the environments of a collection", () => {
-  const load = (urls: string[], values: Record<string, string>) => {
+  const load = (
+    urls: Array<string | object>,
+    values: Record<string, string>,
+    variable: Array<{ key: string; value: string }> = []
+  ) => {
     const environment = (name: string, vars: Record<string, string>): PostmanEnvironment => ({
       name,
       values: Object.entries(vars).map(([key, value]) => ({ key, value })),
@@ -402,6 +406,7 @@ describe("the environments of a collection", () => {
     const qa = environment("QA", values);
     const collection = {
       info: { name: "c" },
+      variable,
       item: urls.map((url, i) => ({ name: `r${i}`, request: { method: "GET", url } })),
     } as unknown as PostmanCollection;
     const read = readCommands(
@@ -411,11 +416,16 @@ describe("the environments of a collection", () => {
       }))
     );
     const bases = read.items.map((i) => i.parsed.base_url!);
-    let suite = withEnvironment(emptySuite("s"), environmentColumn(qa)!, bases, read.hosts);
+    let suite = withEnvironment(
+      emptySuite("s"),
+      environmentColumn(qa, collection)!,
+      bases,
+      read.hosts
+    );
     return {
       items: read.items.map((i) => item(i.id!, i.parsed)),
       add: (vars: Record<string, string>) => {
-        const column = environmentColumn(environment("Staging", vars))!;
+        const column = environmentColumn(environment("Staging", vars), collection)!;
         suite = withEnvironment(suite, column, bases);
         return suite.environments.map((e) => e.values);
       },
@@ -472,6 +482,79 @@ describe("the environments of a collection", () => {
     ]);
     const alone = load(["http://{{host}}:{{port}}/users"], { host: "localhost", port: "8080" });
     expect(alone.add({ host: "10.0.0.5" })[1]).toEqual({ API_HOST: "10.0.0.5" });
+  });
+
+  it("take the address as Postman exports it, in parts", () => {
+    const parts = (host: string, port?: string) => ({
+      raw: `http://${host}/users`,
+      protocol: "http",
+      host: [host],
+      ...(port && { port }),
+      path: ["users"],
+    });
+    const bare = load([parts("{{baseUrl}}")], { baseUrl: "localhost:8080/api" });
+    expect(bare.items[0]!.parsed).toMatchObject({
+      base_url: "http://localhost:8080",
+      endpoint: "/api/users",
+    });
+    expect(bare.add({ baseUrl: "10.0.0.5:8080/api" })).toEqual([
+      { BASE_URL: "http://localhost:8080" },
+      { BASE_URL: "http://10.0.0.5:8080" },
+    ]);
+    const two = load([parts("{{host}}", "{{port}}")], { host: "localhost", port: "8080" });
+    expect(two.items[0]!.parsed.base_url).toBe("http://localhost:8080");
+    expect(two.add({ host: "10.0.0.5", port: "90" })[1]).toEqual({
+      BASE_URL: "http://10.0.0.5:90",
+    });
+  });
+
+  it("work out a variable of the collection with those of the environment", () => {
+    const variable = [{ key: "baseUrl", value: "http://{{host}}/api" }];
+    const { add } = load(["{{baseUrl}}/users"], { host: "qa.example.com" }, variable);
+    expect(add({ host: "st.example.com" })).toEqual([
+      { BASE_URL: "http://qa.example.com" },
+      { BASE_URL: "http://st.example.com" },
+    ]);
+  });
+
+  it("leave a request alone that has its own host written out", () => {
+    const { suite } = load(["https://partner.example.com/users"], {
+      baseUrl: "https://qa.example.com/api",
+    });
+    expect(suite().environments[0]!.values).toEqual({});
+  });
+
+  it("never keep a password that stands in an address", async () => {
+    const { items, suite } = load(["{{baseUrl}}/users"], {
+      baseUrl: "http://bob:made-up-pw1@qa.example.com/api",
+      other: "http://bob:made-up-pw1@db.example.com",
+    });
+    expect(items[0]!.parsed.endpoint).toBe("/api/users");
+    expect(suite().environments[0]!.values).toEqual({ BASE_URL: "http://qa.example.com" });
+    const typed = {
+      ...suite(),
+      environments: [{ name: "qa", values: { BASE_URL: "http://bob:made-up-pw1@qa.example.com" } }],
+    };
+    const { files } = await generateSuite(
+      suiteJob(items, typed, { ...DEFAULT_SUITE_SETTINGS, target: "python-pytest" })
+    );
+    const env = files.find((f) => f.path === ".env.example")!.content;
+    expect(env).toContain("BASE_URL=http://qa.example.com");
+    expect(env).not.toContain("made-up-pw1");
+  });
+
+  it("take a path that only the second one has, and say when both have one", () => {
+    const qa = { baseUrl: "https://qa.example.com" };
+    expect(
+      load(["{{baseUrl}}/users"], qa).add({ baseUrl: "https://st.example.com/shop/" })[1]
+    ).toEqual({ BASE_URL: "https://st.example.com/shop" });
+    const both = load(["{{baseUrl}}/users"], { baseUrl: "https://qa.example.com/v1" });
+    both.add({ baseUrl: "https://st.example.com/v2" });
+    expect(
+      readyList(both.items, both.suite(), null)
+        .map((l) => l.text)
+        .join()
+    ).toMatch(/ends in \/v2 in staging, but the requests keep \/v1/);
   });
 
   it("say when a value differs that no request reads", () => {

@@ -9,11 +9,11 @@ import type {
 } from "@/types/import";
 import { readSpec } from "@/lib/design/spec";
 import { settingName } from "@/lib/design/importDesign";
-import { isSecretName } from "@/lib/utils/redaction";
+import { isSecretName, redactText } from "@/lib/utils/redaction";
 import type { ImportSource } from "./importUtils";
 import { parseHar, type Har, type HarRequest } from "./harParser";
 import { parseOpenApiSpec } from "./openApiParser";
-import { environmentVariables, parsePostmanCollection } from "./postmanParser";
+import { environmentVariables, parsePostmanCollection, variablesFromList } from "./postmanParser";
 
 export interface ImportOutcome {
   requests: ImportedRequest[];
@@ -80,20 +80,30 @@ export function convertImport(
 }
 
 /** A Postman environment as a column of the suite's environments table. Secrets are named there, never kept. */
-export function environmentColumn(env: PostmanEnvironment | null): ImportedEnvironment | null {
+export function environmentColumn(
+  env: PostmanEnvironment | null,
+  collection?: PostmanCollection
+): ImportedEnvironment | null {
   if (!env) return null;
   const secret = new Set((env.values ?? []).flatMap((v) => (v.type === "secret" ? [v.key] : [])));
   const values = Object.fromEntries(
     Object.entries(environmentVariables(env))
-      .filter(([name, value]) => value !== "" && !isSecretName(name) && !secret.has(name))
+      // A longer text can hold one too: http://bob:password@host.
+      .filter(
+        ([name, value]) =>
+          value !== "" && !isSecretName(name) && !secret.has(name) && redactText(value) === value
+      )
       .map(([name, value]) => [settingName(name), value])
   );
   const variables = Object.fromEntries(
     Object.entries(environmentVariables(env)).filter(([name]) => !secret.has(name))
   );
-  return Object.keys(variables).length
-    ? { name: envSlug(env.name ?? ""), values, variables }
-    : null;
+  if (!Object.keys(variables).length) return null;
+  return {
+    name: envSlug(env.name ?? ""),
+    values,
+    variables: { ...variablesFromList(collection?.variable), ...variables },
+  };
 }
 
 export const envSlug = (name: string): string =>

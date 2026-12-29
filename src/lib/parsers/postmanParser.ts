@@ -219,7 +219,8 @@ function buildUrl(
   if (hostText) {
     // Structured form: host / port / path / query.
     let host = resolveAddress(hostText, vars).replace(/\/+$/, "");
-    if (url.port && !/:\d+$/.test(host)) host += `:${url.port}`;
+    const port = url.port ? resolve(String(url.port), vars) : "";
+    if (port && !/:\d+$/.test(host)) host += `:${port}`;
     const protocol = url.protocol ? resolve(url.protocol, vars).replace(/:?\/*$/, "") : "";
     if (protocol && !SCHEME.test(host)) host = `${protocol}://${host}`;
     const segments = Array.isArray(url.path)
@@ -445,7 +446,7 @@ function hostTemplate(input: string | PostmanUrl | undefined): string | undefine
   const url: PostmanUrl = typeof input === "string" ? { raw: input } : input ?? {};
   const host = Array.isArray(url.host) ? url.host.join(".") : url.host ?? "";
   const text = host
-    ? `${url.protocol && !SCHEME.test(host) && !host.startsWith("{{") ? `${url.protocol.replace(/:?\/*$/, "")}://` : ""}${host}${url.port ? `:${url.port}` : ""}`
+    ? `${url.protocol && !SCHEME.test(host) ? `${url.protocol.replace(/:?\/*$/, "")}://` : ""}${host}${url.port ? `:${url.port}` : ""}`
     : (/^\s*(?:(?:[\w+.-]+|\{\{[^{}]+\}\}):\/\/)?(?:\{\{[^{}]+\}\}|[^/?#\s{])+/.exec(url.raw ?? "")?.[0] ?? "");
   return text.includes("{{") ? text.trim() : undefined;
 }

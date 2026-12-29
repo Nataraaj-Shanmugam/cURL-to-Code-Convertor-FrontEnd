@@ -1,5 +1,6 @@
 /** Files every language's project has: data rows, .env examples, README, .gitignore, the CI workflow. */
 import type { CaseRow, CaseValue } from "@/types/design";
+import { redactText } from "@/lib/utils/redaction";
 import { canonicalJson, isNumber, isObject, parseJsonExact } from "../values";
 import type { TargetFile } from "../targets/info";
 import { suiteFileName } from "./fileName";
@@ -137,8 +138,9 @@ export function envFiles(plan: SuitePlan): TargetFile[] {
   const environments = suite.environments.filter((e) => /^[\w-]+$/.test(e.name));
   const lines = (values: Record<string, string>) =>
     settingsList.map(({ name, value }) => {
-      const given = values[name];
-      if (given !== undefined && given !== "") return `${name}=${quoted(given)}`;
+      // The file goes into version control. A password in an address has a variable of its own.
+      const given = values[name]?.replace(/^(\w+:\/\/)[^/?#\s]*@/, "$1");
+      if (given && redactText(given) === given) return `${name}=${quoted(given)}`;
       return value === null ? `${name}=` : `# ${name}=${quoted(value)}`;
     });
   const file = (name: string, values: Record<string, string>, intro: string[]): TargetFile => ({

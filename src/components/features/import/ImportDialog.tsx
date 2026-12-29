@@ -7,7 +7,7 @@ import { CHIP_COLORS } from "@/constants/curl";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertCircle, CheckCircle2, Layers, Upload, FileText, CheckSquare, Square } from "lucide-react";
-import type { ImportFormat, ImportedEnvironment, ImportedRequest } from "@/types/import";
+import type { ImportFormat, ImportedEnvironment, ImportedRequest, PostmanCollection } from "@/types/import";
 import { parseInput, parseEnvironmentText, type ImportSource } from "@/lib/parsers/importUtils";
 import type { ImportOutcome } from "@/lib/parsers/importRequests";
 import type { SuiteFileContent } from "@/lib/design/suiteFile";
@@ -284,7 +284,10 @@ function ImportDialog({
     const { env } = parseEnvironmentText(envTextRef.current);
     const extras: ImportExtras = {
       requests: selectedRequests,
-      environment: detectedFormat === "postman" ? readersRef.current!.environmentColumn(env) : null,
+      environment:
+        detectedFormat === "postman"
+          ? readersRef.current!.environmentColumn(env, sourceRef.current?.data as PostmanCollection | undefined)
+          : null,
     };
     if (curls.length === 1 && curls[0] !== undefined) {
       onImportSingle(curls[0], extras);

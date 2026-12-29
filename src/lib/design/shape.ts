@@ -412,7 +412,10 @@ export const readSuite: Read<Partial<SuiteDesign>> = shape<Partial<SuiteDesign>>
       : undefined
   ),
   hosts: record(
-    shape<SuiteDesign["hosts"][string]>({ name: text, required: flag, variable: text }, ["name"])
+    shape<SuiteDesign["hosts"][string]>(
+      { name: text, required: flag, variable: text, path: text, paths: record(text) },
+      ["name"]
+    )
   ),
   badValueStatus: statuses,
   framework: (v) =>
