@@ -7,6 +7,7 @@ import type { AnswerShape, Flow, FlowLink, LinkSource, Place } from "@/types/des
 import { hasRows } from "./cases";
 import { requestCredentials } from "./credentials";
 import { listPlaces, placeLabel, placePath } from "./places";
+import { looksLikeId, pathParts, suggestPathName } from "./sources";
 
 export interface FlowItem {
   id: string;
@@ -90,6 +91,8 @@ export interface PastedAnswer {
 }
 
 export interface LinkOffer {
+  /** Parts of an address that hold the value as plain text: linking makes them variables first. */
+  parts?: Array<{ item: string; index: number; name: string }>;
   link: Omit<FlowLink, "id">;
   /** 1 the same credential, 2 the same name and value, 3 the same long value anywhere. */
   rank: 1 | 2 | 3;
@@ -118,6 +121,13 @@ export interface LinkStep extends FlowItem {
   answer?: PastedAnswer;
   /** Names and types of an answer pasted before. */
   shape?: AnswerShape;
+}
+
+/** The first part of the address that is this value as plain text and looks like an ID: 8812 in /orders/8812. */
+function plainParts(parsed: ParsedCurl, text: string): Array<{ index: number; name: string }> {
+  const all = pathParts(parsed);
+  const part = all.find((p) => p.name === null && p.value === text && looksLikeId(p.value));
+  return part ? [{ index: part.index, name: suggestPathName(all, part) }] : [];
 }
 
 /** Links worth offering between the steps, best first. */
@@ -177,8 +187,16 @@ export function findLinks(steps: readonly LinkStep[]): LinkOffer[] {
     ];
     for (const { source, text, name } of sources) {
       const link = (rank: 2 | 3) => {
-        const uses = steps.slice(i + 1).flatMap((to) =>
-          listPlaces(to.parsed).flatMap((p) => {
+        const parts: NonNullable<LinkOffer["parts"]> = [];
+        const uses = steps.slice(i + 1).flatMap((to) => [
+          ...(rank === 2 ? plainParts(to.parsed, text) : []).flatMap(({ index, name: part }) => {
+            const place: Place = `path ${part}`;
+            if (taken.has(useKey(to.step, place))) return [];
+            if (!parts.some((p) => p.item === to.id))
+              parts.push({ item: to.id, index, name: part });
+            return [{ step: to.step, place }];
+          }),
+          ...listPlaces(to.parsed).flatMap((p) => {
             if (p.type === "object" || p.type === "list" || p.type === "file") return [];
             const own = p.json.startsWith('"') ? (JSON.parse(p.json) as string) : p.json;
             if (taken.has(useKey(to.step, p.place)) || !own) return [];
@@ -187,14 +205,15 @@ export function findLinks(steps: readonly LinkStep[]): LinkOffer[] {
             return (rank === 2 ? named : text.length >= 8)
               ? [{ step: to.step, place: p.place }]
               : [];
-          })
-        );
+          }),
+        ]);
         if (!uses.length) return;
         uses.forEach((u) => taken.add(useKey(u.step, u.place)));
         const useName = placeLabel(uses[0]!.place);
         offers.push({
           rank,
           pathGuessed: false,
+          ...(parts.length && { parts }),
           link: {
             name: nameFor(/^(id|value|\d+)$/i.test(name) ? useName : name),
             from: from.step,

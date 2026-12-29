@@ -2,13 +2,18 @@
 import { useState } from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Toaster } from "sonner";
-import { vi } from "vitest";
+import { Toaster, toast } from "sonner";
+import { afterEach, vi } from "vitest";
 import Workspace from "@/components/features/workspace/Workspace";
 import { parseCurl } from "@/lib/curl/parser";
 import { useWorkspace, type Workspace as State } from "@/lib/hooks/useWorkspace";
 import type { SuiteDesign, TestDesign } from "@/types/design";
 import { renderWithProviders } from "../test-utils";
+
+// Toasts live outside React and would show in the next test.
+afterEach(() => {
+  toast.dismiss();
+});
 
 export interface Given {
   id?: string;

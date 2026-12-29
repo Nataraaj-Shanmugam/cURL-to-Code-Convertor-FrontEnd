@@ -609,6 +609,7 @@ function AddCheck({
           aria-label="What to check"
           onChange={(e) => {
             setKind(e.target.value as Kind);
+            setName("");
             setProblem("");
           }}
         >

@@ -106,6 +106,19 @@ describe("link offers", () => {
     ).toEqual([]);
   });
 
+  it("finds the ID in an address that has no variable yet, and names it", () => {
+    const plain = item("plain", "curl https://a.io/orders/88123/lines");
+    const [offer] = findLinks([
+      { ...steps[1]!, answer: { values: [{ path: "/id", text: "88123" }], headers: [] } },
+      { id: "plain", name: "plain", parsed: plain.parsed, step: "s9" },
+    ]);
+    expect(offer).toMatchObject({
+      rank: 2,
+      parts: [{ item: "plain", index: 2, name: "orderId" }],
+      link: { name: "orderId", uses: [{ step: "s9", place: "path orderId" }] },
+    });
+  });
+
   it("takes a session cookie of Set-Cookie", () => {
     const next = item("next", "curl https://a.io/x -b 'ref=session-12345'");
     const offers = findLinks([

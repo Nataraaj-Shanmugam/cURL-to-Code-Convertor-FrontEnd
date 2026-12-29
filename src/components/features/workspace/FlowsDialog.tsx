@@ -30,6 +30,7 @@ import { findLinks, flowIssues, looksLikeSignIn, type LinkOffer } from "@/lib/de
 import { linkName, newId } from "@/lib/design/importDesign";
 import { readPath, showPath } from "@/lib/design/paths";
 import { placeLabel, placePath } from "@/lib/design/places";
+import { namePathPart } from "@/lib/design/sources";
 import { readTags } from "./BulkActions";
 import { placesOf, plural } from "./counts";
 import { useWorkspaceApi } from "./WorkspaceContext";
@@ -200,6 +201,7 @@ interface FlowEditorProps {
 }
 
 function FlowEditor({ flow, items, onEdit, onDelete }: FlowEditorProps) {
+  const { change } = useWorkspaceApi()!.workspace;
   const [pasting, setPasting] = useState<string | null>(null);
   // Pasted answers live outside React; this counts them, so the offers are looked for again.
   const [pasted, setPasted] = useState(0);
@@ -254,10 +256,20 @@ function FlowEditor({ flow, items, onEdit, onDelete }: FlowEditorProps) {
     for (let n = 2; names.has(out); n++) out = `${name}${n}`;
     return out;
   };
-  const accept = ({ link }: LinkOffer) =>
-    onEdit((f) => ({
-      ...f,
-      links: [...f.links, { ...link, id: newId("l"), name: free(link.name) }],
+  const accept = ({ link, parts = [] }: LinkOffer) =>
+    change((doc) => ({
+      items: doc.items.map((item) => {
+        const part = parts.find((p) => p.item === item.id);
+        return part ? { ...item, parsed: namePathPart(item.parsed, part.index, part.name) } : item;
+      }),
+      suite: {
+        ...doc.suite,
+        flows: doc.suite.flows.map((f) =>
+          f.id === flow.id
+            ? { ...f, links: [...f.links, { ...link, id: newId("l"), name: free(link.name) }] }
+            : f
+        ),
+      },
     }));
   const setLink = (id: string, patch: Partial<FlowLink>) =>
     onEdit((f) => ({ ...f, links: f.links.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
