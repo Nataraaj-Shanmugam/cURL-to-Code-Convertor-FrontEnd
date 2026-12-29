@@ -83,11 +83,16 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
   let captures = new Map<string, { name: string; text: boolean }>();
   // The host most requests use is the one of playwright.config.ts.
   const base = plan.connections[0] ?? null;
+  const needsHost = !framework?.setsBaseUrl;
   const folder = framework?.location.trim().replace(/^\.?\/+|\/+$/g, "") || "tests";
-  const up = folder
-    .split("/")
-    .map(() => "..")
-    .join("/");
+  // In a project of its own support/ stands beside tests/; in the user's project everything stays in one folder.
+  const up = framework
+    ? "."
+    : folder
+        .split("/")
+        .map(() => "..")
+        .join("/");
+  const root = framework ? `${folder}/` : "";
 
   // ── values ──
 
@@ -244,7 +249,11 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
     const lines = [
       `method: ${tsString(r.method)},`,
       `path: ${tsString(r.path)},`,
-      ...(r.connection === base ? [] : [`connection: ${r.connection.name}(),`]),
+      ...(r.connection === base && !framework
+        ? []
+        : needsHost
+          ? [`connection: ${r.connection.name}(),`]
+          : []),
       ...entries("pathValues", "path", r.pathValues, null, sent),
       ...entries("query", "query", r.query, call(c?.query), sent),
       ...entries("headers", "header", r.headers, call(c?.headers), sent),
@@ -282,14 +291,13 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       );
     }
     const wait = r.connection.maxMs || r.connection.connectMs;
-    if (wait) lines.push(`timeout: ${wait},`);
+    if (wait && !framework) lines.push(`timeout: ${wait},`);
     if (r.connection.redirects !== 0) lines.push(`maxRedirects: ${r.connection.redirects ?? 50},`);
     if (r.signed) lines.push("signed: true,");
     if (r.auth)
       warnings.push(
         `${r.title}: ${r.auth.type} sign-in is not in the generated test, which Playwright doesn't do by itself. Send an Authorization header you got another way.`
       );
-    const sender = framework?.client.trim() || "send";
     const end = row ? "}, c)" : "})";
     const one = `await ${sender}({ ${lines.join(" ").replace(/,$/, "")} ${end}`;
     // The row can change or leave out what a check compares with.
@@ -429,7 +437,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
         return soft(`${answer}.milliseconds`, "milliseconds", `toBeLessThan(${check.ms})`);
       case "schema":
         return soft(
-          `schemaProblems(${tsString(`schemas/${r.schemas[check.status]}`)}, ${answer}.text)`,
+          `schemaProblems(${tsString(`${root}schemas/${r.schemas[check.status]}`)}, ${answer}.text)`,
           "the whole answer",
           "toEqual([])"
         );
@@ -464,14 +472,14 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       ...n.text.split("\n").map((l) => `//     ${oneLine(l)}`),
     ]);
 
-  const sender = framework?.client.trim() || "send";
+  const sender = "send";
 
   function requestTests(r: PlannedRequest): string[] {
     captures = new Map();
     const out: string[] = [];
     const both = !!r.accepted && !!r.rejected;
     if (r.dataFile)
-      out.push(`const ${r.name}Rows = loadCases(${tsString(`data/${r.dataFile}`)});`, "");
+      out.push(`const ${r.name}Rows = loadCases(${tsString(`${root}data/${r.dataFile}`)});`, "");
     let shared: Written | null = null;
     const after: string[] = [];
     if (both) {
@@ -660,7 +668,10 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       const name = r.dataFile ? `${r.name}Rows.${group}` : `${r.name}${last ? "Rejected" : "Rows"}`;
       if (r.dataFile) {
         if (!out.length)
-          out.push(`const ${r.name}Rows = loadCases(${tsString(`data/${r.dataFile}`)});`, "");
+          out.push(
+            `const ${r.name}Rows = loadCases(${tsString(`${root}data/${r.dataFile}`)});`,
+            ""
+          );
       } else out.push(...rowsConst(name, rows), "");
       inner.push(
         `for (const c of ${name})`,
@@ -687,7 +698,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       name: `${name}.spec.ts`,
       path: `${folder}/${name}.spec.ts`,
       language: "typescript",
-      content: `${[...importsOf(code, `${up}/support`, plan, framework?.fixtures.trim() || null)].join("\n")}\n\n${code}\n`,
+      content: `${[...importsOf(code, `${up}/support`, plan)].join("\n")}\n\n${code}\n`,
     };
   };
 
@@ -711,13 +722,14 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
     return specFile(out, blocks, i ? `test-${i + 1}` : "test");
   });
   for (const r of allRequests(plan))
-    if (r.dataFile && !files.some((f) => f.name === r.dataFile)) files.push(dataFile(r, "data"));
+    if (r.dataFile && !files.some((f) => f.name === r.dataFile))
+      files.push(dataFile(r, `${root}data`));
   for (const [name, schema] of Object.entries(plan.schemas))
     files.push({
       tab: `schema-${name}`,
       label: name,
       name,
-      path: `schemas/${name}`,
+      path: `${root}schemas/${name}`,
       language: "json",
       content: `${JSON.stringify(schema, null, 2)}\n`,
       hint: "The whole shape of an answer, from your API's own description (JSON Schema draft-07).",
@@ -787,7 +799,16 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       );
     }
   for (const c of plan.connections) {
-    if (c === base) continue;
+    if (framework ? !needsHost : c === base) continue;
+    if (framework) {
+      if (!api.some((l) => l.includes(`const ${c.name} =`)))
+        api.push(
+          "",
+          `/** Where the requests to ${c.setting} go. */`,
+          `export const ${c.name} = (): Connection => ({ baseURL: ${host(c)} });`
+        );
+      continue;
+    }
     api.push(
       "",
       `/** Requests to ${c.setting} that need another connection than the one of playwright.config.ts. */`,
@@ -855,12 +876,23 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
   add("json", jsonTs);
   add("schema", schemaTs, flags.has("schema"));
   add("take", takeTs, /\btake(Where|Text)?\(/.test(tests));
+  const theirs = framework?.fixtures.trim() || "@playwright/test";
+  const client = framework?.client.trim() || "request";
+  if (framework) flags.add("own");
   add(
     "test",
-    testTs.replace(
-      "SHARED_QUERY",
-      sharedQuery.map((e) => `${tsKey(e.key)}: ${val(e.value)}`).join(", ")
-    )
+    testTs
+      // The path is written as a test file would write it, and support/ is one folder further down.
+      .replace(
+        /OWN_FIXTURES/g,
+        theirs.startsWith(".") ? `../${theirs}`.replace("/./", "/") : theirs
+      )
+      .replace("OWN_CLIENT", client === "requests" ? "requests" : `${client}, requests`)
+      .replace("OWN_NAME", client)
+      .replace(
+        "SHARED_QUERY",
+        sharedQuery.map((e) => `${tsKey(e.key)}: ${val(e.value)}`).join(", ")
+      )
   );
   add("unique", uniqueTs, /\bunique\./.test(`${tests}${apiCode}`));
   add("wait", waitTs, /\bwaitUntil\(/.test(tests));
@@ -869,7 +901,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       tab: `support-${name}`,
       label: `support/${name}.ts`,
       name: `${name}.ts`,
-      path: `support/${name}.ts`,
+      path: `${root}support/${name}.ts`,
       language: "typescript",
       content: withFlags(text, flags),
       ...(name === "custom" && {
@@ -941,6 +973,32 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
           `The API's certificate comes from a private authority. Tell Playwright about it: \`NODE_EXTRA_CA_CERTS=${c.ca} npx playwright test\`.`
         );
     }
+    const notes = (own?: { folder: string; needs: string[] }) =>
+      readme(plan, {
+        install: own ? [] : ["npm install"],
+        run: "npx playwright test",
+        runTag: (tag) => `npx playwright test --grep @${tag}`,
+        parallel: "Tests run side by side. `--workers=1` runs them one at a time.",
+        report: own
+          ? ""
+          : `The report is in \`playwright-report\`: \`npx playwright show-report\` opens it. \`test-results/junit.xml\` is for a build server${settings.allure ? ", and `allure-results` for Allure" : ""}. No browser is downloaded or started.`,
+        certificate: own ? [] : [...new Set(certificate)],
+        supportFolder: `${root}support`,
+        customFile: flags.has("signed") ? `${root}support/custom.ts` : null,
+        ...(own && { framework: own }),
+      });
+    if (framework)
+      return [
+        notes({
+          folder,
+          needs: [
+            `- In \`playwright.config.ts\`, \`["./${folder}/support/hide-secrets.ts"]\` as the first entry of \`reporter\`. It keeps keys and tokens out of the reports.`,
+            ...(flags.has("schema")
+              ? ["- The `ajv` package, version 8: `npm install -D ajv`"]
+              : []),
+          ],
+        }),
+      ];
     return [
       {
         tab: "build",
@@ -960,16 +1018,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
         content: config,
       },
       ...envFiles(plan),
-      readme(plan, {
-        install: ["npm install"],
-        run: "npx playwright test",
-        runTag: (tag) => `npx playwright test --grep @${tag}`,
-        parallel: "Tests run side by side. `--workers=1` runs them one at a time.",
-        report: `The report is in \`playwright-report\`: \`npx playwright show-report\` opens it. \`test-results/junit.xml\` is for a build server${settings.allure ? ", and `allure-results` for Allure" : ""}. No browser is downloaded or started.`,
-        certificate: [...new Set(certificate)],
-        supportFolder: "support",
-        customFile: flags.has("signed") ? "support/custom.ts" : null,
-      }),
+      notes(),
       ignoreFile([
         "node_modules/",
         "test-results/",
@@ -1051,12 +1100,7 @@ const NAMES: Array<[string, string[], string[]]> = [
   ["wait", ["waitUntil"], []],
 ];
 
-function importsOf(
-  code: string,
-  support: string,
-  plan: SuitePlan,
-  fixtures: string | null
-): string[] {
+function importsOf(code: string, support: string, plan: SuitePlan): string[] {
   const text = code.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/\/\/.*$/gm, "");
   const has = (n: string) =>
     new RegExp(`(?<!\\w|(?<!\\.\\.)\\.)${n}\\(|\\.map\\(${n}\\)`).test(text);
@@ -1077,12 +1121,7 @@ function importsOf(
     if (list.length) out.push(`import { ${list.join(", ")} } from "${support}/${file}";`);
   }
   const send = /\bsend: Send\b/.test(text);
-  out.push(
-    fixtures
-      ? `import { test, expect } from "${fixtures}";`
-      : `import { expect, test${send ? ", type Send" : ""} } from "${support}/test";`
-  );
-  if (fixtures && send) out.push(`import type { Send } from "${support}/test";`);
+  out.push(`import { expect, test${send ? ", type Send" : ""} } from "${support}/test";`);
   if (/\bunique\./.test(text)) out.push(`import { unique } from "${support}/unique";`);
   return out;
 }

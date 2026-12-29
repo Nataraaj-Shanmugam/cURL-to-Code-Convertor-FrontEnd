@@ -73,10 +73,19 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
   const { settings, suite } = plan;
   const framework = settings.setup === "framework" ? suite.framework : null;
   const warnings: string[] = [];
-  const flags = flagsOf(plan);
+  const flags = new Set(flagsOf(plan));
+  if (framework) {
+    flags.add("own");
+    flags.delete("certificate");
+    if (flags.has("signed")) flags.add("ownSigned");
+  }
   let captures = new Map<string, { name: string; text: boolean }>();
   const folder = framework?.location.trim().replace(/^\.?\/+|\/+$/g, "") || "tests";
-  const sender = framework?.client.trim() || "send";
+  const sender = "send";
+  /** "My framework": the user's own fixture, and where the files go in their project. */
+  const client = framework && (framework.client.trim() || "api_client");
+  const own = client ? [client] : [];
+  const root = framework ? `${folder}/` : "";
 
   // ── values ──
 
@@ -268,9 +277,11 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       );
     if (r.signed) args.push("signed=True,");
     const first = [
-      `api.${snakeCase(r.connection.name)}()`,
+      client ?? `api.${snakeCase(r.connection.name)}()`,
       pyString(r.method),
-      pyString(r.path),
+      framework && !framework.setsBaseUrl
+        ? `api.${snakeCase(r.connection.name)}() + ${pyString(r.path)}`
+        : pyString(r.path),
       ...(row ? ["c"] : []),
     ];
     const short = `${sender}(${[...first, ...args].join(" ").replace(/,$/, "")})`;
@@ -411,12 +422,12 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       const w = write(r, true, new Locals());
       const params = w.before.map((l) => l.split(" = ")[0]!);
       out.push(
-        `def _${name}(${["c", ...params].join(", ")}):`,
+        `def _${name}(${[...own, "c", ...params].join(", ")}):`,
         ...pad([`return ${w.expression}`], I),
         "",
         ""
       );
-      shared = { ...w, expression: `_${name}(${["c", ...params].join(", ")})` };
+      shared = { ...w, expression: `_${name}(${[...own, "c", ...params].join(", ")})` };
     }
     const test = (
       rows: Rows | null,
@@ -432,7 +443,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
         ...(rows
           ? [`@pytest.mark.parametrize("c", ${r.dataFile ? load(r, kind) : constant}, ids=str)`]
           : []),
-        `def test_${title}(${rows ? "c" : ""}):`,
+        `def test_${title}(${[...own, ...(rows ? ["c"] : [])].join(", ")}):`,
         ...doc(r.title, title),
         ...pad([...assign("answer", w), ...verify(r, "answer", w, rows)], I)
       );
@@ -547,7 +558,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       }
       out.push(
         '@pytest.fixture(scope="module")',
-        `def ${fixture}():`,
+        `def ${fixture}(${own.join(", ")}):`,
         ...pad(
           [
             '"""Signs in once for every test of this file."""',
@@ -578,6 +589,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       if (rows && !cased!.dataFile) out.push(...rowsConst(constant!, rows));
       const text = lines.join("\n");
       const args = [
+        ...own,
         ...(rows ? ["c"] : []),
         ...(text.includes(`${fixture}[`) ? [fixture] : []),
         ...(text.includes("clean_up(") ? ["clean_up"] : []),
@@ -604,7 +616,6 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
 
   // ── files ──
 
-  const own = framework ? ownImports(framework.fixtures) : [];
   const specs: Array<{ name: string; blocks: string[][] }> = [];
   if (plan.requests.length) {
     if (settings.layout === "perRequest")
@@ -629,17 +640,18 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       name: `${out}.py`,
       path: `${folder}/${out}.py`,
       language: "python",
-      content: `${importsOf(code, own)}\n\n\n${code}\n`,
+      content: `${importsOf(code)}\n\n\n${code}\n`,
     };
   });
   for (const r of allRequests(plan))
-    if (r.dataFile && !files.some((f) => f.name === r.dataFile)) files.push(dataFile(r, "data"));
+    if (r.dataFile && !files.some((f) => f.name === r.dataFile))
+      files.push(dataFile(r, `${root}data`));
   for (const [name, schema] of Object.entries(plan.schemas))
     files.push({
       tab: `schema-${name}`,
       label: name,
       name,
-      path: `schemas/${name}`,
+      path: `${root}schemas/${name}`,
       language: "json",
       content: `${JSON.stringify(schema, null, 2)}\n`,
       hint: "The whole shape of an answer, from your API's own description (JSON Schema draft-07).",
@@ -674,7 +686,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
     tab: "conftest",
     label: "conftest.py",
     name: "conftest.py",
-    path: "conftest.py",
+    path: `${root}conftest.py`,
     language: "python",
     content: withFlags(conftestPy, flags, "#@"),
   });
@@ -683,7 +695,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       tab: `support-${name}`,
       label: `support/${name}.py`,
       name: `${name}.py`,
-      path: `support/${name}.py`,
+      path: `${root}support/${name}.py`,
       language: "python",
       content,
       ...(name === "custom" && {
@@ -700,7 +712,15 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       list.length
         ? [`${name}={${list.map((e) => `${pyString(e.key)}: ${val(e.value)}`).join(", ")}},`]
         : [];
-    for (const c of plan.connections)
+    if (framework && !framework.setsBaseUrl)
+      for (const c of plan.connections)
+        out.push(
+          "",
+          "",
+          `def ${snakeCase(c.name)}():`,
+          `${I}return setting(${pyString(c.setting)}${c.required ? "" : `, ${pyString(c.baseUrl)}`}).rstrip("/")`
+        );
+    for (const c of framework ? [] : plan.connections)
       out.push(
         "",
         "",
@@ -852,6 +872,34 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
           ]
         : []),
     ]);
+    const notes = (given?: { folder: string; needs: string[] }) =>
+      readme(plan, {
+        install: given ? [] : ["pip install -r requirements.txt"],
+        run,
+        runTag: (tag) => `${run} -m ${marker(tag)}`,
+        parallel: "Tests run one at a time. `pytest -n 4` runs four side by side.",
+        report: `\`pytest --junitxml report.xml\` writes a report for a build server.${settings.allure ? " `allure serve allure-results` opens the Allure report." : ""}`,
+        certificate: given ? [] : certificate,
+        supportFolder: `${root}support`,
+        customFile: flags.has("signed") ? `${root}support/custom.py` : null,
+        ...(given && { framework: given }),
+      });
+    if (framework)
+      return [
+        notes({
+          folder,
+          needs: [
+            `- A fixture \`${client}\` that is, or works like, a \`requests.Session\`${plan.flows.some((f) => f.signIn.length) ? ", with the scope `module` or wider: a flow signs in once for its file" : ""}.`,
+            ...(tags.length
+              ? [`- These markers in \`pytest.ini\`: ${tags.map((t) => `\`${t}\``).join(", ")}`]
+              : []),
+            `- The packages ${requirements
+              .filter((r) => r && !r.startsWith("pytest"))
+              .map((r) => `\`${r}\``)
+              .join(", ")}`,
+          ],
+        }),
+      ];
     return [
       {
         tab: "build",
@@ -869,16 +917,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
         content: ini.join("\n"),
       },
       ...envFiles(plan),
-      readme(plan, {
-        install: ["pip install -r requirements.txt"],
-        run,
-        runTag: (tag) => `${run} -m ${marker(tag)}`,
-        parallel: "Tests run one at a time. `pytest -n 4` runs four side by side.",
-        report: `\`pytest --junitxml report.xml\` writes a report for a build server.${settings.allure ? " `allure serve allure-results` opens the Allure report." : ""}`,
-        certificate,
-        supportFolder: "support",
-        customFile: flags.has("signed") ? "support/custom.py" : null,
-      }),
+      notes(),
       ignoreFile([
         "__pycache__/",
         ".pytest_cache/",
@@ -924,13 +963,6 @@ const UNIQUE = [
 ];
 const calls = (code: string, name: string) => new RegExp(`(?<![.\\w])${name}\\(`).test(code);
 
-/** Lines of the framework form that are import statements as they stand; anything else is a fixture's name. */
-const ownImports = (text: string): string[] =>
-  text
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => /^(from|import)\s/.test(l));
-
 /** Marks the numbers Python would write differently, by pointer. */
 function exactNumbers(value: BodyValue, at: string, marks: Map<string, string>): void {
   if (Array.isArray(value)) value.forEach((v, i) => exactNumbers(v, `${at}/${i}`, marks));
@@ -952,7 +984,7 @@ const NAMES: Array<[string, string[]]> = [
   ["wait", ["wait_until"]],
 ];
 
-function importsOf(code: string, own: string[]): string {
+function importsOf(code: string): string {
   const text = code.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/#.*$/gm, "");
   const standard = calls(text, "Path") ? ["from pathlib import Path"] : [];
   const third = [
@@ -967,7 +999,6 @@ function importsOf(code: string, own: string[]): string {
       if (file === "send" && calls(text, "send")) list.push("send");
       return list.length ? [`from support.${file} import ${list.join(", ")}`] : [];
     }),
-    ...own,
   ];
   return [standard, third, ours]
     .filter((g) => g.length)

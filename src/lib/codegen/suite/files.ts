@@ -192,6 +192,8 @@ export interface ReadmeParts {
   supportFolder: string;
   /** Where the user's own code goes, when a request needs it. */
   customFile: string | null;
+  /** "My framework": what the user's project has to have, and the folder the notes go in. */
+  framework?: { folder: string; needs: string[] };
 }
 
 export const fence = (lines: readonly string[]): string[] => ["```bash", ...lines, "```"];
@@ -217,6 +219,9 @@ export function readme(plan: SuitePlan, parts: ReadmeParts): TargetFile {
     "",
     "Made with Curl Craft Assured. The tests are yours to edit.",
     "",
+    ...(parts.framework?.needs.length
+      ? ["## What your project needs", "", ...parts.framework.needs, ""]
+      : []),
     "## Run",
     "",
     ...fence([...parts.install, parts.run]),
@@ -247,7 +252,9 @@ export function readme(plan: SuitePlan, parts: ReadmeParts): TargetFile {
       ? [
           "## Values the tests need",
           "",
-          "Set them as environment variables, or copy `.env.example` to `.env` and fill it in.",
+          parts.framework
+            ? "Set them as environment variables, or put `NAME=value` lines in a `.env` file that stays out of version control."
+            : "Set them as environment variables, or copy `.env.example` to `.env` and fill it in.",
           "",
           ...supply,
           "",
@@ -282,7 +289,7 @@ export function readme(plan: SuitePlan, parts: ReadmeParts): TargetFile {
     tab: "readme",
     label: "README.md",
     name: "README.md",
-    path: "README.md",
+    path: parts.framework ? `${parts.framework.folder}/README.md` : "README.md",
     content: lines.join("\n").replace(/\n{3,}/g, "\n\n"),
   };
 }

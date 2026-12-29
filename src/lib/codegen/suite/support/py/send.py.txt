@@ -4,7 +4,12 @@ from pathlib import Path
 #@if certificate
 import ssl
 #@end
+#@if ownSigned
+import re
+#@end
+#@if !own
 from http.cookiejar import DefaultCookiePolicy
+#@end
 from urllib.parse import quote
 
 import pytest
@@ -22,6 +27,7 @@ from .custom import sign
 #@end
 
 
+#@if !own
 class Connection(requests.Session):
     """One host and how to talk to it: a requests session, and what every request to it shares."""
 
@@ -68,6 +74,9 @@ class Certificate(HTTPAdapter):
 
 
 #@end
+
+
+#@end
 #@if files
 class File:
     """A file of a multipart body, read from the folder the tests run from."""
@@ -87,12 +96,18 @@ def send(
     sent, the row's changes included."""
     for name, value in values("path", path_values or {}, case).items():
         path = path.replace("{" + name + "}", quote(text_of(value), safe=""))
-    query = values("query", {**connection.query, **(query or {})}, case)
+#@if own
+    shared_query, shared_headers = {}, {}
+#@end
+#@if !own
+    shared_query, shared_headers = connection.query, connection.shared_headers
+#@end
+    query = values("query", {**shared_query, **(query or {})}, case)
     if query:
         path += "?" + _encoded(query, lambda text: quote(text, safe=""))
     headers = {
         name: text_of(value)
-        for name, value in values("header", {**connection.shared_headers, **(headers or {})}, case).items()
+        for name, value in values("header", {**shared_headers, **(headers or {})}, case).items()
     }
     cookies = values("cookie", cookies or {}, case)
     if cookies:
@@ -105,10 +120,20 @@ def send(
         data = _encoded(values("form", form, case), form_text)
 #@if signed
     if signed:
+#@if own
+        extra, data = sign(method, re.sub(r"^https?://[^/]+", "", path), dict(headers), data or "")
+#@end
+#@if !own
         extra, data = sign(method, path, dict(headers), data or "")
+#@end
         headers.update(extra)
 #@end
+#@if own
+    url = path
+#@end
+#@if !own
     url = connection.base_url + path
+#@end
     parts, form_arguments = None, ()
 #@if files
     parts, form_arguments = _parts(files, case)
@@ -116,10 +141,18 @@ def send(
     curl.remember(method, url, headers, data if isinstance(data, str) else None, form_arguments)
     reason = None
     try:
+#@if own
+        response = connection.request(
+            method, url, headers=headers, data=data.encode() if isinstance(data, str) else data, files=parts,
+            timeout=30, allow_redirects=False, **({"auth": auth} if auth else {})
+        )
+#@end
+#@if !own
         response = connection.request(
             method, url, headers=headers, data=data.encode() if isinstance(data, str) else data, files=parts,
             auth=auth or _no_netrc, **connection.options
         )
+#@end
     except (requests.RequestException, OSError) as error:
         # The error holds the address with its query, and its traceback the headers.
         reason = type(error).__name__
@@ -135,11 +168,13 @@ def send(
     return response
 
 
+#@if !own
 def _no_netrc(request):
     """Keeps requests from adding a login of its own from ~/.netrc."""
     return request
 
 
+#@end
 #@if files
 def _parts(files, case):
     if not files:

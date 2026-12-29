@@ -2,7 +2,13 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 //@end
+//@if !own
 import { test as playwrightTest, type APIRequestContext, type APIResponse } from "@playwright/test";
+//@end
+//@if own
+import type { APIRequestContext, APIResponse } from "@playwright/test";
+import { test as yours } from "OWN_FIXTURES";
+//@end
 import { body as bodyWith, values, type Case } from "./cases";
 import { asCurl, repeat, shownAnswer, type Sent } from "./curl";
 //@if signed
@@ -11,7 +17,12 @@ import { sign } from "./custom";
 import { mask } from "./env";
 import { parseJson, textOf, writeJson, type Json } from "./json";
 
+//@if !own
 export { expect } from "@playwright/test";
+//@end
+//@if own
+export { expect } from "OWN_FIXTURES";
+//@end
 
 /** One host and how to talk to it, when it isn't the one of playwright.config.ts. */
 export interface Connection {
@@ -79,9 +90,23 @@ interface Fixtures {
   requests: Sent[];
 }
 
+//@if own
+/** Your own test, with the few fixtures these tests add. */
+export const test = yours.extend<Fixtures & { onFailure: void }>({
+//@end
+//@if !own
 export const test = playwrightTest.extend<Fixtures & { onFailure: void }>({
+//@end
   requests: async ({}, use) => use([]),
 
+  //@if own
+  send: async ({ OWN_CLIENT }, use) => {
+    const base: Connection = { baseURL: "" };
+    await use((given, row) => sendWith(OWN_NAME, given.connection ?? base, given, row, requests));
+  },
+
+  //@end
+  //@if !own
   send: async ({ request, playwright, requests, baseURL, extraHTTPHeaders }, use) => {
     const contexts = new Map<Connection, APIRequestContext>();
     const contextOf = async ({ connection }: Request) => {
@@ -100,6 +125,7 @@ export const test = playwrightTest.extend<Fixtures & { onFailure: void }>({
     await use(async (given, row) => sendWith(await contextOf(given), given.connection ?? base, given, row, requests));
     for (const context of contexts.values()) await context.dispose();
   },
+  //@end
 
   cleanUp: async ({ requests }, use) => {
     const steps: (() => Promise<void>)[] = [];

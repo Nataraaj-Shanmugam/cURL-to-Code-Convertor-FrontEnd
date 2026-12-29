@@ -117,6 +117,11 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
   const support = `${pkg}.support`;
   const API = ra ? "ApiSpec" : "ApiClient";
   const warnings: string[] = [];
+  // A base class usually hands out its client from an instance method.
+  const inherits = !!framework?.baseClass.trim();
+  const severalHosts =
+    new Set(plan.connections.map((c) => c.setting)).size > 1 &&
+    !(flavour === "playwright" && framework?.setsBaseUrl);
   /** The variable each capture is held in, for the class being written. */
   let captures = new Map<string, { name: string; text: boolean }>();
 
@@ -344,7 +349,11 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
         : `.request(${javaString(r.method)}, ${path})`;
       lines.push(`${I}.when()`, `${I}${I}${verb}`);
     } else {
-      const connection = framework ? "api()" : `${API}.${r.connection.name}()`;
+      const connection = framework
+        ? severalHosts
+          ? `api(${host(r.connection)})`
+          : "api()"
+        : `${API}.${r.connection.name}()`;
       lines.push(`${connection}.request(${javaString(r.method)}, ${javaString(r.path)})`);
       if (r.auth)
         warnings.push(
@@ -766,7 +775,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     }
     const values = before.map((l) => l.slice(0, l.indexOf(" = ")));
     methods.push([
-      `private static ${RESPONSE} ${send}(${["Case c", ...values].join(", ")})${throws} {`,
+      `private ${inherits ? "" : "static "}${RESPONSE} ${send}(${["Case c", ...values].join(", ")})${throws} {`,
       ...pad([`return ${w.expression.join("\n")};`], I),
       "}",
     ]);
@@ -890,7 +899,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
       members.push([
         "/** Signs in once for every test of this class. */",
         junit ? "@BeforeAll" : "@BeforeClass(alwaysRun = true)",
-        `${junit ? "static" : "public"} void signIn() throws Exception {`,
+        `${junit ? (inherits ? "" : "static ") : "public "}void signIn() throws Exception {`,
         ...pad(lines, I),
         "}",
       ]);
@@ -937,9 +946,13 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     if (framework && !ra)
       members = [
         [
-          `private ${framework.baseClass.trim() ? "" : "static "}Connection api() {`,
+          `private ${inherits ? "" : "static "}Connection api(${severalHosts ? "String baseUrl" : ""}) {`,
           `${I}return Connection.of(${framework.client.trim() || "client()"}, ${
-            flavour === "playwright" && framework.setsBaseUrl ? '""' : host(plan.connections[0]!)
+            flavour === "playwright" && framework.setsBaseUrl
+              ? '""'
+              : severalHosts
+                ? "baseUrl"
+                : host(plan.connections[0]!)
           });`,
           "}",
         ],
@@ -949,6 +962,9 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     const text = body.join("\n");
     const lines = [
       junit ? "@ExtendWith(OnFailure.class)" : "@Listeners(OnFailure.class)",
+      ...(junit && inherits && text.includes("@BeforeAll")
+        ? ["@TestInstance(TestInstance.Lifecycle.PER_CLASS)"]
+        : []),
       `${visibility}class ${name}${extend} {`,
       ...body,
       "}",
@@ -1004,7 +1020,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
 
   const tests = files.map((f) => f.content).join("\n");
   files.push(...javaSupport(plan, { flavour, pkg: support, junit, val, host, tests }));
-  files.push(...javaBuildFiles(plan, `src/test/java/${support.replace(/\./g, "/")}`));
+  files.push(...javaBuildFiles(plan, `src/test/java/${support.replace(/\./g, "/")}`, !!framework));
   return { files, warnings: [...new Set(warnings)] };
 }
 
@@ -1087,7 +1103,8 @@ function importsOf(code: string, support: string, junit: boolean): string[] {
     if (new RegExp(`@${name}\\b`).test(text)) plain.push(`${from}.${name}`);
   };
   if (junit) {
-    for (const a of ["BeforeAll", "Tag", "Test"]) annotation(a, "org.junit.jupiter.api");
+    for (const a of ["BeforeAll", "Tag", "Test", "TestInstance"])
+      annotation(a, "org.junit.jupiter.api");
     annotation("ExtendWith", "org.junit.jupiter.api.extension");
     annotation("ParameterizedTest", "org.junit.jupiter.params");
     annotation("MethodSource", "org.junit.jupiter.params.provider");

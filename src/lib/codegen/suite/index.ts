@@ -9,6 +9,8 @@ export interface SuiteResult {
   warnings: string[];
   /** What the chosen language can't do for this suite, in plain words. */
   left: string[];
+  /** Names that have to be set before the tests run: secrets, and settings without a default. */
+  needs: string[];
 }
 
 type Emitter = (plan: SuitePlan) => { files: TargetFile[]; warnings: string[] };
@@ -29,5 +31,9 @@ export async function generateSuite(job: SuiteJob): Promise<SuiteResult> {
     files: out.files,
     warnings: [...new Set([...plan.warnings, ...out.warnings])],
     left: plan.left,
+    needs: [
+      ...plan.secrets,
+      ...plan.settingsList.filter((s) => s.value === null).map((s) => s.name),
+    ],
   };
 }

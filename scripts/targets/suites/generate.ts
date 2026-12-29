@@ -2,10 +2,19 @@
  * Writes each suite of definitions.ts as a project in every language, for scripts/targets/suites/run.mjs.
  * Usage: npx vite-node scripts/targets/suites/generate.ts <out-dir>
  */
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { generateSuite, type SuiteSettings } from "@/lib/codegen/suite";
-import { accounts, certificates, orders, session, wide, type SuiteDefinition } from "./definitions";
+import type { TargetId } from "@/lib/codegen/targets/info";
+import {
+  accounts,
+  certificates,
+  framework,
+  orders,
+  session,
+  wide,
+  type SuiteDefinition,
+} from "./definitions";
 import { expectedRequests } from "./expect";
 
 const out = process.argv[2] ?? "suite-projects";
@@ -64,10 +73,11 @@ const PROJECTS: Array<{ dir: string } & Partial<SuiteSettings>> = [
   { dir: "python-pytest", target: "python-pytest" },
 ];
 
-const SUITES: Array<[string, () => SuiteDefinition]> = [
+const SUITES: Array<[string, (target: TargetId) => SuiteDefinition]> = [
   ["accounts", accounts],
   ["orders", orders],
   ["wide", wide],
+  ["framework", framework],
   ["session", session],
   ["certificates", certificates],
 ];
@@ -95,8 +105,16 @@ const only = process.argv[3];
 for (const [name, make] of SUITES)
   for (const { dir, ...settings } of PROJECTS) {
     if (only && !`${name}/${dir}`.includes(only)) continue;
-    const suite = make();
-    const result = await generateSuite({ ...suite, settings: { ...SETTINGS, ...settings } });
+    const target = settings.target!;
+    const { own = {}, ...suite } = make(target);
+    const result = await generateSuite({
+      ...suite,
+      settings: {
+        ...SETTINGS,
+        ...settings,
+        setup: name === "framework" ? "framework" : "shared",
+      },
+    });
     const project = join(out, name, dir);
     rmSync(join(project, "src"), { recursive: true, force: true });
     for (const file of result.files) {
@@ -105,18 +123,18 @@ for (const [name, make] of SUITES)
       const own = SIGN.find(([name]) => name.test(path));
       writeFileSync(path, own ? file.content.replace(own[1], () => own[2]) : file.content);
     }
-    if (!result.files.length) continue;
+    for (const [path, content] of Object.entries(own)) {
+      mkdirSync(dirname(join(project, path)), { recursive: true });
+      writeFileSync(join(project, path), content);
+    }
+    if (name === "framework" && target.includes("java")) {
+      // The build file of the user's project: what the notes ask for, as the accounts suite writes it.
+      const pom = join(out, "wide", dir, "pom.xml");
+      if (existsSync(pom)) copyFileSync(pom, join(project, "pom.xml"));
+    }
     writeFileSync(join(project, "fixture.txt"), "fixture");
     writeFileSync(join(project, "other.txt"), "other");
-    const needed = Object.fromEntries(
-      result.files
-        .find((f) => f.name === ".env.example")!
-        .content.split("\n")
-        .flatMap((line) => {
-          const env = /^([A-Z_0-9]+)=$/.exec(line)?.[1];
-          return env ? [[env, VALUES[env] ?? "MISSING"]] : [];
-        })
-    );
+    const needed = Object.fromEntries(result.needs.map((env) => [env, VALUES[env] ?? "MISSING"]));
     writeFileSync(
       join(project, "harness.json"),
       JSON.stringify({
@@ -124,9 +142,11 @@ for (const [name, make] of SUITES)
         values: VALUES,
         left: result.left,
         warnings: result.warnings,
-        expected: ["accounts", "wide"].includes(name) ? expectedRequests(make(), VALUES) : null,
+        expected: ["accounts", "wide"].includes(name)
+          ? expectedRequests(make(target), VALUES)
+          : null,
         json: settings.target !== "java-httpclient",
-        hosts: name === "wide" ? { FILES_URL: "http://127.0.0.1" } : {},
+        hosts: ["wide", "framework"].includes(name) ? { FILES_URL: "http://127.0.0.1" } : {},
         certificates: name === "certificates",
       })
     );

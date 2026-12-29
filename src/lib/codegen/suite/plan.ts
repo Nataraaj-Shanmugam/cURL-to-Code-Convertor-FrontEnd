@@ -280,7 +280,13 @@ export function planSuite(job: SuiteJob): SuitePlan {
     left: [],
   };
   const items = new Map(job.items.map((item) => [item.id, item]));
-  const names = uniqueNames(job.items.map((item) => item.methodName));
+  const pattern = settings.setup === "framework" ? suite.framework.namePattern.trim() : "";
+  const names = uniqueNames(
+    job.items.map(({ methodName }) => {
+      const name = pattern.replace("{name}", methodName).replace(/[^A-Za-z0-9_]/g, "_");
+      return pattern.includes("{name}") && /^[A-Za-z_]/.test(name) ? name : methodName;
+    })
+  );
   const nameOf = new Map(job.items.map((item, i) => [item.id, names[i]!]));
 
   const flows = suite.flows.filter((flow) => {
@@ -337,7 +343,7 @@ export function planSuite(job: SuiteJob): SuitePlan {
   for (const setting of new Set(drafts.map((d) => d.model.baseSetting))) {
     const own = drafts.flatMap((d, i) => (d.model.baseSetting === setting ? [i] : []));
     const common = (kind: "headers" | "query", prefix: string): Entry[] =>
-      own.length < 2 || settings.setup === "single"
+      own.length < 2 || settings.setup !== "shared"
         ? []
         : lists[own[0]!]![kind].filter(
             (entry) =>
@@ -406,6 +412,19 @@ export function planSuite(job: SuiteJob): SuitePlan {
 
   drafts.forEach((d, i) => {
     const { item, model } = d;
+    if (settings.setup === "framework" && !d.step) {
+      const flags = [
+        model.insecure && "-k",
+        model.proxy && "-x",
+        model.certificate && "--cert",
+        model.followRedirects && "-L",
+        (model.connectMs || model.maxMs) && "the time limits",
+      ].filter(Boolean);
+      if (flags.length)
+        plan.left.push(
+          `${item.name}: ${flags.join(", ")}. Your own client decides how it connects, so set ${flags.length > 1 ? "these" : "this"} there.`
+        );
+    }
     const list = lists[i]!;
     const common = shared.get(model.baseSetting)!;
     const design = item.parsed.test_design;

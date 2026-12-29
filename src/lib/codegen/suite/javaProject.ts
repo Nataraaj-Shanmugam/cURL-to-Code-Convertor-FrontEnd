@@ -12,7 +12,12 @@ interface Dependency {
 const xml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function javaBuildFiles(plan: SuitePlan, supportFolder: string): TargetFile[] {
+export function javaBuildFiles(
+  plan: SuitePlan,
+  supportFolder: string,
+  /** The files go into the user's own project, which has its build files. */
+  framework: boolean
+): TargetFile[] {
   const { settings, suite } = plan;
   const junit = settings.framework === "junit5";
   const target = settings.target;
@@ -161,8 +166,7 @@ export function javaBuildFiles(plan: SuitePlan, supportFolder: string): TargetFi
       path: "src/test/resources/allure.properties",
       content: "allure.results.directory=target/allure-results\n",
     });
-  files.push(...envFiles(plan));
-  files.push(
+  const notes = (own?: { folder: string; needs: string[] }) =>
     readme(plan, {
       install: [],
       run: "mvn test",
@@ -174,7 +178,22 @@ export function javaBuildFiles(plan: SuitePlan, supportFolder: string): TargetFi
       certificate: certificateNotes(plan),
       supportFolder,
       customFile: flags.has("signed") ? `${supportFolder}/Custom.java` : null,
-    }),
+      ...(own && { framework: own }),
+    });
+  if (framework)
+    return [
+      notes({
+        folder: supportFolder.replace(/\/support$/, ""),
+        needs: [
+          "These libraries, with test scope:",
+          "",
+          ...dependencies.map((d) => `- \`${d.id}\``),
+        ],
+      }),
+    ];
+  files.push(
+    ...envFiles(plan),
+    notes(),
     ignoreFile(["target/", "build/", ".gradle/", ...(settings.allure ? ["allure-report/"] : [])])
   );
   if (settings.workflow)

@@ -2,6 +2,7 @@
 import { parseCurl } from "@/lib/curl/parser";
 import type { Check, SuiteDesign, TestDesign } from "@/types/design";
 import type { SuiteItem } from "@/lib/codegen/suite";
+import type { TargetId } from "@/lib/codegen/targets/info";
 import { emptySuite } from "@/lib/design/defaults";
 
 export const HOST = "http://localhost:8787";
@@ -10,6 +11,8 @@ export interface SuiteDefinition {
   name: string;
   items: SuiteItem[];
   suite: SuiteDesign;
+  /** "My framework": the user's own files, which the tests are generated for. */
+  own?: Record<string, string>;
 }
 
 let count = 0;
@@ -503,6 +506,120 @@ export const wide = (): SuiteDefinition => {
         200
       ),
     ],
+  };
+};
+
+/** The wide suite and the orders flow, for a project that has its own base class, client or fixture. */
+export const framework = (target: TargetId): SuiteDefinition => {
+  const { suite, items } = wide();
+  // Without a JSON library the orders flow has no way to read the order's number.
+  const flow = target === "java-httpclient" ? session() : orders();
+  const used = [...items.slice(0, 5), ...flow.items];
+  // The raw file goes to the second host.
+  used[3]!.parsed.base_url = "http://127.0.0.1:8787";
+  const form = {
+    location: "com.acme.api.generated",
+    baseClass: "com.acme.base.BaseApiTest",
+    fixtures: "",
+    setsBaseUrl: false,
+    addsCredentials: false,
+    namePattern: "{name}",
+  };
+  const base = (imports: string[], members: string[]) => ({
+    "src/test/java/com/acme/base/BaseApiTest.java": [
+      "package com.acme.base;",
+      ...imports.map((i) => `import ${i};`),
+      "public class BaseApiTest {",
+      ...members,
+      "}",
+      "",
+    ].join("\n"),
+  });
+  const FORMS: Record<
+    TargetId,
+    [Partial<typeof form> & { client: string }, Record<string, string>]
+  > = {
+    "java-restassured": [
+      { client: "spec()" },
+      base(
+        [
+          "io.restassured.builder.RequestSpecBuilder",
+          "io.restassured.specification.RequestSpecification",
+        ],
+        [
+          "protected RequestSpecification spec() {",
+          '  return new RequestSpecBuilder().addHeader("X-Own", "yes").build();',
+          "}",
+        ]
+      ),
+    ],
+    "java-httpclient": [
+      { client: "client()" },
+      base(
+        ["java.net.http.HttpClient"],
+        ["protected HttpClient client() {", "  return HttpClient.newHttpClient();", "}"]
+      ),
+    ],
+    "playwright-java": [
+      { client: "context()" },
+      base(
+        [
+          "com.microsoft.playwright.APIRequest",
+          "com.microsoft.playwright.APIRequestContext",
+          "com.microsoft.playwright.Playwright",
+          "java.util.Collections",
+        ],
+        [
+          "private static final Playwright PLAYWRIGHT = Playwright.create(new Playwright.CreateOptions()",
+          '    .setEnv(Collections.singletonMap("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")));',
+          "protected APIRequestContext context() {",
+          "  return PLAYWRIGHT.request().newContext(new APIRequest.NewContextOptions()",
+          '      .setExtraHTTPHeaders(Collections.singletonMap("X-Own", "yes")));',
+          "}",
+        ]
+      ),
+    ],
+    "playwright-ts": [
+      { location: "e2e/generated", fixtures: "../fixtures", client: "api" },
+      {
+        "e2e/fixtures.ts": [
+          'import { test as base, type APIRequestContext } from "@playwright/test";',
+          'export { expect } from "@playwright/test";',
+          "export const test = base.extend<{ api: APIRequestContext }>({",
+          "  api: async ({ playwright }, use) => {",
+          '    const api = await playwright.request.newContext({ extraHTTPHeaders: { "X-Own": "yes" } });',
+          "    await use(api);",
+          "    await api.dispose();",
+          "  },",
+          "});",
+          "",
+        ].join("\n"),
+        "playwright.config.ts":
+          'export default { testDir: "e2e", reporter: [["./e2e/generated/support/hide-secrets.ts"], ["list"], ["html", { open: "never" }]] };\n',
+      },
+    ],
+    "python-pytest": [
+      { location: "checks/generated", client: "acme" },
+      {
+        "checks/conftest.py": [
+          "import pytest, requests",
+          '@pytest.fixture(scope="session")',
+          "def acme():",
+          "    session = requests.Session()",
+          '    session.headers["X-Own"] = "yes"',
+          "    return session",
+          "",
+        ].join("\n"),
+        "pytest.ini": "[pytest]\nmarkers =\n    smoke\n    rejected\n",
+      },
+    ],
+  };
+  const [answers, own] = FORMS[target];
+  return {
+    name: "Own framework",
+    items: used,
+    own,
+    suite: { ...suite, flows: flow.suite.flows, framework: { ...form, ...answers } },
   };
 };
 
