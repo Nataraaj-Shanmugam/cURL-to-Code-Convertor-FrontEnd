@@ -16,6 +16,13 @@ type Node = Record<string, unknown> | unknown[];
 const PER_RUN: Record<string, string> = {
   "/contact/email": "UNIQUE-EMAIL",
   "header X-Request-Id": "UNIQUE-UUID",
+  "query text": "UNIQUE-TEXT",
+  "header X-Digits": "UNIQUE",
+  "header X-Now": "UNIQUE",
+  "header X-Epoch": "UNIQUE",
+  "header X-Date": "UNIQUE",
+  "header X-Later": "UNIQUE",
+  "header X-Signature": "SIGNED",
 };
 
 const parts = (pointer: string) =>
@@ -104,6 +111,8 @@ function received(
     "cookie",
     Object.entries(parsed.cookies ?? {}).map(([k, v]): [string, string] => [k, live(String(v))])
   );
+  if (parsed.auth_config) headers.authorization = `Basic ${btoa(`asha:${env.API_PASSWORD}`)}`;
+  if (headers["x-stage"]) headers["x-stage"] = env.STAGE!;
   if (cookies.length)
     headers.cookie = cookies
       .map(([k, v]) => `${k}=${v}`)
@@ -129,7 +138,9 @@ function received(
     ]
       .sort()
       .join("\n");
-  } else if (data.startsWith("{")) body = digits(changedJson(exact(data) as Node, row, env));
+  } else if (/plain|octet/.test(headers["content-type"] ?? ""))
+    body = data.startsWith("plain") ? data : "fixture";
+  else if (/^[{[]/.test(data)) body = digits(changedJson(exact(data) as Node, row, env));
   else if (data.startsWith("<")) {
     body = data.replace("MADEUP-xml-31", () => escaped(env.SECRET_KEY!));
     for (const spot of locateXml(data)) {
@@ -168,7 +179,8 @@ function changedJson(body: Node, row: CaseRow, env: Values): unknown {
     const spot = at(place);
     if (spot) spot[0][spot[1]] = value;
   };
-  put("/password", env.PASSWORD);
+  if ("password" in body) put("/password", env.PASSWORD);
+  if ("secret_code" in body) put("/secret_code", env.SECRET_CODE);
   if (at("/contact/email")) put("/contact/email", "UNIQUE-EMAIL");
   const gone = Symbol("gone");
   const depth = (place: string) => place.split("/").length;

@@ -5,7 +5,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { generateSuite, type SuiteSettings } from "@/lib/codegen/suite";
-import { accounts, orders, type SuiteDefinition } from "./definitions";
+import { accounts, certificates, orders, session, wide, type SuiteDefinition } from "./definitions";
 import { expectedRequests } from "./expect";
 
 const out = process.argv[2] ?? "suite-projects";
@@ -19,6 +19,10 @@ const VALUES: Record<string, string> = {
   PASSWORD: 'LIVE-pass"wörd\\1',
   PASSWORD_2: "LIVE-form pw&2",
   SECRET_KEY: "LIVE-xml<key>&3",
+  SECRET_CODE: "LIVE-code-6e1d",
+  API_PASSWORD: "LIVE-basic-pw:9$1",
+  CLIENT_KEY_PASSWORD: "LIVE-cert-pw-4",
+  STAGE: "blue",
 };
 
 const SETTINGS: SuiteSettings = {
@@ -63,6 +67,28 @@ const PROJECTS: Array<{ dir: string } & Partial<SuiteSettings>> = [
 const SUITES: Array<[string, () => SuiteDefinition]> = [
   ["accounts", accounts],
   ["orders", orders],
+  ["wide", wide],
+  ["session", session],
+  ["certificates", certificates],
+];
+
+/** What a person would write in the file for their own code: a signature over the method, address and body. */
+const SIGN: Array<[RegExp, RegExp, string]> = [
+  [
+    /Custom\.java$/,
+    /throw new Unsupported.*/,
+    `return new Signed(java.util.Collections.singletonMap("X-Signature", method + " " + path + " " + body.length()), body);`,
+  ],
+  [
+    /custom\.ts$/,
+    /throw new Error.*/,
+    'return { headers: { "X-Signature": `${method} ${path} ${body.length}` }, body };',
+  ],
+  [
+    /custom\.py$/,
+    /raise NotImplementedError.*/,
+    `return {"X-Signature": f"{method} {path} {len(body)}"}, body`,
+  ],
 ];
 
 const only = process.argv[3];
@@ -76,7 +102,8 @@ for (const [name, make] of SUITES)
     for (const file of result.files) {
       const path = join(project, file.path ?? file.name);
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, file.content);
+      const own = SIGN.find(([name]) => name.test(path));
+      writeFileSync(path, own ? file.content.replace(own[1], () => own[2]) : file.content);
     }
     if (!result.files.length) continue;
     writeFileSync(join(project, "fixture.txt"), "fixture");
@@ -97,8 +124,10 @@ for (const [name, make] of SUITES)
         values: VALUES,
         left: result.left,
         warnings: result.warnings,
-        expected: name === "accounts" ? expectedRequests(make(), VALUES) : null,
+        expected: ["accounts", "wide"].includes(name) ? expectedRequests(make(), VALUES) : null,
         json: settings.target !== "java-httpclient",
+        hosts: name === "wide" ? { FILES_URL: "http://127.0.0.1" } : {},
+        certificates: name === "certificates",
       })
     );
   }

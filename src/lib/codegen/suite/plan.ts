@@ -924,8 +924,7 @@ function collectNames(plan: SuitePlan): void {
         `CLIENT_CERT${suffix}`,
         pem ? "client.pem" : p12 ? p12Name(given.cert) : given.cert
       );
-    if (pem) settings.set(`CLIENT_KEY${suffix}`, "client.key");
-    else if (given.key && !given.p12 && !p12) settings.set(`CLIENT_KEY${suffix}`, given.key);
+    if (given.key && !given.p12 && !p12) settings.set(`CLIENT_KEY${suffix}`, given.key);
     if (given.ca && !plan.settings.target.startsWith("playwright"))
       settings.set(`CA_CERT${suffix}`, given.ca);
   }

@@ -200,7 +200,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
     spread: string | null,
     sent: Map<string, string>
   ): string[] => {
-    if (!list.length && !spread) return [];
+    if (!list.length) return spread ? [`${name}: ${spread},`] : [];
     const inner = [
       ...(spread ? [`...${spread}`] : []),
       ...list.map(
@@ -812,6 +812,22 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
     new RegExp(`(?<![.\\w])${n}\\(`).test(apiCode)
   );
   const tests = files.map((f) => f.content).join("\n");
+  const hidden = new Set(
+    plan.flows.flatMap((f) =>
+      [...f.signIn, ...f.steps].flatMap((s) =>
+        s.captures.filter((c) => c.secret).map((c) => c.name)
+      )
+    )
+  );
+  const secretPath = (r: PlannedRequest) =>
+    r.pathValues.some(({ value }) =>
+      value.some(
+        (p) =>
+          typeof p !== "string" &&
+          (!p.from || (p.from.kind === "capture" && hidden.has(p.from.name)))
+      )
+    );
+  if (allRequests(plan).some(secretPath)) flags.add("pathSecret");
   const supportFiles: Array<[string, string]> = [];
   const add = (name: string, text: string, on: unknown = true) => {
     if (on) supportFiles.push([name, text]);

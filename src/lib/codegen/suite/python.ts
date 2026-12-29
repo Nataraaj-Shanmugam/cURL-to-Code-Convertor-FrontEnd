@@ -6,7 +6,7 @@ import { literal, snakeCase } from "../targets/common";
 import type { TargetFile } from "../targets/info";
 import { exactNumber, KEYWORDS, PY_SYNTAX, pyString } from "../targets/pytest";
 import { isNumber, isObject, parseJsonExact, type BodyValue } from "../values";
-import { dataFile, envFiles, flagsOf, ignoreFile, readme, workflowFile } from "./files";
+import { dataFile, envFiles, fence, flagsOf, ignoreFile, readme, workflowFile } from "./files";
 import {
   allRequests,
   type Capture,
@@ -757,7 +757,9 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       ...(calls(code, "quote") ? ["from urllib.parse import quote"] : []),
       "",
       ...(env.length ? [`from .env import ${env.join(", ")}`] : []),
-      ...(/\bConnection\(/.test(code) ? ["from .send import Connection"] : []),
+      ...(/\bConnection\(/.test(code)
+        ? [`from .send import ${calls(code, "Certificate") ? "Certificate, " : ""}Connection`]
+        : []),
       ...(unique.length ? [`from .unique import ${unique.join(", ")}`] : []),
       ...out,
       "",
@@ -767,30 +769,23 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
   function connectionOptions(c: Connection): string[] {
     const seconds = (ms: number) => String(ms / 1000);
     const cert = c.certificate;
-    if (cert?.p12)
-      warnings.push(
-        `${cert.cert}: requests reads PEM files only. Turn the .p12 file into client.pem and client.key first; the README has the commands.`
-      );
-    const pem = (path: string) => (cert?.p12 ? "client.pem" : path);
-    const key = cert && (cert.p12 ? "client.key" : cert.key);
-    const setting = (name: string, value: string) =>
+    const file = (name: string, value: string) =>
       `setting("${name}${c.certificateSuffix}", ${pyString(value)})`;
-    if (cert?.password && !cert.p12)
-      warnings.push(
-        `${cert.cert}: requests can't open a key that has a password. The README has the command that makes one without it.`
-      );
+    const certificate = cert?.cert
+      ? [
+          file("CLIENT_CERT", cert.p12 ? "client.pem" : cert.cert),
+          ...(cert.key && !cert.p12 ? [file("CLIENT_KEY", cert.key)] : []),
+          ...(cert.password ? [`password=${val(cert.password)}`] : []),
+        ]
+      : null;
     return [
       ...(c.insecure
         ? ["verify=False,  # -k: use it against test environments only"]
         : cert?.ca
-          ? [`verify=${setting("CA_CERT", cert.ca)},`]
+          ? [`verify=${file("CA_CERT", cert.ca)},`]
           : []),
-      ...(cert?.cert
-        ? [
-            key
-              ? `cert=(${setting("CLIENT_CERT", pem(cert.cert))}, ${setting("CLIENT_KEY", key)}),`
-              : `cert=${setting("CLIENT_CERT", pem(cert.cert))},`,
-          ]
+      ...(certificate
+        ? ["certificate=Certificate(", ...certificate.map((l) => `${I}${l},`), "),"]
         : []),
       ...(c.proxy ? [`proxies=dict.fromkeys(["http", "https"], ${proxyUrl(c.proxy)}),`] : []),
       ...(c.maxMs || c.connectMs
@@ -841,36 +836,22 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       "",
     ];
     const run = `pytest${settings.allure ? " --alluredir allure-results" : ""}`;
-    const certificate = plan.connections.flatMap(({ certificate: c }) =>
-      !c?.cert
-        ? c?.ca
-          ? [`- \`${c.ca}\`: the authority that signed the API's certificate`]
-          : []
-        : c.p12
-          ? [
-              `requests reads PEM files. Make them from \`${c.cert}\` once; each command asks for its password:`,
-              "",
-              "```bash",
-              `openssl pkcs12 -in ${shell(c.cert)} -clcerts -nokeys -out client.pem`,
-              `openssl pkcs12 -in ${shell(c.cert)} -nocerts -nodes -out client.key`,
-              "```",
-            ]
-          : [
-              `- \`${c.cert}\`${c.key ? ` and \`${c.key}\`` : ""}: the client certificate${c.ca ? `; \`${c.ca}\` the authority that signed the API's certificate` : ""}`,
-              ...(c.password
-                ? [
-                    "",
-                    "requests can't open a key that has a password. Make one without it:",
-                    "",
-                    "```bash",
-                    `openssl pkey -in ${shell(c.key ?? c.cert)} -out client.key`,
-                    "```",
-                    "",
-                    "Then set `CLIENT_KEY=client.key`.",
-                  ]
-                : []),
-            ]
-    );
+    const certificate = plan.connections.flatMap(({ certificate: c }) => [
+      ...(c?.cert && c.p12
+        ? [
+            `Python reads .pem files. Make one from \`${c.cert}\`; the command asks for its password, then for one for the new file:`,
+            "",
+            ...fence([`openssl pkcs12 -in ${shell(c.cert)} -out client.pem`]),
+          ]
+        : c?.cert
+          ? [`- \`${c.cert}\`${c.key ? ` and \`${c.key}\`` : ""}: the client certificate`]
+          : []),
+      ...(c?.ca
+        ? [
+            `- \`${c.ca}\`: the authority that signed the API's certificate. Python 3.13 and later refuse an old one without a key usage field, which curl accepts.`,
+          ]
+        : []),
+    ]);
     return [
       {
         tab: "build",

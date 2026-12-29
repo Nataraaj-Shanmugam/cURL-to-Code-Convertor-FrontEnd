@@ -399,3 +399,195 @@ export const orders = (): SuiteDefinition => {
   ];
   return { name: "Orders API", suite, items: [login, create, wait, refund, remove] };
 };
+
+/** Everything the accounts suite has no room for: many rows, a schema, signing, two hosts, other bodies. */
+export const wide = (): SuiteDefinition => {
+  const good = Array.from({ length: 30 }, (_, i) => ({ value: json(`C${i + 2}`) }));
+  const bad = Array.from({ length: 24 }, (_, i) => ({ value: json(`B${i + 1}`) }));
+  const token = "-H 'Authorization: Bearer MADEUP-token-7c1f'";
+  const none = { rules: [], deleted: [], pinned: [], combine: "each" as const };
+  const suite = emptySuite("Wide API");
+  suite.hosts = { "http://127.0.0.1:8787": { name: "FILES_URL", required: true } };
+  return {
+    name: "Wide API",
+    suite,
+    items: [
+      item(
+        "bulkCodes",
+        "Many codes",
+        `curl -X POST '${HOST}/v1/echo?lang=en' ${token} -H 'Content-Type: application/json' -d '{"sku":"C1","amount":1.50,"ref":{"$x":1},"note":"n","secret_code":"MADEUP-code-11"}'`,
+        200,
+        {
+          cases: {
+            ...none,
+            fields: [
+              { place: "/sku", required: "user", good, bad },
+              {
+                place: "/ref",
+                good: [
+                  { value: json({ $make: "${env:API_TOKEN}" }) },
+                  { value: { json: '{"$x":1.10,"y":[10.00,null]}' } },
+                ],
+                bad: [],
+              },
+              { place: "/amount", good: [{ value: { json: "20.10" } }], bad: [] },
+              { place: "/note", good: [{ value: { repeat: "ab", count: 200 } }], bad: [] },
+            ],
+            access: {
+              none: { expected: [401] },
+              other: { expected: [403], env: "OTHER_USER_TOKEN" },
+            },
+          },
+          checks: [
+            check({ kind: "sent", path: "/sku", place: "/sku" }),
+            check({ kind: "schema", status: "200" }),
+          ],
+          spec: {
+            operation: "POST /v1/echo",
+            fields: [],
+            statuses: ["200"],
+            responses: {
+              "200": {
+                $schema: "http://json-schema.org/draft-07/schema#",
+                type: "object",
+                required: ["sku", "id"],
+                properties: { id: { type: "integer" }, sku: { type: "string" } },
+              },
+            },
+          },
+        }
+      ),
+      item(
+        "signedOrder",
+        "Signed order",
+        `curl -X POST '${HOST}/v1/signed?lang=en' ${token} -H 'Content-Type: application/json' -H 'X-Signature: old' -d '[1.0,{"a":"é"}]'`,
+        200,
+        {
+          sources: { "header X-Signature": { kind: "custom" } },
+          cases: { ...none, fields: [{ place: "/1/a", good: [{ value: json("b") }], bad: [] }] },
+        }
+      ),
+      item(
+        "newValues",
+        "New values",
+        `curl '${HOST}/v1/any?lang=en&text=a' ${token} -H 'X-Digits: 123456' -H 'X-Now: a' -H 'X-Epoch: 1' -H 'X-Date: 2026-01-01' -H 'X-Later: 2026-01-01' -H 'X-Stage: s'`,
+        200,
+        {
+          sources: {
+            "query text": { kind: "unique", make: "text" },
+            "header X-Digits": { kind: "unique", make: "digits", length: 6 },
+            "header X-Now": { kind: "unique", make: "now" },
+            "header X-Epoch": { kind: "unique", make: "epoch" },
+            "header X-Date": { kind: "unique", make: "date" },
+            "header X-Later": { kind: "unique", make: "days", days: 3 },
+            "header X-Stage": { kind: "setting", name: "STAGE", required: true },
+          },
+        }
+      ),
+      item(
+        "rawFile",
+        "Raw file",
+        `curl -X PUT '${HOST}/v1/any?lang=en' ${token} -H 'Content-Type: application/octet-stream' --data-binary @fixture.txt`,
+        200
+      ),
+      item(
+        "plainText",
+        "Plain text",
+        `curl -X POST '${HOST}/v1/any?lang=en' ${token} -H 'Content-Type: text/plain' -d 'plain "é" \\ text'`,
+        200
+      ),
+      item(
+        "landing",
+        "Landing after a redirect",
+        `curl -L -k --max-redirs 3 --connect-timeout 2 -m 5 'http://127.0.0.1:8787/v1/redirect' -u 'asha:MADEUP-basic-9'`,
+        200
+      ),
+    ],
+  };
+};
+
+/** A flow that needs no JSON: what goes from step to step is a cookie and a header. */
+export const session = (): SuiteDefinition => {
+  const login = item(
+    "openSession",
+    "Open session",
+    `curl -X POST '${HOST}/v1/session' -d 'user=asha&password=MADEUP-session-1'`,
+    200
+  );
+  const read = item(
+    "readProfile",
+    "Read profile",
+    `curl '${HOST}/v1/profile' -b 'sid=MADEUP-old-sid' -H 'X-Csrf: MADEUP-old-csrf'`,
+    200,
+    {
+      cases: {
+        fields: [
+          {
+            place: "header X-Csrf",
+            good: [],
+            bad: [{ value: { absent: true }, expected: [403] }],
+          },
+        ],
+        combine: "each",
+        rules: [],
+        deleted: [],
+        pinned: [],
+      },
+    }
+  );
+  const close = item(
+    "closeSession",
+    "Close session",
+    `curl -X DELETE '${HOST}/v1/session' -b 'sid=MADEUP-old-sid'`,
+    204
+  );
+  const suite = emptySuite("Session API");
+  suite.flows = [
+    {
+      id: "f1",
+      name: "Session",
+      steps: [
+        { id: "s1", item: login.id, kind: "step" },
+        { id: "s2", item: close.id, kind: "cleanUp" },
+        { id: "s3", item: read.id, kind: "step" },
+      ],
+      links: [
+        {
+          id: "l1",
+          name: "sessionId",
+          from: "s1",
+          source: { kind: "cookie", name: "sid" },
+          secret: true,
+          uses: [
+            { step: "s2", place: "cookie sid" },
+            { step: "s3", place: "cookie sid" },
+          ],
+        },
+        {
+          id: "l2",
+          name: "csrf",
+          from: "s1",
+          source: { kind: "header", name: "X-Csrf" },
+          secret: true,
+          uses: [{ step: "s3", place: "header X-Csrf" }],
+        },
+      ],
+    },
+  ];
+  return { name: "Session API", suite, items: [login, read, close] };
+};
+
+/** An API that asks for a client certificate whose key has a password, with a private authority. */
+export const certificates = (): SuiteDefinition => ({
+  name: "Partner API",
+  suite: emptySuite("Partner API"),
+  items: [
+    item(
+      "partnerStatus",
+      "Partner status",
+      `curl 'https://localhost:8788/v1/partner' --cert certs/client.pem:MADEUP-cert-3 --key certs/client.key --cacert certs/ca.pem -H 'X-Channel: web'`,
+      200,
+      { checks: [check({ kind: "empty" })] }
+    ),
+  ],
+});

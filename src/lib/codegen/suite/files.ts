@@ -98,6 +98,10 @@ export function flagsOf(plan: SuitePlan): Flags {
   );
   add("schema", Object.keys(plan.schemas).length);
   add(
+    "certificate",
+    plan.connections.some((c) => c.certificate?.cert)
+  );
+  add(
     "signed",
     requests.some((r) => r.signed)
   );

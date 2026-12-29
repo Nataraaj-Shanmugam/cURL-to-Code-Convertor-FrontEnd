@@ -1,11 +1,17 @@
 #@if files
 from pathlib import Path
 #@end
+#@if certificate
+import ssl
+#@end
 from http.cookiejar import DefaultCookiePolicy
 from urllib.parse import quote
 
 import pytest
 import requests
+#@if certificate
+from requests.adapters import HTTPAdapter
+#@end
 
 from . import curl
 from .cases import body as body_with, values
@@ -19,18 +25,49 @@ from .custom import sign
 class Connection(requests.Session):
     """One host and how to talk to it: a requests session, and what every request to it shares."""
 
+#@if certificate
+    def __init__(self, base_url, headers=None, query=None, max_redirects=30, certificate=None, **options):
+#@end
+#@if !certificate
     def __init__(self, base_url, headers=None, query=None, max_redirects=30, **options):
+#@end
         super().__init__()
+#@if certificate
+        if certificate:
+            self.mount("https://", certificate)
+#@end
         self.max_redirects = max_redirects
         # A cookie of one answer doesn't go out with the next request, as in curl.
         self.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
         self.base_url = base_url.rstrip("/")
         self.shared_headers = headers or {}
         self.query = query or {}
-        # verify, proxies, timeout, allow_redirects, cert
+        # verify, proxies, timeout, allow_redirects
         self.options = {"timeout": 30, "allow_redirects": False, **options}
 
 
+#@if certificate
+class Certificate(HTTPAdapter):
+    """The client's own certificate, as .pem files. Python opens a key that has a password, which requests' own cert=
+    does not."""
+
+    def __init__(self, cert, key=None, password=None):
+        self._context = ssl.create_default_context()
+        self._context.load_cert_chain(cert, key, password)
+        super().__init__()
+
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, ssl_context=self._context, **kwargs)
+
+    def proxy_manager_for(self, *args, **kwargs):
+        return super().proxy_manager_for(*args, ssl_context=self._context, **kwargs)
+
+    def cert_verify(self, conn, url, verify, cert):
+        self._context.check_hostname = bool(verify)
+        super().cert_verify(conn, url, verify, cert)
+
+
+#@end
 #@if files
 class File:
     """A file of a multipart body, read from the folder the tests run from."""

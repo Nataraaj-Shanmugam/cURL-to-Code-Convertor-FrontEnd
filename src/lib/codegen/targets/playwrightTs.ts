@@ -5,7 +5,9 @@
  */
 import { toCamelCase } from "../java";
 import type { BodyPiece } from "../bodyText";
-import type { RequestModel, Val } from "../model";
+import { hasSecret, type RequestModel, type Val } from "../model";
+import { withFlags } from "../suite/support";
+import hideSecretsTs from "../suite/support/ts/hide-secrets.ts.txt?raw";
 import {
   MAX_LITERAL_VALUES,
   baseName,
@@ -306,7 +308,7 @@ const SETTING_HELPER = [
 
 // Playwright's error for a request that gets no answer ends with a "Call log" of every header sent, and each
 // step keeps that raw error. The test's own error is cut in send(); the step's, which the HTML report shows,
-// can only be cut by a reporter (HIDE_SECRETS).
+// can only be cut by a reporter (hide-secrets.ts, the one of a suite's project).
 const SEND_HELPER = [
   "/**",
   " * Sends the request. When no answer comes (connection refused, unknown host, bad certificate, timeout), the",
@@ -335,34 +337,6 @@ export default defineConfig({
   // report made that way shows the headers of a request that got no answer, secrets included.
   reporter: [["./hide-secrets.ts"], ["list"], ["html", { open: "never" }]],
 });
-`;
-
-const HIDE_SECRETS = `import type { Reporter, TestCase, TestError, TestResult, TestStep } from "@playwright/test/reporter";
-
-/**
- * Cuts Playwright's "Call log" out of every error before the other reporters read it. For a request that got no
- * answer, that log lists the headers it sent, tokens and cookies included.
- */
-export default class HideSecrets implements Reporter {
-  onStepEnd(_test: TestCase, _result: TestResult, step: TestStep) {
-    if (step.error) cutCallLog(step.error);
-  }
-
-  onTestEnd(_test: TestCase, result: TestResult) {
-    result.errors.forEach(cutCallLog);
-  }
-
-  printsToStdio() {
-    return false;
-  }
-}
-
-function cutCallLog(error: TestError) {
-  error.message = error.message?.split("Call log:")[0];
-  error.stack = error.stack?.split("Call log:")[0];
-  error.value = error.value?.split("Call log:")[0];
-  if (error.cause) cutCallLog(error.cause);
-}
 `;
 
 export function emit(
@@ -433,7 +407,12 @@ export function emit(
       tab: "reporter",
       label: "hide-secrets.ts",
       name: "hide-secrets.ts",
-      content: HIDE_SECRETS,
+      content: withFlags(
+        hideSecretsTs,
+        new Set(
+          tests.some((t) => Object.values(t.model.pathVals).some(hasSecret)) ? ["pathSecret"] : []
+        )
+      ),
       language: "typescript",
       hint: "Keeps tokens, cookies and passwords out of the reports when a request gets no answer. If you copy the test into a project of your own, copy this file too and list it first under reporter.",
     },

@@ -6,7 +6,8 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { startApi } from "./server.mjs";
+import { makeCertificates } from "./certificates.mjs";
+import { startApi, startPartnerApi } from "./server.mjs";
 
 const [dir, sep, command, ...args] = process.argv.slice(2);
 if (!dir || sep !== "--" || !command) {
@@ -15,16 +16,23 @@ if (!dir || sep !== "--" || !command) {
 }
 const port = Number(process.env.PORT ?? 8787);
 const project = resolve(dir);
-const { env, values, expected, json } = JSON.parse(
+const { env, values, expected, json, hosts, certificates } = JSON.parse(
   readFileSync(join(project, "harness.json"), "utf8")
 );
-const api = await startApi(port, values);
+const api = certificates
+  ? await startPartnerApi(port, makeCertificates(project, values.CLIENT_KEY_PASSWORD))
+  : await startApi(port, values);
+const settings = {
+  BASE_URL: `${certificates ? "https" : "http"}://localhost:${port}`,
+  ...Object.fromEntries(Object.entries(hosts).map(([name, host]) => [name, `${host}:${port}`])),
+  ...(certificates && { NODE_EXTRA_CA_CERTS: join(project, "certs/ca.pem") }),
+};
 
 const code = await new Promise((done) => {
   const child = spawn(command, args, {
     cwd: project,
     stdio: "inherit",
-    env: { ...process.env, LC_ALL: "C.UTF-8", ...env, BASE_URL: `http://localhost:${port}` },
+    env: { ...process.env, LC_ALL: "C.UTF-8", ...env, ...settings },
   });
   child.on("exit", (c) => done(c ?? 1));
   child.on("error", (e) => {
@@ -49,13 +57,15 @@ function normal(line) {
 }
 
 const failures = [];
-if (expected) {
+if (certificates) {
+  if (api.received.join() !== "asha") failures.push(`the certificate of ${api.received}`);
+} else if (expected) {
   const left = api.received.map(normal);
   // Without a JSON library the rows that change a JSON body are not generated.
   for (const line of expected) {
     const at = left.indexOf(line);
     if (at >= 0) left.splice(at, 1);
-    else if (json || !JSON.parse(line).body.startsWith("{")) failures.push(`not received: ${line}`);
+    else if (json || !/^[{[]/.test(JSON.parse(line).body)) failures.push(`not received: ${line}`);
   }
   left.forEach((line) => failures.push(`not expected: ${line}`));
 } else if (api.openOrders()) failures.push(`${api.openOrders()} orders were not cleaned up`);
