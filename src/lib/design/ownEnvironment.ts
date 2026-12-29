@@ -1,6 +1,6 @@
 /** What this suite knows about the variables of a collection, to read a new version of that collection with. */
 import type { BatchItem } from "@/types/batch";
-import type { SuiteDesign } from "@/types/design";
+import type { Environment, SuiteDesign } from "@/types/design";
 import type { PostmanCollection, PostmanEnvironment } from "@/types/import";
 import { collectionId, variablesFromList } from "@/lib/parsers/postmanParser";
 import { settingName } from "./importDesign";
@@ -47,16 +47,16 @@ export function ownEnvironments(
   const names = [
     ...new Set([...JSON.stringify(collection).matchAll(VARIABLE)].map(([, name]) => name!)),
   ];
-  const made = (from: string | null, over: boolean): PostmanEnvironment => {
+  const made = (from: string | null, over: boolean, at?: Environment): PostmanEnvironment => {
     const theirs = hosts.filter(
       ([base, host]) =>
         from !== null &&
         host.variable &&
-        !host.ownValue &&
         !base.includes("{{") &&
         (!host.from || host.from.includes(from))
     );
     const column =
+      at ??
       suite.environments.find((e) => theirs.some(([base, host]) => e.values[host.name] === base)) ??
       suite.environments[0];
     const values = new Map<string, string>();
@@ -66,7 +66,7 @@ export function ownEnvironments(
       if (value && !settings.has(setting) && (over || !own[name])) values.set(name, value);
     }
     const known = new Set<string>();
-    for (const [base, host] of theirs)
+    for (const [base, host] of theirs.filter(([, h]) => !h.ownValue))
       for (const [name, value] of hostValues(base, host.variable!, host.path ?? "")) {
         if (!known.has(name)) values.set(name, value);
         known.add(name);
@@ -74,6 +74,12 @@ export function ownEnvironments(
     return { name: "", values: [...values].map(([key, value]) => ({ key, value })) };
   };
   const ids = [...new Set(hosts.flatMap(([, host]) => host.from ?? []))];
-  if (ids.includes(id)) return [made(id, true), made(null, false)];
+  // Which column is this collection's shows in how well it fits, too.
+  if (ids.includes(id))
+    return [
+      made(id, true),
+      ...suite.environments.slice(0, 5).map((at) => made(id, true, at)),
+      made(null, false),
+    ];
   return [made(null, false), made(null, true), ...ids.map((other) => made(other, true))];
 }

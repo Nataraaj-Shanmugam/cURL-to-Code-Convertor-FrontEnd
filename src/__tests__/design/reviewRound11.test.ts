@@ -357,6 +357,27 @@ describe("a collection that moves its own {{baseUrl}}", () => {
   });
 });
 
+describe("a second collection with an environment that doesn't give its host", () => {
+  it("is read with its own environment", async () => {
+    const own = (id: string, host: string, url: string) => ({
+      ...collection(id, [["u", url]]),
+      variable: environment({ baseUrl: host }).values,
+    });
+    const orders = own("a", `${HOST}/v1`, "{{baseUrl}}/{{tenant}}/orders");
+    const bills = own(
+      "b",
+      "https://bills.example.com/v1",
+      "{{baseUrl}}/{{tenant}}/bills/{{billId}}"
+    );
+    const made = suiteFrom([
+      [orders, environment({ tenant: "shop" })],
+      [bills, { ...environment({ tenant: "acme", billId: "55" }), name: "Bills QA" }],
+    ]);
+    const read = await readVersion(JSON.stringify(bills), made);
+    expect(read).toMatchObject({ entries: [{ parsed: { endpoint: "/v1/acme/bills/55" } }] });
+  });
+});
+
 describe("allowed values outside a JSON body", () => {
   it("are the same as text", () => {
     const rule = { place: "query size", type: "integer", enum: ["10", "20"] } as const;

@@ -417,7 +417,11 @@ export function withEnvironment(
     const known = hosts[base];
     const own = !!setHere && !!address && !address.used.some((name) => setHere.includes(name));
     hosts[base] = known?.variable
-      ? { ...known, from: [...new Set([...(known.from ?? []), collection])] }
+      ? {
+          ...known,
+          from: [...new Set([...(known.from ?? []), collection])],
+          ownValue: known.ownValue && own ? true : undefined,
+        }
       : {
           ...known,
           name,
