@@ -69,7 +69,7 @@ describe('parseCurlBatch', () => {
     expect(items.map((i) => i.originalCurl)).toEqual(['curl https://api.example.com/ok', 'curl https://api.example.com/ok2']);
     expect(failures).toEqual([
       { index: 1, curl: 'curl invalid-curl-garbage', message: 'No URL found in cURL command' },
-      { index: 3, curl: "curl 'https://a.com", message: 'Failed to tokenize cURL command' },
+      { index: 3, curl: "curl 'https://a.com", message: expect.stringContaining('never closed') },
     ]);
   });
 

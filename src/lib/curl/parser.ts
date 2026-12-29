@@ -13,12 +13,13 @@
  *   unsupported-flag warnings keep their order.
  */
 import { powershellWebRequestArgs } from "@/lib/curl/powershell";
-import { tokenizeCurl } from "@/lib/curl/tokenizer";
+import { commandText, describeUnclosedQuote, firstWord } from "@/lib/curl/commands";
+import { TokenizeError, tokenizeCurl } from "@/lib/curl/tokenizer";
 import { FORM_MODIFIERS, readFormWord } from "@/lib/curl/formField";
 import { parseQuery, putKey, quote, splitUrl, splitUserinfo, unquote } from "@/lib/curl/url";
 import type { ParsedCurl } from "@/types/curl";
 
-export type CurlParseErrorCode = "EMPTY_COMMAND" | "TOKENIZATION_ERROR" | "MISSING_URL" | "INVALID_URL" | "PARSER_ERROR";
+export type CurlParseErrorCode = "EMPTY_COMMAND" | "NOT_CURL" | "TOKENIZATION_ERROR" | "MISSING_URL" | "INVALID_URL" | "PARSER_ERROR";
 
 export class CurlParseError extends Error {
   readonly code: CurlParseErrorCode;
@@ -228,7 +229,9 @@ function tokenize(cmd: string): { args: string[]; ignored: string[] } {
     if (ps) return ps;
     return { args: tokenizeCurl(cmd), ignored: [] };
   } catch (error) {
-    throw new CurlParseError("TOKENIZATION_ERROR", "Failed to tokenize cURL command", [
+    const message =
+      error instanceof TokenizeError ? describeUnclosedQuote(cmd) : "The cURL command could not be read";
+    throw new CurlParseError("TOKENIZATION_ERROR", message, [
       `Error: ${error instanceof Error ? error.message : String(error)}`,
       "Check for unmatched quotes or invalid escape sequences",
     ]);
@@ -236,9 +239,20 @@ function tokenize(cmd: string): { args: string[]; ignored: string[] } {
 }
 
 function parse(command: string): ParsedCurl {
-  const cmd = command.trim();
-  if (!cmd) {
+  const text = command.trim();
+  if (!text) {
     throw new CurlParseError("EMPTY_COMMAND", "The cURL command is empty", ["Please provide a valid cURL command"]);
+  }
+  const cmd = commandText(text);
+  if (cmd === null) {
+    const word = firstWord(text);
+    throw new CurlParseError(
+      "NOT_CURL",
+      word && word.length <= 30
+        ? `This starts with "${word}", not curl. Paste a command that starts with curl.`
+        : "This is not a cURL command. Paste a command that starts with curl.",
+      ["Commands of other programs, such as wget or httpie, are not read"]
+    );
   }
   const { args, ignored } = tokenize(cmd);
 

@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import golden from "../fixtures/parser-golden.json";
+import { commandText, splitCurlCommands } from "@/lib/curl/commands";
+import { CurlParseError, parseCurl } from "@/lib/curl/parser";
+
+const messageOf = (curl: string): string => {
+  try {
+    parseCurl(curl);
+  } catch (error) {
+    expect(error).toBeInstanceOf(CurlParseError);
+    return (error as CurlParseError).message;
+  }
+  throw new Error("parsed, but should have failed");
+};
+
+describe("splitCurlCommands", () => {
+  const A = `curl 'https://shop.example.com/api/orders' \\\n  -H 'accept: application/json' \\\n  --data-raw '{"id":1}'`;
+  const B = `curl -X DELETE "https://shop.example.com/api/orders/7"`;
+
+  it("splits commands on their own lines, with or without a blank line between them", () => {
+    expect(splitCurlCommands(`${A}\n${B}`)).toEqual([A, B]);
+    expect(splitCurlCommands(`\n${A}\n\n\n${B}\r\n`)).toEqual([A, B]);
+  });
+
+  it("splits Chrome's Copy all as cURL (bash), which ends each command with ;", () => {
+    expect(splitCurlCommands(`${A} ;\n${B} ;\n${A}`)).toEqual([A, B, A]);
+  });
+
+  it("splits Chrome's Copy all as cURL (cmd), which joins them with &", () => {
+    const a = `curl ^"https://shop.example.com/a?x=1^&y=2^" ^\r\n  -H ^"accept: */*^" ^\r\n  --data-raw ^"^{^\\^"id^\\^":1^}^"`;
+    const b = `curl ^"https://shop.example.com/b^"`;
+    expect(splitCurlCommands(`${a} &\r\n${b}`)).toEqual([a, b]);
+    expect(parseCurl(splitCurlCommands(`${a} &\r\n${b}`)[0]!).data).toBe('{"id":1}');
+  });
+
+  it("splits Chrome's Copy all as PowerShell and keeps each request's session with it", () => {
+    const a = `$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession\n$session.UserAgent = "Fake; Agent"\nInvoke-WebRequest -UseBasicParsing -Uri "https://shop.example.com/a" \`\n-WebSession $session \`\n-Headers @{\n"accept"="*/*"\n  "x"="1;2"\n}`;
+    const b = `Invoke-WebRequest -Uri "https://shop.example.com/b" -Method POST -Body "{\`"a\`":1}"`;
+    const pieces = splitCurlCommands(`${a};\n${b}`);
+    expect(pieces).toEqual([a, b]);
+    expect(parseCurl(pieces[0]!).headers).toMatchObject({ x: "1;2" });
+    expect(parseCurl(pieces[1]!).method).toBe("POST");
+  });
+
+  it("splits commands joined on one line and drops prompts' and comments' lines between them", () => {
+    expect(splitCurlCommands(`curl https://a.example.com && curl https://b.example.com; curl https://c.example.com`)).toEqual([
+      "curl https://a.example.com",
+      "curl https://b.example.com",
+      "curl https://c.example.com",
+    ]);
+    expect(
+      splitCurlCommands(`# list\n$ curl https://a.example.com\n\n# create one\n$ curl https://b.example.com -d 'a=1'\n# done`)
+    ).toEqual(["$ curl https://a.example.com", "$ curl https://b.example.com -d 'a=1'"]);
+  });
+
+  it("keeps a missing quote in one command away from the next ones", () => {
+    const broken = `curl "https://a.example.com \\\n  -H "Accept: x"`;
+    expect(splitCurlCommands(`${broken}\n${B}\n${A}`)).toEqual([broken, B, A]);
+    expect(splitCurlCommands(`curl 'https://a.example.com\ncurl 'https://b.example.com'`)).toEqual([
+      "curl 'https://a.example.com",
+      "curl 'https://b.example.com'",
+    ]);
+    expect(splitCurlCommands(`curl 'https://a.example.com\ncurl -X PUT 'https://b.example.com\n${B}`)).toEqual([
+      "curl 'https://a.example.com",
+      "curl -X PUT 'https://b.example.com",
+      B,
+    ]);
+  });
+
+  it("leaves one command alone, whatever it holds", () => {
+    for (const one of [
+      `curl https://example.com -d 'run this:\ncurl https://other.example.com'`,
+      `curl https://example.com -H 'user-agent: curl/8.0' -d curl`,
+      `curl "https://curl.se/docs" -H "x: curl https://y.example.com"`,
+      `curl https://a.example.com https://b.example.com`,
+      `curl https://example.com -d $'it\\'s\\ncurl https://x.example.com'`,
+      `curl https://example.com \\\n  -A curl`,
+      "just some text",
+      `Here's the call:\ncurl 'https://a.example.com'`,
+    ])
+      expect(splitCurlCommands(one)).toEqual([one]);
+    expect(splitCurlCommands("  \n ")).toEqual([]);
+  });
+
+  it("keeps every recorded command whole", () => {
+    for (const c of golden as { id: string; curl: string }[])
+      if (c.curl.trim()) expect(splitCurlCommands(c.curl), c.id).toEqual([c.curl.trim()]);
+  });
+
+  it("shows another program's command as one of its own instead of dropping it", () => {
+    expect(splitCurlCommands(`wget https://a.example.com\ncurl https://b.example.com`)).toEqual([
+      `wget https://a.example.com\ncurl https://b.example.com`,
+    ]);
+    expect(splitCurlCommands(`wget https://a.example.com\ncurl https://b.example.com\ncurl https://c.example.com`)).toEqual([
+      "wget https://a.example.com",
+      "curl https://b.example.com",
+      "curl https://c.example.com",
+    ]);
+  });
+
+  it("stays quick on a large body", () => {
+    const big = `curl https://example.com -d '${"curl x\n".repeat(200_000)}'`;
+    const start = performance.now();
+    expect(splitCurlCommands(big)).toHaveLength(1);
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+});
+
+describe("what a command may start with", () => {
+  it.each([
+    "$ curl https://example.com",
+    "sudo curl https://example.com",
+    "TOKEN=x curl https://example.com",
+    "/usr/bin/curl https://example.com",
+    `"C:\\Windows\\System32\\curl.exe" https://example.com`,
+    "CURL https://example.com",
+    "https://example.com -H 'a: b'",
+    "-X GET https://example.com",
+    "example.com/path",
+    "# Get it\ncurl https://example.com",
+    "Get it:\ncurl https://example.com",
+    `Here's the call:\ncurl 'https://example.com'`,
+  ])("reads %s", (command) => {
+    expect(parseCurl(command).base_url).toMatch(/^https?:\/\/example\.com$/);
+  });
+
+  it.each([
+    ["wget https://example.com", "wget"],
+    ["http POST https://example.com a=1", "http"],
+    ["wget https://a.example.com\ncurl https://example.com", "wget"],
+    ["fetch('https://example.com')", "fetch"],
+  ])("turns away %s and says why", (command, word) => {
+    expect(messageOf(command)).toBe(
+      `This starts with "${word}", not curl. Paste a command that starts with curl.`
+    );
+    expect(commandText(command)).toBeNull();
+  });
+});
+
+describe("a missing quote", () => {
+  const tail = "is opened but never closed. Add the missing quote and parse again.";
+  it.each([
+    [`curl "https://example.com -H "Accept: x"`, `A double quote (") after curl ${tail}`],
+    [`curl 'https://example.com`, `A single quote (') after curl ${tail}`],
+    [
+      `curl -X POST "https://example.com" \\\n  -H "Accept: x \\\n  -d '{"a":1}'`,
+      `A double quote (") on line 2 after -H ${tail}`,
+    ],
+    [
+      `curl -X POST "https://example.com" \\\n  -H "Accept: x" \\\n  -d '{"a":1}`,
+      `A single quote (') on line 3 after -d ${tail}`,
+    ],
+    [`curl ^"https://example.com^" ^\r\n  -H ^"Accept: x`, `A double quote (") on line 2 after -H ${tail}`],
+    [`Invoke-WebRequest -Uri "https://example.com`, `A double quote (") after -Uri ${tail}`],
+  ])("in %j is pointed out", (command, message) => {
+    expect(messageOf(command)).toBe(message);
+  });
+
+  it("never repeats the value, which can be a secret", () => {
+    expect(messageOf(`curl https://example.com -H "Authorization: Bearer fake-token-1`)).not.toContain("fake-token-1");
+  });
+});

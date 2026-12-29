@@ -125,11 +125,14 @@ export function decodeAnsiC(body: string): string {
   return wellFormed(out);
 }
 
+/** Whether a command is written for Windows cmd (^" quotes, ^ at a line's end). */
+export const isCmdStyle = (command: string): boolean =>
+  (command.includes('^"') || command.includes("^\n") || command.includes("^\r")) &&
+  (command.startsWith('^"') || CMD_STYLE.test(command));
+
 export function tokenizeCurl(input: string): string[] {
   let command = input.trim();
-  const cmdMode =
-    (command.includes('^"') || command.includes("^\n") || command.includes("^\r")) &&
-    (command.startsWith('^"') || CMD_STYLE.test(command));
+  const cmdMode = isCmdStyle(command);
 
   const lowered = command.slice(0, 8).toLowerCase();
   if (lowered.startsWith("curl.exe")) command = command.slice(8).trim();
