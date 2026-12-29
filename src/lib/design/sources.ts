@@ -357,30 +357,51 @@ export function syncPath(before: ParsedCurl, after: ParsedCurl): ParsedCurl {
   return after;
 }
 
+/**
+ * What a request sends as a secret, as it stands there: "Bearer key", a password. A user name is none, unless there is
+ * no real password with it: some APIs take their key as "key:" or "key:x".
+ */
+export const secretTexts = (parsed: ParsedCurl): string[] => {
+  const { user, password } = (parsed.auth_config ?? {}) as { user?: unknown; password?: unknown };
+  const alone = typeof password !== "string" || password.length < 2;
+  return [
+    ...collectSecretValues(parsed).filter((text) => text !== user),
+    ...[password, alone ? user : ""].filter((text) => typeof text === "string"),
+    ...listPlaces(parsed).flatMap((p) => (p.secret ? [plainText(p.json)] : [])),
+  ].filter(Boolean);
+};
+
+/** A shorter text, a number or a yes stands in too many places to say anything. */
+const telling = (text: string) => text.length > 5 && !/^\d{1,6}$/.test(text);
+
+/** The words of "sid=key; theme=dark" that can be a key. */
+const wordsOf = (text: string): string[] =>
+  [
+    ...text.split(/[\s:;,"'<>&?]+/).flatMap((word) => [word, word.slice(word.indexOf("=") + 1)]),
+    ...text.split(/[\s:;,"'<>&?=/]+/),
+  ].filter(telling);
+
 const secretsOf = new WeakMap<ParsedCurl, ReadonlySet<string>>();
 
-/** Each secret of a request, and the words of one that holds more: the key in "Bearer key" is one by itself. */
-function secretWords(parsed: ParsedCurl): ReadonlySet<string> {
-  let words = secretsOf.get(parsed);
-  if (words) return words;
-  const texts = [
-    ...collectSecretValues(parsed),
-    ...listPlaces(parsed).flatMap((p) => (p.secret ? [plainText(p.json)] : [])),
-  ].filter((text) => text && !text.includes("{{"));
-  words = new Set(
-    texts.flatMap((text) => [
-      text,
-      ...[/[\s:;,"'<>&?]+/, /[\s:;,"'<>&?=/]+/].flatMap((by) =>
-        text.split(by).filter((word) => word.length > 2)
-      ),
-    ])
+function secretsIn(parsed: ParsedCurl): ReadonlySet<string> {
+  let known = secretsOf.get(parsed);
+  if (known) return known;
+  // What the user chose can be a longer text with the key in it.
+  const chosen = listPlaces(parsed).filter(
+    (p) => parsed.test_design?.sources?.[p.place]?.kind === "secret"
   );
-  secretsOf.set(parsed, words);
-  return words;
+  known = new Set([
+    ...secretTexts(parsed)
+      .map((text) => text.trim())
+      .filter(telling),
+    ...chosen.flatMap((p) => wordsOf(plainText(p.json))),
+  ]);
+  secretsOf.set(parsed, known);
+  return known;
 }
 
 /** Whether a value is a secret in one of these requests. */
 export const secretIn = (items: ReadonlyArray<{ parsed: ParsedCurl }>) => {
-  const all = items.map((i) => secretWords(i.parsed));
-  return (value: string): boolean => value !== "" && all.some((words) => words.has(value));
+  const all = items.map(({ parsed }) => secretsIn(parsed));
+  return (value: string): boolean => all.some((known) => known.has(value.trim()));
 };

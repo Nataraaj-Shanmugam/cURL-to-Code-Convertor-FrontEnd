@@ -109,8 +109,7 @@ const withOptionalEnvironment = (
         emptySuite(),
         environment,
         items.map((i) => i.parsed.base_url ?? ""),
-        hosts,
-        items
+        hosts
       )
     : emptySuite();
 

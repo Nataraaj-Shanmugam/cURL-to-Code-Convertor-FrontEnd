@@ -198,13 +198,7 @@ function suiteFrom(collections: Array<[PostmanCollection, PostmanEnvironment]>):
       ...read.items.map((i, n) => item(`${items.length + n}`, i.parsed, i.parsed.test_design?.name))
     );
     const bases = items.map((i) => i.parsed.base_url!);
-    suite = withEnvironment(
-      suite,
-      environmentColumn(environment, collection)!,
-      bases,
-      read.hosts,
-      read.items
-    );
+    suite = withEnvironment(suite, environmentColumn(environment, collection)!, bases, read.hosts);
   }
   return { items, suite };
 }
@@ -478,6 +472,35 @@ describe("secrets of an environment", () => {
     ["by name, with a colon", {}, { apiPin: "fake:1234" }],
     ["after Bearer", header("Authorization", "Bearer {{access}}"), { access: secret }],
     ["after another word", header("Authorization", "ApiKey {{k}}"), { k: secret }],
+    ["a whole cookie", header("Cookie", "{{jar}}"), { jar: "JSESSIONID=MADEUP29ABCDEF" }],
+    ["a cookie by name, in no request", {}, { cookies: "sid=madeup29; theme=dark" }],
+    ["after a name", header("Authorization", "Token token={{k}}"), { k: "bWFkZXVwMjk=" }],
+    ["with a space after it", header("Authorization", "Bearer {{k}}"), { k: "MadeUpValue29 " }],
+    [
+      "as a user name alone",
+      { auth: { type: "basic", basic: [{ key: "username", value: "{{k}}" }] } },
+      { k: "MadeUpValue29" },
+    ],
+    ["after an id", header("Authorization", "HMAC {{id}}:{{sg}}"), { sg: "Made/Up+Value29==" }],
+    [
+      "in a sign-in under a name of its own",
+      {
+        auth: {
+          type: "apikey",
+          apikey: [
+            { key: "key", value: "X-Subscription" },
+            { key: "value", value: "{{k}}" },
+          ],
+        },
+      },
+      { k: "MadeUpValue29" },
+    ],
+    [
+      "that signs a request",
+      { auth: { type: "oauth1", oauth1: [{ key: "consumerSecret", value: "{{cs}}" }] } },
+      { cs: "MadeUpValue29" },
+    ],
+    ["in a longer text", {}, { conn: "Server=db;User=bob;Password=MadeUp29;" }],
     ["encoded", header("Authorization", "Basic {{c}}"), { c: "cWE6bWFkZXVw" }],
     [
       "a password",
@@ -490,7 +513,7 @@ describe("secrets of an environment", () => {
           ],
         },
       },
-      { user: "qa.user", pw: secret },
+      { user: "qa.user", pw: "zq9x7" },
     ],
     ["short", { method: "POST", body: { mode: "raw", raw: '{"pin":"{{pn}}"}' } }, { pn: "739" }],
   ] as Array<[string, object, Record<string, string>]>)(
@@ -513,6 +536,59 @@ describe("secrets of an environment", () => {
     ]);
     const parsed = withSource(made.items[0]!.parsed, "query ref", { kind: "secret", name: "KEY" });
     expect(writeSuiteFile([item("a", parsed)], made.suite, null)).not.toContain("made-up");
+  });
+});
+
+describe("ordinary values of an environment", () => {
+  const basic = {
+    auth: {
+      type: "basic",
+      basic: [
+        { key: "username", value: "{{username}}" },
+        { key: "password", value: "{{password}}" },
+      ],
+    },
+  };
+  const source = {
+    info: { _postman_id: "a", name: "a" },
+    item: [
+      {
+        name: "u",
+        request: {
+          method: "POST",
+          header: [{ key: "X-Api-Key-Version", value: "1" }],
+          url: "{{baseUrl}}/users/{{username}}?page={{page}}&country={{country}}",
+          body: { mode: "raw", raw: '{"code":"IN","tokenLifetime":20}' },
+          ...basic,
+        },
+      },
+    ],
+  } as unknown as PostmanCollection;
+  const env = environment({
+    baseUrl: HOST,
+    username: "qa.user",
+    password: "made-up-1",
+    page: "1",
+    country: "IN",
+    limit: "20",
+  });
+
+  it("stay, also when a secret place holds the same text", async () => {
+    const made = suiteFrom([[source, env]]);
+    const saved = readSuiteFile(writeSuiteFile(made.items, made.suite, null));
+    if ("problem" in saved) throw new Error(saved.problem);
+    expect(saved.content.suite.environments[0]!.values).toEqual({
+      API_USERNAME: "qa.user",
+      PAGE: "1",
+      COUNTRY: "IN",
+      LIMIT: "20",
+      BASE_URL: HOST,
+    });
+    const read = await readVersion(JSON.stringify(source), {
+      items: made.items,
+      suite: saved.content.suite,
+    });
+    expect(read).toMatchObject({ entries: [{ parsed: { endpoint: "/users/qa.user" } }] });
   });
 });
 

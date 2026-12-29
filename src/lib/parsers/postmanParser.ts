@@ -551,6 +551,10 @@ function readDesign(
 
 const ownAuth = (auth: PostmanAuth | undefined) => (auth && auth.type && auth.type !== "inherit" ? auth : undefined);
 
+/** The variables in an API key sign-in: a key, though it can go out in a header of any name. */
+const apiKeyNames = (auth: PostmanAuth | undefined): string[] =>
+  auth?.type === "apikey" ? [...(authParams(auth, "apikey").value ?? "").matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map((m) => m[1]!) : [];
+
 function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]): void {
   for (const item of items) {
     if (!item) continue;
@@ -577,7 +581,12 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
         return !isDynamic(name) && !scope.captured.has(name);
       });
       const { design: known, checks } = readDesign(item, scope);
-      const told = new Set([...scope.secrets, ...secretsIn(item.variable)]);
+      const signIn = typeof item.request === "string" ? undefined : ownAuth(item.request.auth);
+      const told = new Set([
+        ...scope.secrets,
+        ...secretsIn(item.variable),
+        ...apiKeyNames(signIn ?? ownAuth(item.auth) ?? scope.auth),
+      ]);
       // By its name too, wherever it stands: a place can have a name that says nothing. Not where the value is part of
       // an address or the name of a header ({{authUrl}}, {{apiKeyHeader}}).
       const byName = secretMarks(Object.keys(vars).filter((name) => isSecretName(name) && !told.has(name)), vars, "n");

@@ -2,11 +2,9 @@
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 import type { ImportedEnvironment, ImportedRequest } from "@/types/import";
 import { hostSettings, isOpenHost } from "@/lib/codegen/hosts";
-import type { ParsedCurl } from "@/types/curl";
 import type { Flow, SuiteDesign } from "@/types/design";
 import { splitNext } from "@/lib/curl/next";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
-import { secretIn } from "./sources";
 import { forLinks, readAnswer } from "./answer";
 import { rememberAnswer } from "./answers";
 import {
@@ -404,14 +402,9 @@ export function withEnvironment(
   given: SuiteDesign,
   { variables = {}, collection = "", given: used, names: gave = [], ...env }: ImportedEnvironment,
   bases: readonly string[] = [],
-  templates: Readonly<Record<string, string>> = {},
-  /** The requests that come with it: what they send as a secret is none of the suite's values. */
-  fresh: ReadonlyArray<{ parsed: ParsedCurl }> = []
+  templates: Readonly<Record<string, string>> = {}
 ): SuiteDesign {
-  const hides = secretIn(fresh);
-  const open = (from: Record<string, string>) =>
-    Object.fromEntries(Object.entries(from).filter(([, value]) => !hides(value)));
-  const values = open(env.values);
+  const values = { ...env.values };
   const hosts = { ...given.hosts };
   const names = hostSettings(bases.filter(Boolean), hosts);
   for (const [base, name] of names) {
@@ -463,7 +456,7 @@ export function withEnvironment(
         : [];
     })
   );
-  const kept = { ...Object.fromEntries(addresses), ...open(used ?? {}) };
+  const kept = { ...Object.fromEntries(addresses), ...used };
   if (Object.keys(kept).length)
     suite.collections = {
       ...given.collections,
