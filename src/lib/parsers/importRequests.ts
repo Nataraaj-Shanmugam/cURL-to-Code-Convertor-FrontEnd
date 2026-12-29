@@ -5,8 +5,8 @@ import type {
   OpenApiSpec,
   PostmanCollection,
   PostmanEnvironment,
+  ImportedEnvironment,
 } from "@/types/import";
-import type { Environment } from "@/types/design";
 import { readSpec } from "@/lib/design/spec";
 import { settingName } from "@/lib/design/importDesign";
 import { isSecretName } from "@/lib/utils/redaction";
@@ -80,7 +80,7 @@ export function convertImport(
 }
 
 /** A Postman environment as a column of the suite's environments table. Secrets are named there, never kept. */
-export function environmentColumn(env: PostmanEnvironment | null): Environment | null {
+export function environmentColumn(env: PostmanEnvironment | null): ImportedEnvironment | null {
   if (!env) return null;
   const secret = new Set((env.values ?? []).flatMap((v) => (v.type === "secret" ? [v.key] : [])));
   const values = Object.fromEntries(
@@ -88,7 +88,20 @@ export function environmentColumn(env: PostmanEnvironment | null): Environment |
       .filter(([name, value]) => value !== "" && !isSecretName(name) && !secret.has(name))
       .map(([name, value]) => [settingName(name), value])
   );
-  return Object.keys(values).length ? { name: envSlug(env.name ?? ""), values } : null;
+  const addresses = Object.fromEntries(
+    Object.entries(environmentVariables(env)).flatMap(([name, value]) => {
+      const [, scheme = "https://", host] =
+        /^(https?:\/\/)?((?:[\w-]+(?:\.[\w-]+)+|localhost)(?::\d+)?)(?:\/[^\s?#]*)?$/i.exec(value.trim()) ?? [];
+      return host && !secret.has(name) ? [[name, `${scheme}${host}`]] : [];
+    })
+  );
+  return Object.keys(values).length || Object.keys(addresses).length
+    ? {
+        name: envSlug(env.name ?? ""),
+        values,
+        ...(Object.keys(addresses).length && { addresses }),
+      }
+    : null;
 }
 
 export const envSlug = (name: string): string =>

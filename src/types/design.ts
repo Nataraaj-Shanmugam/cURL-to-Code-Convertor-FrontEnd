@@ -273,6 +273,8 @@ export interface HostSetting {
   name: string;
   /** No default: the test stops with "Set BASE_URL". */
   required?: boolean;
+  /** The variable of the collection it was imported from: another environment gives it another host. */
+  variable?: string;
 }
 
 /** "My framework": the user's own base class, client or fixture. */

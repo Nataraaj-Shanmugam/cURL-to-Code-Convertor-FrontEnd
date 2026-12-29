@@ -379,6 +379,15 @@ describe("Data cases", () => {
     );
     press("Use these rows");
     expect(cases(world).pinned).toHaveLength(3);
+    press("From a file");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Rows" }), {
+      target: { value: "name,country,status\nno country,,400" },
+    });
+    tick(/^Send an empty text for an empty cell/);
+    press("Use these rows");
+    expect(cases(world).pinned.find((r) => r.name === "no country")!.set).toEqual([
+      { place: "/country", value: { json: '""' } },
+    ]);
   });
 
   it("a removed field's cases wait for it, and can be forgotten", async () => {

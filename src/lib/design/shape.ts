@@ -411,7 +411,9 @@ export const readSuite: Read<Partial<SuiteDesign>> = shape<Partial<SuiteDesign>>
       ? { name: v.name, values: record(text)(v.values) ?? {} }
       : undefined
   ),
-  hosts: record(shape<SuiteDesign["hosts"][string]>({ name: text, required: flag }, ["name"])),
+  hosts: record(
+    shape<SuiteDesign["hosts"][string]>({ name: text, required: flag, variable: text }, ["name"])
+  ),
   badValueStatus: statuses,
   framework: (v) =>
     isObj(v)

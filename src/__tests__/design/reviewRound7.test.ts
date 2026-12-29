@@ -2,20 +2,25 @@
 import { describe, expect, it } from "vitest";
 import { parseCurl } from "@/lib/curl/parser";
 import { EMPTY_TABLE, expandCases } from "@/lib/design/cases";
-import { withRows, type ColumnUse } from "@/lib/design/csv";
+import { matchColumns, readTable, withRows, type ColumnUse } from "@/lib/design/csv";
 import { emptySuite } from "@/lib/design/defaults";
-import { suiteItems } from "@/lib/design/generateSettings";
+import { DEFAULT_SUITE_SETTINGS, suiteItems, suiteJob } from "@/lib/design/generateSettings";
+import { generateSuite } from "@/lib/codegen/suite";
+import { withTable } from "@/lib/design/editCases";
+import { readSuiteFile, writeSuiteFile } from "@/lib/design/suiteFile";
 import { withImportedDesign } from "@/lib/design/importDesign";
-import { readCommands } from "@/lib/design/incoming";
+import { readCommands, withEnvironment } from "@/lib/design/incoming";
 import { replacePersonal } from "@/lib/design/personal";
 import { listPlaces } from "@/lib/design/places";
 import { readyList } from "@/lib/design/ready";
+import { suiteSettings } from "@/lib/design/settings";
+import { nameSpecPath, specCases } from "@/lib/design/spec";
 import { expectedStatus } from "@/lib/design/status";
-import { convertImport } from "@/lib/parsers/importRequests";
+import { convertImport, environmentColumn } from "@/lib/parsers/importRequests";
 import { sampleNumber, sampleText } from "@/lib/parsers/sample";
 import type { BatchItem } from "@/types/batch";
 import type { ParsedCurl } from "@/types/curl";
-import type { OpenApiSpec, PostmanCollection } from "@/types/import";
+import type { OpenApiSpec, PostmanCollection, PostmanEnvironment } from "@/types/import";
 
 const item = (id: string, parsed: ParsedCurl): BatchItem => ({
   id,
@@ -90,6 +95,7 @@ describe("an API's description", () => {
     [{ pattern: "^[A-Z]{3}-\\d{4}$" }, "AAA-1111"],
     [{ pattern: "^\\d+$", minLength: 6 }, "111111"],
     [{ pattern: "^[a-z0-9_-]{3,16}$" }, "aaa"],
+    [{ pattern: "^[6-9]\\d{9}$" }, "6111111111"],
     [{ pattern: "^(a|b)$" }, "string"],
     [{ pattern: "^\\p{L}+$" }, "string"],
     [{ pattern: "[" }, "string"],
@@ -227,5 +233,191 @@ describe("variables of a collection", () => {
     );
     expect(`${parsed.base_url}${parsed.endpoint}`).toBe("https://{{plainBase}}/v1/users");
     expect(JSON.stringify(parsed)).toContain("{{sessionId}}");
+  });
+});
+
+describe("an empty cell of a data file", () => {
+  const parsed = parseCurl(
+    `curl https://a.example.com/login -H 'Content-Type: application/json' -d '{"username":"bob","password":"made-up-1"}'`
+  );
+  const places = listPlaces(parsed);
+  const read = (blankIsEmpty: boolean) => {
+    const data = readTable(
+      'case,username,password,status\nblank,bob,,400\nquoted,"",made-up-2,400\nsays,"a ""b""",(not sent),400\n'
+    );
+    if ("problem" in data) throw new Error(data.problem);
+    const uses = matchColumns(data.columns, places);
+    return withRows(EMPTY_TABLE, data, uses, places, [200], blankIsEmpty).pinned.map((row) =>
+      Object.fromEntries(row.set.map((s) => [s.place, s.value]))
+    );
+  };
+
+  it("sends what the request has, or an empty text when that is asked for", () => {
+    expect(read(false)).toEqual([
+      { "/username": { json: '"bob"' } },
+      { "/username": { json: '""' }, "/password": { secret: "OTHER_PASSWORD" } },
+      { "/username": { json: '"a \\"b\\""' }, "/password": { absent: true } },
+    ]);
+    expect(read(true)[0]).toEqual({
+      "/username": { json: '"bob"' },
+      "/password": { json: '""' },
+    });
+  });
+});
+
+describe("a suite that was opened again", () => {
+  it("still knows the place of a password that was left out, in JSON and in XML", () => {
+    const json = parseCurl(
+      `curl https://a.example.com/x -H 'Content-Type: application/json' -d '{"a":[{"password":"[REDACTED]"}],"b":1}'`
+    );
+    expect(listPlaces(json).filter((p) => p.secret)).toMatchObject([{ place: "/a/0/password" }]);
+    const xml = parseCurl(
+      `curl https://a.example.com/x -H 'Content-Type: text/xml' -d '<u><password>[REDACTED]</password><b>1</b></u>'`
+    );
+    expect(listPlaces(xml).filter((p) => p.secret)).toMatchObject([{ label: "password" }]);
+  });
+});
+
+describe("a login suite that was saved, opened and given a table of passwords", () => {
+  it("writes none of them, in any target", async () => {
+    const parsed = parseCurl(
+      `curl https://a.example.com/login -H 'Content-Type: application/json' -d '{"username":"bob","password":"made-up-1"}'`
+    );
+    const opened = readSuiteFile(writeSuiteFile([item("a", parsed)], emptySuite("s"), null));
+    if ("problem" in opened) throw new Error(opened.problem);
+    const { items, suite } = opened.content;
+    const request = items[0]!;
+    const data = readTable(
+      "case,username,password,status\nwrong,bob,made-up-2,401\nold,bob,made-up-3,401"
+    );
+    if ("problem" in data) throw new Error(data.problem);
+    const places = listPlaces(request.parsed);
+    const table = withRows(EMPTY_TABLE, data, matchColumns(data.columns, places), places, [200]);
+    const filled = withTable(request.parsed, table);
+    for (const target of [
+      "playwright-ts",
+      "playwright-java",
+      "python-pytest",
+      "java-restassured",
+    ] as const) {
+      const { files, needs } = await generateSuite(
+        suiteJob([{ ...request, parsed: filled }], suite, {
+          ...DEFAULT_SUITE_SETTINGS,
+          target,
+        })
+      );
+      expect(files.map((f) => f.content).join()).not.toMatch(/made-up|REDACTED/);
+      expect(needs).toEqual(["PASSWORD", "OTHER_PASSWORD", "OTHER_PASSWORD_2"]);
+    }
+  });
+});
+
+describe("the IDs of an address in an API's description", () => {
+  const read = (statuses: string[]) => {
+    const id = { name: "id", in: "path", required: true };
+    const [found] = imported("openapi", {
+      openapi: "3.0.0",
+      info: { title: "a", version: "1" },
+      servers: [{ url: "https://a.example.com" }],
+      paths: {
+        "/accounts/{id}": {
+          delete: {
+            parameters: [{ ...id, schema: { type: "integer", minimum: 1, example: 7 } }],
+            responses: Object.fromEntries(statuses.map((s) => [s, { description: "" }])),
+          },
+        },
+      },
+    });
+    return specCases(
+      nameSpecPath(found!.parsed, found!.parsed.test_design!.spec!.operation)
+    ).fields.find((f) => f.place === "path id")!;
+  };
+
+  it("are no values to try on records that exist", () => {
+    expect(read(["204", "404"]).good).toEqual([]);
+    expect(read(["204", "404"]).bad.length).toBeGreaterThan(0);
+    expect(read(["204", "404"]).bad.every((v) => v.expected?.join() === "404")).toBe(true);
+    expect(read(["204", "400", "404"]).bad.some((v) => v.expected)).toBe(false);
+  });
+});
+
+describe("the environments of a collection", () => {
+  const collection = {
+    info: { name: "c" },
+    item: [{ name: "r", request: { method: "GET", url: "{{api}}/users" } }],
+  } as unknown as PostmanCollection;
+  const env = (name: string, api: string): PostmanEnvironment => ({
+    name,
+    values: [
+      { key: "api", value: api },
+      { key: "docs", value: "https://docs.example.com/x" },
+      { key: "region", value: "south" },
+    ],
+  });
+
+  it("set the host by the variable that holds it, without the path the requests have", () => {
+    const qa = env("QA", "https://qa.example.com/api/v1");
+    const { items } = readCommands(
+      convertImport("postman", collection, qa).requests.map((r) => ({
+        curl: r.curlCommand,
+        from: r,
+      }))
+    );
+    expect(items[0]!.parsed.endpoint).toBe("/api/v1/users");
+    const bases = items.map((i) => i.parsed.base_url!);
+    const first = withEnvironment(emptySuite("s"), environmentColumn(qa)!, bases);
+    const both = withEnvironment(
+      first,
+      environmentColumn(env("Staging", "staging.example.com:8443/api/v1"))!,
+      bases
+    );
+    expect(both.environments).toEqual([
+      {
+        name: "qa",
+        values: {
+          BASE_URL: "https://qa.example.com",
+          DOCS: "https://docs.example.com/x",
+          REGION: "south",
+        },
+      },
+      {
+        name: "staging",
+        values: {
+          BASE_URL: "https://staging.example.com:8443",
+          DOCS: "https://docs.example.com/x",
+          REGION: "south",
+        },
+      },
+    ]);
+    expect(suiteSettings([item("a", items[0]!.parsed)], both)[0]!.name).toBe("BASE_URL");
+  });
+});
+
+describe("a secret beside an address in a body", () => {
+  it("stays one, and an empty one is still asked for", () => {
+    const read = (vars: Record<string, string>) =>
+      imported("postman", {
+        info: { name: "c" },
+        variable: Object.entries(vars).map(([key, value]) => ({ key, value })),
+        item: [
+          {
+            name: "r",
+            request: {
+              method: "POST",
+              url: "https://a.example.com/x",
+              header: [{ key: "Content-Type", value: "application/json" }],
+              body: {
+                mode: "raw",
+                raw: '{"callbackUrl":"https://shop.example.com","value":"{{authToken}}"}',
+              },
+            },
+          },
+        ],
+      })[0]!.parsed;
+    for (const value of ["made-up-1", "made/up/2"])
+      expect(read({ authToken: value }).test_design?.sources).toEqual({
+        "/value": { kind: "secret", name: "AUTH_TOKEN" },
+      });
+    expect(JSON.stringify(read({ authToken: "" }).data)).toContain("{{authToken}}");
   });
 });

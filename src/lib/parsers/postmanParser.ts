@@ -64,14 +64,22 @@ const VARIABLE = /\{\{\s*([^{}]+?)\s*\}\}/g;
  */
 function resolve(text: string, vars: Vars, depth = 0): string {
   if (!text.includes("{{")) return text;
-  return text.replace(VARIABLE, (whole, name: string, at: number) => {
+  return text.replace(VARIABLE, (whole, name: string) => {
     if (!Object.prototype.hasOwnProperty.call(vars, name)) return whole;
-    // {{baseUrl}}{{prefix}}/users: after a host nothing is a value too.
-    if (vars[name] === "" && !/\}\}$|:\/\/[^/]+$/.test(text.slice(0, at))) return whole;
+    if (vars[name] === "") return whole;
     const value = vars[name]!;
     return depth < 5 ? resolve(value, vars, depth + 1) : value;
   });
 }
+
+/** An address; {{baseUrl}}{{prefix}}/users: after a host nothing is a value too. */
+const resolveAddress = (text: string, vars: Vars): string =>
+  resolve(
+    text.replace(VARIABLE, (whole, name: string, at: number) =>
+      vars[name] === "" && /\}\}$|:\/\/[^/?#]+$/.test(text.slice(0, at)) ? "" : whole,
+    ),
+    vars,
+  );
 
 /** Substitutes variables inside every string of a JSON value, so a value with a quote or newline stays valid JSON. */
 function resolveDeep(value: unknown, vars: Vars): unknown {
@@ -210,7 +218,7 @@ function buildUrl(
   const hostText = Array.isArray(url.host) ? url.host.join(".") : url.host ?? "";
   if (hostText) {
     // Structured form: host / port / path / query.
-    let host = resolve(hostText, vars).replace(/\/+$/, "");
+    let host = resolveAddress(hostText, vars).replace(/\/+$/, "");
     if (url.port && !/:\d+$/.test(host)) host += `:${url.port}`;
     const protocol = url.protocol ? resolve(url.protocol, vars).replace(/:?\/*$/, "") : "";
     if (protocol && !SCHEME.test(host)) host = `${protocol}://${host}`;
@@ -227,7 +235,7 @@ function buildUrl(
       });
   } else if (url.raw) {
     // Raw form only: split off ?query and #fragment, fill :pathVars, re-encode the query pairs.
-    const raw = resolve(url.raw, vars);
+    const raw = resolveAddress(url.raw, vars);
     const hashAt = raw.indexOf("#");
     const noHash = hashAt < 0 ? raw : raw.slice(0, hashAt);
     const queryAt = noHash.indexOf("?");
@@ -427,8 +435,8 @@ type Marks = NonNullable<ImportedDesign["secrets"]>;
 const marksOf = (secrets: Marks): Vars => Object.fromEntries(secrets.map((s) => [s.name, s.mark]));
 
 /** Where a mark stands in a command made by this parser. */
-const inHost = (curl: string, mark: string) => new RegExp(`https?://[^/'?#]*${mark}`).test(curl);
-const inAddress = (curl: string, mark: string) => new RegExp(`https?://[^'?#]*${mark}`).test(curl);
+const inHost = (url: string, mark: string) => new RegExp(`^\\w+://[^/?#]*${mark}`).test(url);
+const inPathOf = (url: string, mark: string) => new RegExp(`^[^?#]*${mark}`).test(url);
 const namesHeader = (curl: string, mark: string) => new RegExp(`-H '[^':]*${mark}[^':]*:`).test(curl);
 
 /**
@@ -551,12 +559,12 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
       // an address or the name of a header ({{authUrl}}, {{apiKeyHeader}}).
       const byName = secretMarks(Object.keys(vars).filter((name) => isSecretName(name) && !told.has(name)), vars, "n");
       const probe = byName.length
-        ? convertRequest(item.request, { ...vars, ...marksOf(byName) }, ownAuth(item.auth) ?? scope.auth).curl
-        : "";
+        ? convertRequest(item.request, { ...vars, ...marksOf(byName) }, ownAuth(item.auth) ?? scope.auth)
+        : { url: "", curl: "" };
       const typed = new Set([
         ...told,
         ...byName.flatMap((s) =>
-          inHost(probe, s.mark) || namesHeader(probe, s.mark) || (s.value.includes("/") && inAddress(probe, s.mark))
+          inHost(probe.url, s.mark) || namesHeader(probe.curl, s.mark) || (s.value.includes("/") && inPathOf(probe.url, s.mark))
             ? []
             : [s.name],
         ),

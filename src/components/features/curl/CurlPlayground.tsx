@@ -20,7 +20,7 @@ import {
 import ImportDialog from "@/components/features/import/ImportDialog";
 import { readCommands, splitCommands, withEnvironment, type SourceCommand } from "@/lib/design/incoming";
 import { emptySuite } from "@/lib/design/defaults";
-import type { Environment } from "@/types/design";
+import type { ImportedEnvironment } from "@/types/import";
 import type { BatchParseFailure } from "@/types/batch";
 import { isBlockedByModal } from "@/lib/utils/shortcuts";
 import { redactCurlString } from "@/lib/utils/redaction";
@@ -100,8 +100,10 @@ function placeExample(
   };
 }
 
-const withOptionalEnvironment = (environment: Environment | null) =>
-  environment ? withEnvironment(emptySuite(), environment) : emptySuite();
+const withOptionalEnvironment = (
+  environment: ImportedEnvironment | null,
+  bases: readonly string[]
+) => (environment ? withEnvironment(emptySuite(), environment, bases) : emptySuite());
 
 /**
  * "Report this cURL" on a parse error: opens /feedback as a bug report with the command available
@@ -154,7 +156,7 @@ function CurlPlayground() {
     [entries]
   );
   // An imported environment fills the suite's own table of settings.
-  const environmentRef = useRef<Environment | null>(null);
+  const environmentRef = useRef<ImportedEnvironment | null>(null);
 
   // Parses what is filled in: one request → editor, several → batch editor. Parsing runs in the browser and is
   // synchronous, so the editor is handed finished requests. One box can hold several commands (--next, or pasted
@@ -194,7 +196,13 @@ function CurlPlayground() {
       const environment = environmentRef.current;
       const suite =
         flows.length || environment
-          ? { ...withOptionalEnvironment(environment), flows }
+          ? {
+              ...withOptionalEnvironment(
+                environment,
+                items.map((i) => i.parsed.base_url ?? "")
+              ),
+              flows,
+            }
           : undefined;
       if (items.length === 1 && failures.length === 0) {
         const { parsed, originalCurl } = items[0]!;

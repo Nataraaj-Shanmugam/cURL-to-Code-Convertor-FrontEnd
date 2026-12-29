@@ -102,6 +102,11 @@ export function exampleOf(spec: Obj, node: unknown, refs: string[] = [], depth =
     const own = schema.properties ? next({ type: "object", properties: schema.properties }) : undefined;
     const objects = [...parts, own].filter(isObj);
     if (objects.length > 0) return Object.assign({}, ...objects);
+    // A plain value keeps to the limits of all of them.
+    const all: Obj[] = schema.allOf.map((part) => deref(spec, part)).filter(isObj);
+    const { allOf: _all, ...rest } = schema;
+    if (all.length && all.every((part) => !part.allOf && !part.oneOf && !part.anyOf))
+      return next(Object.assign({}, ...all, rest));
     return parts.find((p) => p !== undefined && p !== null) ?? "string";
   }
   for (const key of ["oneOf", "anyOf"] as const) {
@@ -125,7 +130,11 @@ export function exampleOf(spec: Obj, node: unknown, refs: string[] = [], depth =
     case "array":
       return Array.from(
         { length: Math.min(Math.max(1, Number(schema.minItems) || 1), 20) },
-        () => next(schema.items),
+        (_, i) => {
+          const one = next(schema.items);
+          if (!i || schema.uniqueItems !== true) return one;
+          return typeof one === "number" ? one + i : typeof one === "string" ? `${one}${i}` : one;
+        },
       );
     case "object": {
       const result: Obj = {};

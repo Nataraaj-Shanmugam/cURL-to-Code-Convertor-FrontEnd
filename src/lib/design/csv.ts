@@ -8,7 +8,7 @@ import { plainText } from "./sources";
 
 export interface DataTable {
   columns: string[];
-  /** null for an empty cell of a JSON row that has no such field. */
+  /** null for a cell with nothing in it, or a JSON row that has no such field; "" is a text that is empty. */
   rows: Array<Array<string | null>>;
   /** Cells of a JSON file are JSON texts; those of a CSV are plain text. */
   json: boolean;
@@ -36,11 +36,10 @@ export function readTable(text: string): DataTable | { problem: string } {
       ),
     };
   }
-  const lines = cells(source, separatorOf(source.split("\n")[0]!));
-  const [columns, ...rows] = lines;
+  const [columns, ...rows] = blocks(source, separatorOf(source.split("\n")[0]!));
   if (!rows.length)
     return { problem: "The first line holds the names of the fields; there are no rows under it." };
-  return { columns: columns!.map((c) => c.trim()), json: false, rows };
+  return { columns: columns!.map((c) => (c ?? "").trim()), json: false, rows };
 }
 
 const separatorOf = (line: string): string =>
@@ -49,11 +48,21 @@ const separatorOf = (line: string): string =>
     .sort((a, b) => b[1] - a[1])[0]![0];
 
 /** Text copied from a spreadsheet, as a block of cells. */
-export function cells(text: string, separator: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
+export const cells = (text: string, separator: string): string[][] =>
+  blocks(text, separator).map((row) => row.map((cell) => cell ?? ""));
+
+/** The same, with null for a cell that holds nothing at all: "" in quotes is an empty text. */
+function blocks(text: string, separator: string): Array<Array<string | null>> {
+  const rows: Array<Array<string | null>> = [];
+  let row: Array<string | null> = [];
   let cell = "";
   let quoted = false;
+  let hadQuotes = false;
+  const done = () => {
+    row.push(cell === "" && !hadQuotes ? null : cell);
+    cell = "";
+    hadQuotes = false;
+  };
   const source = text.replace(/\r\n?/g, "\n");
   for (let i = 0; i < source.length; i++) {
     const c = source[i]!;
@@ -63,18 +72,17 @@ export function cells(text: string, separator: string): string[][] {
         i++;
       } else if (c === '"') quoted = false;
       else cell += c;
-    } else if (c === '"' && cell === "") quoted = true;
-    else if (c === separator) {
-      row.push(cell);
-      cell = "";
-    } else if (c === "\n") {
-      rows.push([...row, cell]);
+    } else if (c === '"' && cell === "" && !hadQuotes) quoted = hadQuotes = true;
+    else if (c === separator) done();
+    else if (c === "\n") {
+      done();
+      rows.push(row);
       row = [];
-      cell = "";
     } else cell += c;
   }
-  rows.push([...row, cell]);
-  return rows.filter((r) => r.some((v) => v.trim()));
+  done();
+  rows.push(row);
+  return rows.filter((r) => r.some((v) => v?.trim()));
 }
 
 const bare = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -147,7 +155,9 @@ export function withRows(
   data: DataTable,
   uses: readonly ColumnUse[],
   places: readonly PlaceInfo[],
-  status: readonly number[]
+  status: readonly number[],
+  /** An empty cell sends an empty text, in place of what the request has. */
+  blankIsEmpty = false
 ): CaseTable {
   const byPlace = new Map(places.map((p) => [p.place, p]));
   const nameAt = uses.findIndex((u) => u.kind === "name");
@@ -181,14 +191,8 @@ export function withRows(
   };
   for (const row of data.rows) {
     const set = uses.flatMap((use, i) => {
-      const cell = row[i];
-      if (
-        use.kind !== "field" ||
-        cell === null ||
-        cell === undefined ||
-        (!data.json && cell === "")
-      )
-        return [];
+      const cell = row[i] ?? (blankIsEmpty && !data.json ? "" : null);
+      if (use.kind !== "field" || cell === null) return [];
       const value = apart(use.place, cell, cellValue(cell, byPlace.get(use.place), data.json));
       return value ? [{ place: use.place, value }] : [];
     });

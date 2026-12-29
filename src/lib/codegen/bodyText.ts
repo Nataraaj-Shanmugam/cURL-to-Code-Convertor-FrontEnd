@@ -2,7 +2,7 @@
  * Values inside a body's text: where each JSON value or XML element stands, so one can be replaced by an
  * environment variable or a value made while the test runs, with the rest of the text sent exactly as given.
  */
-import { redactFieldValue } from "@/lib/utils/redaction";
+import { REDACTED_PLACEHOLDER, redactFieldValue } from "@/lib/utils/redaction";
 import { BodyObject, isNumber, type BodyValue } from "./values";
 
 /** How a value is written into the text around it. */
@@ -219,6 +219,11 @@ export function secretPlaces(
   const after = redactFieldValue("data", before, { placeholder: PROBE });
   const out: Array<{ pointer: string; name: string }> = [];
   const walk = (a: unknown, b: unknown, pointer: string, name: string) => {
+    // A saved suite holds [REDACTED] in the place of a secret: it stays one until it has a value again.
+    if (a === REDACTED_PLACEHOLDER) {
+      out.push({ pointer, name: name || "SECRET" });
+      return;
+    }
     if (a === b) return;
     if (Array.isArray(a) && Array.isArray(b))
       a.forEach((item, i) => walk(item, b[i], `${pointer}/${i}`, name));
@@ -242,6 +247,7 @@ export function secretXmlPlaces(text: string): Array<{ spot: XmlSpot; name: stri
   return locateXml(text).flatMap((spot) => {
     if (!spot.value?.trim()) return [];
     const name = /([^/@[\]]+)(?:\[\d+\])?$/.exec(spot.path)![1]!.replace(/^.*:/, "");
+    if (spot.value === REDACTED_PLACEHOLDER) return [{ spot, name }];
     const masked = redactFieldValue("data", { [name]: spot.value }, { placeholder: PROBE });
     return (masked as Record<string, unknown>)[name] === spot.value ? [] : [{ spot, name }];
   });

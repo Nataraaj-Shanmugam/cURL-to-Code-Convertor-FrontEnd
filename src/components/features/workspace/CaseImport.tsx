@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import type { ParsedCurl } from "@/types/curl";
 import { matchColumns, readTable, withRows, type ColumnUse } from "@/lib/design/csv";
@@ -18,6 +19,7 @@ interface CaseImportProps {
 export default function CaseImport({ parsed, onImport }: CaseImportProps) {
   const [text, setText] = useState("");
   const [uses, setUses] = useState<ColumnUse[]>([]);
+  const [blankIsEmpty, setBlankIsEmpty] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const places = useMemo(
     () => [...placesOf(parsed), ...missingPlaces(parsed)].filter((p) => p.place !== ""),
@@ -43,6 +45,13 @@ export default function CaseImport({ parsed, onImport }: CaseImportProps) {
     setUses(matchColumns(table.columns, places, variables));
   };
   const used = uses.filter((u) => u.kind === "field").length;
+  const blanks =
+    data && !data.json
+      ? data.rows.reduce(
+          (n, row) => n + uses.filter((u, i) => u.kind === "field" && row[i] == null).length,
+          0
+        )
+      : 0;
   const valueOf = (use: ColumnUse | undefined) =>
     use?.kind === "field" ? `field ${use.place}` : (use?.kind ?? "none");
 
@@ -120,6 +129,22 @@ export default function CaseImport({ parsed, onImport }: CaseImportProps) {
               </label>
             ))}
           </div>
+          {blanks > 0 && (
+            <label className="flex cursor-pointer items-start gap-2 text-xs">
+              <Checkbox
+                checked={blankIsEmpty}
+                onCheckedChange={(on) => setBlankIsEmpty(on === true)}
+                className="mt-0.5"
+              />
+              <span>
+                Send an empty text for an empty cell.{" "}
+                <span className="text-muted-foreground">
+                  {plural(blanks, "cell")} hold nothing: without this, they send what the request
+                  has. Write (not sent) in a cell to leave the field out.
+                </span>
+              </span>
+            </label>
+          )}
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
               {plural(data.rows.length, "row")}. A row with the name of one already here replaces
@@ -132,7 +157,7 @@ export default function CaseImport({ parsed, onImport }: CaseImportProps) {
                 onImport(
                   withTable(
                     parsed,
-                    withRows(tableOf(parsed), data, uses, places, statusOf(parsed))
+                    withRows(tableOf(parsed), data, uses, places, statusOf(parsed), blankIsEmpty)
                   ),
                   data.rows.length
                 )

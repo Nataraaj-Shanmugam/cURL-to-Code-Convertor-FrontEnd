@@ -97,7 +97,7 @@ function fromPattern(pattern: string, least: number): string | null {
 function inClass(inside: string): string | null {
   try {
     const takes = new RegExp(`^[${inside}]$`, "u");
-    return [..."aA1bBxX2_-. @/#!"].find((c) => takes.test(c)) ?? null;
+    return [..."aA1bBxX23456789_-. @/#!0cdefCDEF"].find((c) => takes.test(c)) ?? null;
   } catch {
     return null;
   }

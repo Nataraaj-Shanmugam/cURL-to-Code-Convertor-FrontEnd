@@ -1,3 +1,4 @@
+import type { Environment } from "@/types/design";
 import type { ImportedDesign } from "@/lib/design/importDesign";
 
 export type ImportFormat = "postman" | "openapi" | "har" | "suite" | "unknown";
@@ -170,4 +171,9 @@ export interface OpenApiSpec {
   paths?: Record<string, OpenApiPathItem>;
   components?: { schemas?: Record<string, unknown> };
   definitions?: Record<string, unknown>;
+}
+
+/** A Postman environment: its values by setting, and the host behind each variable that holds an address. */
+export interface ImportedEnvironment extends Environment {
+  addresses?: Record<string, string>;
 }

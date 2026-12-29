@@ -7,16 +7,15 @@ import { CHIP_COLORS } from "@/constants/curl";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertCircle, CheckCircle2, Layers, Upload, FileText, CheckSquare, Square } from "lucide-react";
-import type { ImportFormat, ImportedRequest } from "@/types/import";
+import type { ImportFormat, ImportedEnvironment, ImportedRequest } from "@/types/import";
 import { parseInput, parseEnvironmentText, type ImportSource } from "@/lib/parsers/importUtils";
 import type { ImportOutcome } from "@/lib/parsers/importRequests";
 import type { SuiteFileContent } from "@/lib/design/suiteFile";
-import type { Environment } from "@/types/design";
 
 /** What came with the chosen requests: their names, checks and answers, and an environment's settings. */
 export interface ImportExtras {
   requests: ImportedRequest[];
-  environment: Environment | null;
+  environment: ImportedEnvironment | null;
 }
 
 interface ImportDialogProps {

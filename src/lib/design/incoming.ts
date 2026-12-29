@@ -1,12 +1,19 @@
 /** cURL commands on their way into a suite, with what an imported file knows about each of them. */
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
-import type { ImportedRequest } from "@/types/import";
-import type { Environment, Flow, SuiteDesign } from "@/types/design";
+import type { ImportedEnvironment, ImportedRequest } from "@/types/import";
+import { hostSettings } from "@/lib/codegen/hosts";
+import type { Flow, SuiteDesign } from "@/types/design";
 import { splitNext } from "@/lib/curl/next";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import { forLinks, readAnswer } from "./answer";
 import { rememberAnswer } from "./answers";
-import { flowFromStored, newId, withImportedDesign, type ImportedDesign } from "./importDesign";
+import {
+  flowFromStored,
+  newId,
+  settingName,
+  withImportedDesign,
+  type ImportedDesign,
+} from "./importDesign";
 
 export interface SourceCommand {
   curl: string;
@@ -348,8 +355,34 @@ const isAddress = (name: string): boolean =>
   /^((GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+)?(https?:\/\/|\/)\S*$/i.test(name) ||
   /^request$/i.test(name);
 
-/** The suite with an imported environment as a column of its table; the first column is filled when it is empty. */
-export function withEnvironment(suite: SuiteDesign, column: Environment): SuiteDesign {
+/**
+ * The suite with an imported environment as a column of its table; the first column is filled when it is empty. A
+ * variable that holds the address of requests in `bases` sets their host: its path is part of each request already.
+ */
+export function withEnvironment(
+  given: SuiteDesign,
+  { addresses, ...env }: ImportedEnvironment,
+  bases: readonly string[] = []
+): SuiteDesign {
+  const values = { ...env.values };
+  const hosts = { ...given.hosts };
+  const names = hostSettings(bases.filter(Boolean), hosts);
+  const set = new Set<string>();
+  for (const [variable, origin] of Object.entries(addresses ?? {})) {
+    const at =
+      Object.keys(hosts).find((base) => hosts[base]!.variable === variable) ??
+      (names.has(origin) ? origin : undefined);
+    if (at === undefined) continue;
+    const name = hosts[at]?.name ?? names.get(at)!;
+    hosts[at] = { ...hosts[at], name, variable };
+    // A second variable with the same host, {{docsUrl}}, says nothing new about it.
+    if (set.has(name)) continue;
+    set.add(name);
+    if (settingName(variable) !== name) delete values[settingName(variable)];
+    values[name] = origin;
+  }
+  const column = { ...env, values };
+  const suite = { ...given, hosts };
   const [first, ...rest] = suite.environments;
   if (first && !rest.length && !Object.keys(first.values).length)
     return { ...suite, environments: [column] };

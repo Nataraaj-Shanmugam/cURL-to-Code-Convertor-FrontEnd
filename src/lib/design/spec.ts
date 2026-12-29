@@ -512,6 +512,8 @@ export function specCases(parsed: ParsedCurl): CaseTable {
   if (!rules) return table;
   const places = new Map(listPlaces(parsed).map((p) => [placeKey(p.place), p]));
   const fields = [...table.fields];
+  const notFound =
+    rules.statuses.includes("404") && !["400", "422"].some((s) => rules.statuses.includes(s));
   for (const rule of fieldsOf(rules)) {
     const info: PlaceInfo | undefined = places.get(placeKey(rule.place));
     // A whole body, a type the request doesn't send, or a value whose spelling the rule can't know.
@@ -519,7 +521,16 @@ export function specCases(parsed: ParsedCurl): CaseTable {
     if (info.kind === "header" && /^(content-type|accept)$/i.test(info.label)) continue;
     const at = fields.findIndex((f) => f.place === info.place);
     const given = fields[at] ?? { place: info.place, good: [], bad: [] };
-    const next = withRule(given, info.alwaysSent ? { ...rule, required: false } : rule, info);
+    let next = withRule(given, info.alwaysSent ? { ...rule, required: false } : rule, info);
+    // An ID inside the limits is no ID that exists, and one outside them is often just not found.
+    if (info.kind === "path")
+      next = {
+        ...next,
+        good: rule.enum ? next.good : given.good,
+        bad: notFound
+          ? next.bad.map((v) => (given.bad.includes(v) ? v : { ...v, expected: [404] }))
+          : next.bad,
+      };
     if (!next.required && !next.good.length && !next.bad.length) continue;
     if (at >= 0) fields[at] = next;
     else fields.push(next);
