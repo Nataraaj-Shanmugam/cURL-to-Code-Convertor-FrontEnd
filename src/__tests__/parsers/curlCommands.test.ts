@@ -155,6 +155,19 @@ describe("splitCurlCommands", () => {
     ["if curl -sf https://a.example.com/x; then"],
     ["(curl https://a.example.com/x)"],
     ["curl https://a.example.com/x # curl one"],
+    [`echo '{"a":1}' | curl -X POST https://a.example.com/x -d @-`],
+    ['export TOKEN="abc" && curl https://a.example.com/x'],
+    ['cd "/my dir" && curl https://a.example.com/x'],
+    ['set "TOKEN=abc" && curl https://a.example.com/x'],
+    ['[ -n "$X" ] && curl https://a.example.com/x'],
+    ['docker run -v "$PWD:/w" curlimages/curl https://a.example.com/x'],
+    ['if [ "$X" = 1 ]; then curl https://a.example.com/x; fi'],
+    ["while ! curl https://a.example.com/x; do"],
+    ["`curl https://a.example.com/x`"],
+    ["- Create a user: `curl -X POST https://a.example.com/x -d a=1`"],
+    ["- run: curl -sf https://a.example.com/x"],
+    ["* Create a user: curl https://a.example.com/x"],
+    ["wget -qO- https://q.example.com | curl -d @- https://a.example.com/x"],
     ["\u200bcurl https://a.example.com/x"],
     ["PS C:\\> irm https://a.example.com/x"],
   ])("loses no request to %j above or between two others", (line) => {
@@ -182,9 +195,27 @@ describe("splitCurlCommands", () => {
     ["- then this:"],
     ["don't"],
     ["fi"],
+    ["Requires curl 7.68 or later."],
+    ["Use this curl on example.com:"],
+    ["It uses the -X option of curl:"],
+    ["* It returns 201"],
+    ["Note: curl follows redirects only with -L."],
+    ["HTTP POST with curl:"],
   ])("takes the line %j for a note", (line) => {
     expect(splitCurlCommands(`${line}\n${TWO}`)).toEqual(TWO.split("\n"));
     expect(splitCurlCommands(TWO.replace("\n", `\n${line}\n`))).toEqual(TWO.split("\n"));
+  });
+
+  it("shows a command inside a string of another program as one it cannot read", () => {
+    for (const line of [
+      `sh -c "curl https://a.example.com/x"`,
+      "ssh box 'curl https://a.example.com/x'",
+    ]) {
+      const pieces = splitCurlCommands(`${line}\n${TWO}`);
+      expect(pieces[0]).toBe(line);
+      expect(pieces).toHaveLength(3);
+      expect(messageOf(line)).toContain("not curl");
+    }
   });
 
   it("keeps a value that holds a curl line whole when every quote closes", () => {

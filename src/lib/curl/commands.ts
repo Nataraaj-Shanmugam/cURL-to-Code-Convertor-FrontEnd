@@ -3,7 +3,7 @@
  * commands in a text, so several pasted in one box ("Copy all as cURL" in the browser's network panel) become one
  * request each instead of one wrong request.
  */
-import { isCmdStyle } from "@/lib/curl/tokenizer";
+import { isCmdStyle } from "@/lib/curl/cmdStyle";
 
 /** Characters without a width, which pages and chats leave in copied text. */
 const BLANK = String.raw`[ \t\u200B-\u200D\u2060\uFEFF]`;
@@ -20,16 +20,20 @@ const PREFIX_OPTION =
 const LABEL = /^(?:\d{1,3}[.)][ \t]+|[-*•][ \t]+|[A-Z][\w ]{0,40}:[ \t]+)/i;
 /** Where a shell prompt can end: `$`, `# `, `me@host:~$`, `[me@host dir]$`, `C:\me>`, `PS C:\me>`, `❯`, `➜  ~`. */
 const PROMPT_END = /^[$>%!][ \t]*|^#[ \t]+|[$#%❯➜»✗][ \t]+|>[ \t]*|(?<=^[❯➜»].{0,60})[ \t]+/g;
-/** curl further on in a line, behind another program that runs it (`docker run --rm curlimages/curl`, `T=$(curl`). */
-const CURL_LATER = /^(?:\w+="?\$\(|[^\n"']*?(?:^|[\s"'/\\(`]))curl(?:\.exe)?"?(?=[\s^`\\]|$)/i;
-/** What a command has and a sentence about curl does not: an address or an option. */
-const HAS_REQUEST = /:\/\/|\blocalhost\b|[ \t]-{1,2}[A-Za-z]|\w\.\w{2,}|[ \t]\S*\$\{?\w/;
+const ADDRESS = String.raw`(?:[a-z][a-z0-9+.-]*:\/\/|localhost\b|\$\{?\w|\{\{|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?=[\s/:?"'^]|$)|\d+(?:\.\d+){3})`;
+/** What a command has after `curl` and a sentence about curl does not: an address, or an option and an address. */
+const RUNS = new RegExp(
+  String.raw`^\s+(?:["'^]*${ADDRESS}|-{1,2}[A-Za-z#:](?:.*[\s"'=]${ADDRESS}|.*(?:[\\^]|\s\`)\s*$))|^\s*[\\^]\s*$`,
+  "i"
+);
+/** curl anywhere in a line, quoted parts included. */
+const CURL_MENTION = /(?:^|[\s"'`(/\\|;&])curl(?:\.exe)?(?=\s)/gi;
 const PS_WORD =
   /^[ \t\u200B-\u200D\u2060\uFEFF]*(?:PS[^\n>"']{0,120}>[ \t]*|>[ \t]*)?(?:\$[\w:]+[ \t]*=[ \t]*)?(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm)(?![\w-])/i;
 const PS_LINE = new RegExp(PS_WORD.source, "im");
 /** Programs that also call an address, which this app does not read. */
 const OTHER_PROGRAM =
-  /^(?:[$>#%][ \t]*)?(?:wget|httpie|https?|xh|aria2c|fetch|axios)(?:\.exe)?(?=[\s(.]|$)/i;
+  /^(?:[$>#%][ \t]*)?(?:(?:wget|httpie|xh|aria2c|fetch|axios)(?:\.exe)?(?=[\s(.]|$)|https?(?=[ \t]+(?:-|[a-z]+[ \t]+)?\S*[.:/]\S))/i;
 /** A quoted value that ends in the middle of a curl line, just before a quote: `...⏎curl -X POST `. */
 const SWALLOWED_COMMAND = /\n[ \t]*curl(?:\.exe)?(?:[ \t][^\n]*)?[ \t]\^?$/i;
 /** A comment, the fence of a code block, or a rule. `# curl` is a root prompt, `#curl` a command commented out. */
@@ -46,6 +50,10 @@ const NOTE_LINES = [
 ];
 /** A line that starts with words, which no part of a command does: "Then delete it:". */
 const PROSE_LINE = /^(?!localhost\b)[A-Za-z][\w']*(?:[ \t,]|:(?:[ \t\r]|$))|^\w+'\w+[ \t\r]*$/;
+
+/** The start of the arguments alone. */
+const ARGUMENTS =
+  /^(?:-\S|\^?["']|[a-z][a-z0-9+.-]*:\/\/|\$?\{|localhost\b|[\w-]+(?:\.[\w-]+)+(?!\S*[$#>]\s))/i;
 
 /** No prompt and no assignment is longer; a body on one line can be megabytes. */
 const LEAD_LIMIT = 4000;
@@ -86,7 +94,8 @@ function curlAt(text: string, pos: number): number {
   if (plain) return plain;
   const label = LABEL.exec(line)?.[0].length ?? 0;
   const labelled = label && curlWordEnd(line, label);
-  if (labelled) return labelled;
+  // "Note: curl follows redirects" is a sentence.
+  if (labelled && !/^[ \t]+[a-z]+[ \t]+[a-z]+/i.test(line.slice(labelled))) return labelled;
   // A prompt holds no quote and no address.
   const prompt = /^[^\n"'`]{0,124}/.exec(line)![0].split("://")[0]!;
   for (const end of prompt.matchAll(PROMPT_END)) {
@@ -96,18 +105,56 @@ function curlAt(text: string, pos: number): number {
   return 0;
 }
 
-/** The same for a command that another program or a line of a script runs: `docker run --rm curlimages/curl -s ...`. */
-function curlLaterAt(text: string, pos: number): number {
-  const line = lineAt(text, pos);
-  if (/^-\S|^["']/.test(line) || COMMENT_LINE.test(line)) return 0;
-  const lead = CURL_LATER.exec(line)?.[0] ?? "";
-  return lead && !lead.includes("://") && HAS_REQUEST.test(line.slice(lead.length))
-    ? lead.length
-    : 0;
+interface LaterCurl {
+  /** The index after `curl`. */
+  args: number;
+  /** The bracket or backtick that ends a command written as $(curl ...), (curl ...) or `curl ...`. */
+  closer: string | null;
 }
 
+/**
+ * The same for a command further on in a line, behind another program or a part of a script that runs it:
+ * `docker run --rm curlimages/curl ...`, `echo '{}' | curl ...`, `TOKEN="$(curl ...)"`. Quoted text before it is
+ * stepped over.
+ */
+function curlLaterAt(text: string, pos: number): LaterCurl | null {
+  const line = lineAt(text, pos);
+  if (!/curl/i.test(line) || /^-\S|^["']/.test(line) || COMMENT_LINE.test(line)) return null;
+  for (let i = 0; i < line.length; i++) {
+    const before = line[i - 1] ?? " ";
+    if (/[\s(`|;&!{]/.test(before)) {
+      CURL_WORD.lastIndex = i;
+      const word = CURL_WORD.exec(line)?.[0];
+      const args = i + (word?.length ?? 0);
+      const lead = line.slice(0, i);
+      if (
+        word &&
+        !word.includes("://") &&
+        (!lead.includes("://") || /[|;&(`]\s*$/.test(lead)) &&
+        RUNS.test(line.slice(args))
+      )
+        return { args, closer: before === "(" ? ")" : before === "`" ? "`" : null };
+    }
+    const ch = line[i]!;
+    if (ch === "\\") i++;
+    else if (ch === '"' || (ch === "'" && !/\w/.test(before))) {
+      const end = quoteEnd(line, i, false);
+      const inner = ch === '"' ? line.indexOf("$(curl", i) : -1;
+      // "$(curl ...)": on to the bracket, which is looked at next.
+      if (inner >= 0 && (end < 0 || inner < end)) i = inner + 1;
+      else if (end > 0) i = end - 1;
+    }
+  }
+  return null;
+}
+
+/** A line that runs curl in a way that is not read, such as sh -c "curl ...". */
+const mentionsCommand = (line: string): boolean =>
+  !COMMENT_LINE.test(line) &&
+  [...line.matchAll(CURL_MENTION)].some((m) => RUNS.test(line.slice(m.index + m[0].length)));
+
 /** Where the quote opened at `pos` ends (the index after it), or -1 when it is never closed. */
-function quoteEnd(text: string, pos: number, cmd: boolean): number {
+export function quoteEnd(text: string, pos: number, cmd: boolean): number {
   const quote = text[pos]!;
   if (quote === "'") {
     // $'...' takes backslash escapes, '...' does not.
@@ -141,8 +188,10 @@ function nextCurlLine(text: string, from: number): number {
   return -1;
 }
 
-interface Piece {
+export interface Piece {
   start: number;
+  /** Where its arguments start: after `curl`, or where another program's command starts. */
+  args: number;
   /** Where its text ends, when notes stand between it and the next command. */
   end?: number;
   curl: boolean;
@@ -152,7 +201,7 @@ interface Piece {
  * Where each command starts, reading quotes and line continuations as the shell does. A text whose quotes all close
  * is taken at its word. Only when one is missing does a line that starts with curl end the value it stands in.
  */
-const findCommands = (text: string): Piece[] => scan(text, false) ?? scan(text, true)!;
+export const findCommands = (text: string): Piece[] => scan(text, false) ?? scan(text, true)!;
 
 function scan(text: string, quoteMissing: boolean): Piece[] | null {
   const cmd = isCmdStyle(text);
@@ -160,6 +209,19 @@ function scan(text: string, quoteMissing: boolean): Piece[] | null {
   let pos = 0;
   // Where a command can start: "line" at the start of a line, "same" after ; & | on the same one.
   let fresh: "line" | "same" | null = "line";
+  // What ends a command in brackets or backticks, and how deep in brackets of its own it is.
+  let closer: string | null = null;
+  let depth = 0;
+  // After that end, up to the next command, nothing is part of one.
+  let closed = false;
+  const add = (start: number, args: number, curl: boolean, until: string | null = null) => {
+    pieces.push({ start, args, curl });
+    pos = args;
+    fresh = null;
+    closer = until;
+    depth = 0;
+    closed = false;
+  };
   while (pos < text.length) {
     const ch = text[pos]!;
     if (IS_BLANK.test(ch)) {
@@ -169,18 +231,25 @@ function scan(text: string, quoteMissing: boolean): Piece[] | null {
     const last = pieces[pieces.length - 1];
     if (fresh) {
       const line = lineAt(text, pos);
-      const length = curlAt(text, pos) || (fresh === "line" ? curlLaterAt(text, pos) : 0);
+      const length = curlAt(text, pos);
       if (length) {
-        pieces.push({ start: pos, curl: true });
-        pos += length;
-        fresh = null;
+        add(pos, pos + length, true);
+        continue;
+      }
+      const later = fresh === "line" ? curlLaterAt(text, pos) : null;
+      if (later) {
+        add(pos, pos + later.args, true, later.closer);
         continue;
       }
       if (OTHER_PROGRAM.test(line) || PS_WORD.test(line)) {
-        pieces.push({ start: pos, curl: false });
-        pos = lineEnd(text, pos);
+        add(pos, pos, false);
         // A PowerShell command goes on: its quotes and line ends are read below.
-        fresh = null;
+        pos = lineEnd(text, pos);
+        continue;
+      }
+      // Never dropped as a note: it shows as a command that could not be read.
+      if (fresh === "line" && /^[^-"']/.test(line) && mentionsCommand(line)) {
+        add(pos, lineEnd(text, pos), false);
         continue;
       }
       if (fresh === "line" && (isNote(line) || PROSE_LINE.test(line))) {
@@ -190,15 +259,22 @@ function scan(text: string, quoteMissing: boolean): Piece[] | null {
       }
       // The arguments of a command, pasted without "curl", above the first one.
       if (!last && /:\/\/|^localhost\b/.test(line)) {
-        pieces.push({ start: pos, curl: false });
-        fresh = null;
+        add(pos, pos, false);
         continue;
       }
     }
+    if (last && closer && ch === closer && depth === 0) {
+      last.end = pos;
+      closer = null;
+      closed = true;
+      pos++;
+      continue;
+    }
+    if (closer === ")" && (ch === "(" || ch === ")")) depth += ch === "(" ? 1 : -1;
     // More of the command after what looked like a note: then the note is part of it.
-    if (last?.end !== undefined && ch !== "\n") last.end = undefined;
+    if (last?.end !== undefined && !closed && ch !== "\n") last.end = undefined;
     // Quotes count inside a command only: the apostrophe in "Here's the call:" above one is just text.
-    if (last && (ch === '"' || (ch === "'" && !cmd))) {
+    if (last && !closed && (ch === '"' || (ch === "'" && !cmd))) {
       const end = quoteEnd(text, pos, cmd);
       // '\'' inside '...' is a quote of its own, not the end of the value.
       const goesOn = ch === "'" && /^(?:\\'|"'")/.test(text.slice(end, end + 3));
@@ -324,74 +400,32 @@ export function splitCurlCommands(text: string): string[] {
  */
 export function commandText(text: string): string | null {
   let rest = text.trim().replace(LEADING_BLANK, "");
-  while (isNote(lineAt(rest, 0)) && !curlAt(rest, 0) && rest.includes("\n"))
+  while (
+    isNote(lineAt(rest, 0)) &&
+    !curlAt(rest, 0) &&
+    !curlLaterAt(rest, 0) &&
+    rest.includes("\n")
+  )
     rest = rest
       .slice(rest.indexOf("\n") + 1)
       .trimStart()
       .replace(LEADING_BLANK, "");
   // The arguments, with a plain space where a page put a no-break one.
-  const after = (length: number) => `curl${rest.slice(length).replace(/^\u00a0+/, " ")}`;
+  const after = (args: string) => `curl${args.replace(/^\u00a0+/, " ")}`;
   const length = curlAt(rest, 0);
-  if (length) return after(length);
-  // PowerShell's own command, unless it only stands in the body of a curl command further down.
-  if (PS_LINE.test(text) && !findCommands(rest)[0]?.curl) return text;
-  if (OTHER_PROGRAM.test(rest)) return null;
+  if (length) return after(rest.slice(length));
   // An address or an option first: the arguments of a command, pasted without "curl".
-  if (
-    /^(?:-|\^?["']|[a-z][a-z0-9+.-]*:\/\/|\$?\{|localhost\b|[\w-]+(?:\.[\w-]+)+(?!\S*[$#>]\s))/i.test(
-      rest
-    )
-  )
-    return rest;
-  const later = CURL_LATER.exec(lineAt(rest, 0))?.[0];
-  if (later && !later.includes("://")) {
-    // if curl ...; then, and $(curl ...), (curl ...) and `curl ...` without the bracket that closes it.
-    rest = rest.replace(/;[ \t]*(?:then|do)?\s*$/, "");
-    if (/[(`]curl(?:\.exe)?$/i.test(later)) rest = rest.replace(/[)`]"?[\s;]*$/, "");
-    return after(later.length);
-  }
-  // A line of text above the command ("Create a user:").
+  if (!PS_LINE.test(rest) && !OTHER_PROGRAM.test(rest) && ARGUMENTS.test(rest)) return rest;
+  // Behind another program, or below a line of text ("Create a user:").
   const [first] = findCommands(rest);
-  return first?.curl && first.start > 0 && !rest.slice(0, first.start).includes("://")
-    ? commandText(rest.slice(first.start, first.end))
-    : null;
+  if (first?.curl)
+    return after(rest.slice(first.args, first.end)).replace(
+      /;[ \t]*(?:then|do|(?:fi|done|\})[ \t;]*)?\s*$/,
+      ""
+    );
+  return PS_LINE.test(text) ? text : null;
 }
 
 /** The program a text starts with, for the message that it isn't curl. Empty when it is not a plain name. */
 export const firstWord = (text: string): string =>
   /^[$>%#!\s]*([\w.-]{1,30})(?=[\s(:]|$)/.exec(text.trim())?.[1] ?? "";
-
-/**
- * Where a missing quote is most likely: a value that runs on into the next option ("https://a \⏎ -H ") was not
- * closed, although the quote that is left over at the end belongs to a later one.
- */
-export function describeUnclosedQuote(command: string): string {
-  const cmd = isCmdStyle(command);
-  let last = -1;
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!;
-    if (ch === "\\") i++;
-    else if (ch === '"' || (ch === "'" && !cmd)) {
-      const end = quoteEnd(command, i, cmd);
-      last = i;
-      if (end < 0) break;
-      const inside = command.slice(i + 1, end - 1);
-      if (
-        /[\\^`]\r?\n\s*-{1,2}[A-Za-z]/.test(inside) ||
-        /\s-{1,2}[A-Za-z][\w-]*[ =]?\^?$/.test(inside)
-      )
-        break;
-      i = end - 1;
-    }
-  }
-  if (last < 0) return "A quote is opened but never closed. Add the missing quote and parse again.";
-  const name = command[last] === "'" ? "single quote (')" : 'double quote (")';
-  const before = command.slice(0, last);
-  const line = before.split("\n").length;
-  const option = /(?:^|\s)(-{1,2}[A-Za-z][\w-]*)[\s=]*[$^]?$/.exec(before)?.[1];
-  const where = [
-    ...(command.includes("\n") ? [`on line ${line}`] : []),
-    ...(option ? [`after ${option}`] : /^\s*curl\s*\^?$/i.test(before) ? ["after curl"] : []),
-  ].join(" ");
-  return `A ${name}${where ? ` ${where}` : ""} is opened but never closed. Add the missing quote and parse again.`;
-}

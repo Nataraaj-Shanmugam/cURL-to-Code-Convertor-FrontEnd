@@ -224,12 +224,35 @@ describe('a secret given to the command as NAME=value (3.2.1)', () => {
     "docker run --env=API_TOKEN=fake-token-1 -e 'DB_PASSWORD=fake-token-1' curlimages/curl curl https://a.example.com",
     '(API_TOKEN=fake-token-1 curl https://a.example.com)',
     "PASSWORD=ab'fake-token-1'ef curl https://a.example.com",
+    'export "API_TOKEN=fake-token-1"; curl https://a.example.com',
+    'API_TOKEN=${API_TOKEN:-fake-token-1} curl https://a.example.com',
+    "sh -c 'API_TOKEN=fake-token-1 curl https://a.example.com'",
+    '[string]$token = "fake-token-1"\ncurl https://a.example.com',
+    '$token = "fake-token-1"\nInvoke-RestMethod https://b.example.com\n$token = "fake-token-1"\ncurl https://a.example.com',
+    "curl https://b.example.com\nexport API_TOKEN='fake-token-1'\ncurl https://a.example.com",
     "Here's the call: API_TOKEN='fake-token-1' curl https://a.example.com",
   ])('%s', (command) => {
     const redacted = redactCurlString(command);
     expect(redacted).not.toContain('fake-token-1');
     expect(redacted).toContain('curl https://a.example.com');
     expect(redactCurlString(redacted)).toBe(redacted);
+  });
+
+  it("reads Chrome's Windows copy as it did", () => {
+    const command = [
+      'curl ^"http://localhost:3000/login^" ^',
+      ' -b ^"theme=dark; csrftoken=fake-token-1^" ^',
+      ' --data-raw ^"^{^\\^"password^\\^":^\\^"fake^!token-2^\\^",^\\^"name^\\^":^\\^"x^\\^"^}^"',
+    ].join('\n');
+    const redacted = redactCurlString(command);
+    expect(redacted).not.toMatch(/token-[12]/);
+    expect(redacted).toContain('^\\^"name^\\^":^\\^"x^\\^"^}^"');
+  });
+
+  it('keeps the rest of a body with an address in it', () => {
+    const body = (token: string) =>
+      `curl https://a.example.com -d '{"callback":"https://x.example.com?user=1&token=${token}","name":"J S","active":true}'`;
+    expect(redactCurlString(body('fake-token-1'))).toBe(body('[REDACTED]'));
   });
 
   it('leaves other names and a variable alone', () => {

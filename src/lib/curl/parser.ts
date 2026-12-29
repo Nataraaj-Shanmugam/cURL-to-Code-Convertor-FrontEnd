@@ -14,7 +14,8 @@
  */
 import { powershellWebRequestArgs } from "@/lib/curl/powershell";
 import { extractPathParameters } from "@/lib/curl/pathParams";
-import { commandText, describeUnclosedQuote, firstWord } from "@/lib/curl/commands";
+import { commandText, firstWord } from "@/lib/curl/commands";
+import { describeUnclosedQuote } from "@/lib/curl/unclosedQuote";
 import { TokenizeError, tokenizeCurl } from "@/lib/curl/tokenizer";
 import { FORM_MODIFIERS, readFormWord } from "@/lib/curl/formField";
 import { parseQuery, putKey, quote, splitUrl, splitUserinfo, unquote } from "@/lib/curl/url";

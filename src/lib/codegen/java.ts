@@ -109,7 +109,8 @@ export function toCamelCase(text: string): string {
       if (idx === 0) return isDigit(word[0]) ? `n${word}` : firstWord(word);
       return isDigit(word[0]) ? `N${laterWord(word)}` : laterWord(word);
     })
-    .join("");
+    .join("")
+    .replace(/^\p{Lu}/u, (first) => first.toLowerCase());
 }
 
 /** user_profile -> UserProfile; inner capitals are kept (userInfo -> UserInfo). */
