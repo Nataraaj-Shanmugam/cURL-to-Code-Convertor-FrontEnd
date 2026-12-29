@@ -469,15 +469,35 @@ export function holdsSecret(text: string): boolean {
   return [...text.matchAll(/^[ \t-]*["']?([\w.-]+)["']?[ \t]*:[ \t]+\S/gm)].some((m) => isSecretName(m[1]!));
 }
 
-function redactBodyStringAt(body: string, opts: RedactOptions, depth: number): string {
+const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+const HELD = "\\u0000";
+
+/**
+ * JSON text whose numbers and number-like names survive JSON.parse: 10.00, a 20-digit ID and `"5":` before `"a":`
+ * become marked strings, which `released` turns back.
+ */
+const held = (json: string): string =>
+  json.replace(JSON_TOKEN, (token, text?: string, colon?: string) => {
+    if (text !== undefined)
+      return colon && /^"(?:0|[1-9]\d*)"$/.test(text) ? `"${HELD}${text.slice(1)}${colon}` : token;
+    return String(Number(token)) === token ? token : `"${HELD}n${token}"`;
+  });
+
+const released = (json: string): string =>
+  json.replace(/"\\u0000n([-+.\deE]+)"/g, "$1").replace(/"\\u0000(\d+)"/g, '"$1"');
+
+function redactBodyStringAt(body: string, given: RedactOptions, depth: number): string {
+  const opts: RedactOptions = given.collect
+    ? { ...given, collect: (secret) => given.collect!(secret.replace(/^\0n/, "")) }
+    : given;
   const sub = makeSub(opts);
   const trimmed = body.trim();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
-      const parsed = JSON.parse(trimmed) as unknown;
+      const parsed = JSON.parse(held(trimmed)) as unknown;
       const redacted = redactJsonValue(parsed, sub, opts, depth);
       if (JSON.stringify(redacted) === JSON.stringify(parsed)) return body;
-      return JSON.stringify(redacted, null, body.includes("\n") ? 2 : 0);
+      return released(JSON.stringify(redacted, null, body.includes("\n") ? 2 : 0));
     } catch {
       return redactText(body, opts);
     }
@@ -1234,25 +1254,47 @@ export const isVisiblyWrong = (text: string): boolean => VISIBLY_WRONG.test(text
 
 /**
  * The design around a request holds names, not values, but a user can type a real password into a data case or an
- * expected value. Text under a secret name is replaced unless it is visibly a wrong one.
+ * expected value. A value under a secret name, or at a place the user keeps in a variable, is replaced unless it is
+ * visibly a wrong one; so is the same text in the names and ids of rows.
  */
 function redactDesign(value: unknown, opts: RedactOptions, sub: Sub): unknown {
-  const nameOf = (place: string) => place.replace(/^\w+ /, "").split("/").pop()!.replace(/#\d+$/, "");
+  const sources = isPlainObject(value) && isPlainObject(value.sources) ? value.sources : {};
+  const chosen = (place: string) => (sources[place] as { kind?: string } | undefined)?.kind === "secret";
+  const parts = (place: string) => place.replace(/^\w+ /, "").replace(/#\d+$/, "").split("/").map((p) => p.replace(/^@|\[\d+\]$/g, ""));
+  const secretPlace = (place: string) => chosen(place) || parts(place).some(isSecretName);
+  /** Texts that were taken out of values, for the names and ids that repeat them. */
+  const taken = new Set<string>();
+  const plain = (text: string, place: string, name = parts(place).pop()!): string => {
+    if (VISIBLY_WRONG.test(text)) return text;
+    let out = text;
+    if (chosen(place)) out = sub(text);
+    else if (place.startsWith("header ")) out = String(redactHeaderValue(name, text, opts));
+    else if (place.startsWith("cookie ")) out = redactCookieString(`${name}=${text}`, opts).slice(name.length + 1);
+    else if (secretPlace(place)) out = sub(text);
+    if (out !== text) taken.add(text);
+    return out;
+  };
   const scrub = (json: string, place: string): string => {
-    if (!json.startsWith('"')) return /^[[{]/.test(json) ? redactBodyString(json, opts) : json;
-    let text: string;
+    if (/^[[{]/.test(json)) return redactBodyString(json, opts);
+    if (/^-?\d/.test(json)) return secretPlace(place) ? JSON.stringify(plain(json, place)) : json;
+    if (!json.startsWith('"')) return json;
     try {
-      text = JSON.parse(json) as string;
+      return JSON.stringify(plain(JSON.parse(json) as string, place));
     } catch {
       return json;
     }
-    const name = nameOf(place);
-    if (/^(header|cookie) /.test(place)) {
-      if (VISIBLY_WRONG.test(text)) return json;
-      const redacted = redactHeaderValue(place.startsWith("cookie") ? "Cookie" : name, place.startsWith("cookie") ? `${name}=${text}` : text, opts);
-      return JSON.stringify(place.startsWith("cookie") ? String(redacted).slice(name.length + 1) : redacted);
+  };
+  /** An id lists the row's changes: `bad:[["/pin",{"json":"1234"}]]`. */
+  const inId = (id: string): string => {
+    const at = id.indexOf(":[");
+    if (at < 0) return id;
+    try {
+      const set = JSON.parse(id.slice(at + 1)) as Array<[string, { json?: string }]>;
+      const clean = set.map(([place, v]) => [place, typeof v.json === "string" ? { ...v, json: scrub(v.json, place) } : v]);
+      return `${id.slice(0, at + 1)}${JSON.stringify(clean)}`;
+    } catch {
+      return id;
     }
-    return isSecretName(name) && !VISIBLY_WRONG.test(text) ? JSON.stringify(sub(text)) : json;
   };
   const walk = (node: unknown, place: string): unknown => {
     if (Array.isArray(node)) return node.map((item) => walk(item, place));
@@ -1263,20 +1305,59 @@ function redactDesign(value: unknown, opts: RedactOptions, sub: Sub): unknown {
       Object.entries(node).map(([k, v]) => {
         if ((k === "json" || (k === "value" && node.kind === "equals")) && typeof v === "string")
           return [k, scrub(v, here)];
+        if (k === "value" && node.kind === "header" && typeof v === "string")
+          return [k, plain(v, `header ${String(node.name)}`)];
+        if (k === "value" && node.kind === "xmlEquals" && typeof v === "string")
+          return [k, plain(v, `xml ${here}`)];
+        if ((k === "contains" || (k === "text" && (node.kind === "contains" || "title" in node))) && typeof v === "string")
+          return [k, redactText(v, opts)];
         if (k === "values" && node.kind === "oneOf" && Array.isArray(v))
           return [k, v.map((x) => scrub(String(x), here))];
+        if (k === "deleted" && Array.isArray(v)) return [k, v.map((id) => inId(String(id)))];
+        if (k === "id" && typeof v === "string") return [k, inId(v)];
+        if (k === "dismissed" && Array.isArray(v))
+          return [k, v.map((x) => redactDismissed(String(x), here, scrub))];
         if (k === "pathValues" && isPlainObject(v))
-          return [
-            k,
-            Object.fromEntries(
-              Object.entries(v).map(([name, x]) => [name, isSecretName(name) ? sub(String(x)) : x])
-            ),
-          ];
+          return [k, Object.fromEntries(Object.entries(v).map(([name, x]) => [name, plain(String(x), `path ${name}`)]))];
         return [k, walk(v, here)];
       })
     );
   };
-  return walk(value, "");
+  const out = walk(value, "");
+  if (!taken.size) return out;
+  // Longest first, and a name that was cut ("LIVEpassw…") by what is left of it.
+  const texts = [...taken].filter((t) => t.length >= 3).sort((x, y) => y.length - x.length);
+  const placeholder = opts.placeholder ?? REDACTED_PLACEHOLDER;
+  const clean = (text: string) =>
+    texts.reduce((name, t) => {
+      if (name.includes(t)) return name.split(t).join(placeholder);
+      const cut = /(\S{4,})…/.exec(name)?.[1];
+      const start = cut && [...cut].findIndex((_, i) => cut.length - i >= 4 && t.startsWith(cut.slice(i)));
+      return cut && start !== undefined && Number(start) >= 0
+        ? name.replace(`${cut}…`, `${cut.slice(0, Number(start))}${placeholder}`)
+        : name;
+    }, text);
+  const names = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(names);
+    if (!isPlainObject(node)) return node;
+    return Object.fromEntries(
+      Object.entries(node).map(([k, v]) => [
+        k,
+        (k === "name" || k === "label") && typeof v === "string" && !("kind" in node) ? clean(v) : names(v),
+      ])
+    );
+  };
+  return names(out);
+}
+
+/** A suggestion that was turned down is kept as a case value in JSON. */
+function redactDismissed(text: string, place: string, scrub: (json: string, place: string) => string): string {
+  try {
+    const value = JSON.parse(text) as { json?: unknown };
+    return typeof value.json === "string" ? JSON.stringify({ ...value, json: scrub(value.json, place) }) : text;
+  } catch {
+    return text;
+  }
 }
 
 /** Redacts one top-level section of a parsed request (`headers`, `cookies`, `data`, ...). */
@@ -1324,12 +1405,33 @@ function redactSectionByName(key: string, value: unknown, opts: RedactOptions): 
   return redactGeneric(value, opts, sub);
 }
 
+/** The address repeats the value of a part that is a variable ({token}): it goes out there too when it is a secret. */
+function hidePathSecrets(parsed: ParsedCurl, out: Record<string, unknown>, opts: RedactOptions): void {
+  const { path_template: template, endpoint } = parsed;
+  if (!template || !endpoint) return;
+  const sources = parsed.test_design?.sources ?? {};
+  const own = template.split(/[?#]/)[0]!.split("/");
+  const sub = makeSub(opts);
+  const path = endpoint.split(/[?#]/)[0]!;
+  const shown = path.split("/");
+  if (own.length !== shown.length) return;
+  const next = shown.map((part, i) => {
+    const name = /^\{([^{}]+)\}$/.exec(own[i]!)?.[1] ?? /^:([A-Za-z_][\w.-]*)$/.exec(own[i]!)?.[1];
+    return name && part !== own[i] && (sources[`path ${name}`]?.kind === "secret" || isSecretName(name)) ? sub(safeDecode(part)) : part;
+  });
+  if (next.join("/") === path) return;
+  const swap = (value: unknown) =>
+    typeof value === "string" ? value.replace(path, () => next.join("/")) : value;
+  for (const key of ["endpoint", "url"]) if (key in out) out[key] = swap(out[key]);
+}
+
 /** A copy of the parsed request with every secret value replaced. Keys, structure and non-secret values stay. */
 export function redactParsedCurl<T extends ParsedCurl>(parsed: T, opts: RedactOptions = {}): T {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(parsed as unknown as Record<string, unknown>)) {
     out[key] = redactSection(key, value, opts);
   }
+  hidePathSecrets(parsed, out, opts);
   // A webhook's secret is its path, which the host-less endpoint fields don't show as a webhook on their own.
   const host = webhookHost(parsed);
   if (host) {

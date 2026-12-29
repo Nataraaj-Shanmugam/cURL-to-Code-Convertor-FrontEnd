@@ -6,7 +6,7 @@ import type { Check, KeptNote, LinkSource } from "@/types/design";
 import type { PostmanEvent } from "@/types/import";
 import { pointerKey } from "@/lib/codegen/bodyText";
 import type { Proposal } from "@/lib/design/answer";
-import { redactText } from "@/lib/utils/redaction";
+import { redactScript } from "./scriptSecrets";
 
 type NewCheck = Proposal["check"];
 
@@ -511,7 +511,7 @@ const scriptText = (event: PostmanEvent): string => {
 };
 
 const tidy = (code: string): string => {
-  const lines = redactText(code).replace(/\t/g, "  ").split("\n");
+  const lines = redactScript(code).replace(/\t/g, "  ").split("\n");
   const indent = Math.min(
     ...lines
       .slice(1)

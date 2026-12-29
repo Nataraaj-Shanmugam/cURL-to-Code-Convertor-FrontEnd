@@ -3,11 +3,11 @@ import type { BatchItem } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
 import { findPlaceholders } from "@/lib/parsers/curlText";
 import type { SuiteResult } from "@/lib/codegen/suite";
-import { filePieces } from "@/lib/codegen/model";
+import { bodyText, filePieces } from "@/lib/codegen/model";
 import { expandCases, hasRows } from "./cases";
 import { requestCredentials } from "./credentials";
 import { flowIssues } from "./flows";
-import { listPlaces } from "./places";
+import { bodyKind, listPlaces } from "./places";
 import { rejectedStatus } from "./status";
 
 export type ReadyKind = "stops" | "supply" | "weak" | "data";
@@ -57,6 +57,10 @@ export function readyList(
           : findPlaceholders(p.json)
       )
     );
+    // A body that is only text has no places of its own.
+    const kind = bodyKind(item.parsed);
+    if (kind === "text")
+      findPlaceholders(bodyText(item.parsed.data)).forEach((name) => open.add(name));
     if (/\{\{/.test(item.parsed.base_url ?? ""))
       open.add(findPlaceholders(item.parsed.base_url)[0] ?? "the host");
     for (const name of open)

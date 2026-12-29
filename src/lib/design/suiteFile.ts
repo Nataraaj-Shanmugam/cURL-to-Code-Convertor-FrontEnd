@@ -5,15 +5,10 @@
 import type { ParsedCurl } from "@/types/curl";
 import type { Place, SuiteDesign } from "@/types/design";
 import type { BatchItem } from "@/types/batch";
-import {
-  REDACTED_PLACEHOLDER,
-  holdsSecret,
-  redactParsedCurl,
-  redactText,
-} from "@/lib/utils/redaction";
+import { REDACTED_PLACEHOLDER, holdsSecret, redactParsedCurl } from "@/lib/utils/redaction";
 import { emptySuite } from "./defaults";
 import { newId } from "./importDesign";
-import { hideChosen } from "./setValue";
+import { hideChosen, safeName } from "./setValue";
 import { safeSuite } from "./safeSuite";
 import { nameSecrets } from "./secretNames";
 
@@ -134,11 +129,17 @@ function opened(request: Record<string, unknown>, names: ReadonlySet<string>): P
   };
   const { test_design, ...rest } = request;
   const parsed = walk(rest) as ParsedCurl;
+  const design = test_design as ParsedCurl["test_design"];
   return {
     ...parsed,
     url: `${parsed.base_url ?? ""}${parsed.endpoint ?? ""}`,
     ...(typeof parsed.data === "string" && { data_raw: parsed.data }),
-    ...(test_design ? { test_design: test_design as ParsedCurl["test_design"] } : {}),
+    ...(design && {
+      test_design: {
+        ...design,
+        ...(design.pathValues && { pathValues: walk(design.pathValues) as Record<string, string> }),
+      },
+    }),
   };
 }
 
@@ -180,7 +181,7 @@ export function writeSuiteFile(
     suite: rest,
     requests: nameSecrets(items).map((item) => ({
       id: item.id,
-      name: redactText(item.name),
+      name: safeName(item),
       request: saved(item.parsed),
     })),
   })}\n`;

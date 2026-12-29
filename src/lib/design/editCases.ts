@@ -134,6 +134,7 @@ export function readTyped(
         : { problem: "Enter how many characters, up to 1,000,000" };
     }
     case "number":
+      if (info?.secret && text.trim()) return { value: secretCell(text, info)! };
       return /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(text.trim())
         ? { value: { json: text.trim() } }
         : { problem: "This is not a number" };
@@ -159,6 +160,33 @@ export const secretCell = (text: string, info: PlaceInfo | undefined): CaseValue
   info?.secret && text.trim() !== "" && !isVisiblyWrong(text)
     ? { secret: `OTHER_${envName(info.label)}` }
     : null;
+
+/** The table with the values of a field that became a secret as a variable: a file or a report never shows them. */
+export function valuesAsVariable(table: CaseTable, info: PlaceInfo): CaseTable {
+  const one = (value: CaseValue): CaseValue => {
+    if (!("json" in value) || !/^["\d-]/.test(value.json)) return value;
+    const text = value.json.startsWith('"') ? (JSON.parse(value.json) as string) : value.json;
+    return secretCell(text, { ...info, secret: true }) ?? value;
+  };
+  const list = <T extends { value: CaseValue }>(values: readonly T[]): T[] =>
+    values
+      .map((v) => ({ ...v, value: one(v.value) }))
+      .filter((v, i, all) => all.findIndex((x) => sameValue(x.value, v.value)) === i);
+  const { place } = info;
+  return {
+    ...table,
+    fields: table.fields.map((f) =>
+      f.place === place ? { ...f, good: list(f.good), bad: list(f.bad) } : f
+    ),
+    pinned: table.pinned.map((row) => {
+      const set = row.set.map((s) => (s.place === place ? { ...s, value: one(s.value) } : s));
+      // Its name could show the value: without one, the row is named by its changes.
+      return set.some((s, i) => s.value !== row.set[i]!.value)
+        ? { ...row, id: rowKey(row.group, set), name: "", set }
+        : row;
+    }),
+  };
+}
 
 /** The type a new value of a field starts with. */
 export const typedAs = (info: PlaceInfo | undefined): TypedAs =>

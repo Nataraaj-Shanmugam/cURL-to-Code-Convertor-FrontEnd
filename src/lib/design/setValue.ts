@@ -5,7 +5,7 @@ import { formPairs, locateJson, locateXml } from "@/lib/codegen/bodyText";
 import { numbered } from "@/lib/codegen/places";
 import { jsonLosesDigits } from "@/lib/codegen/values";
 import { bodyText } from "@/lib/codegen/model";
-import { REDACTED_PLACEHOLDER } from "@/lib/utils/redaction";
+import { REDACTED_PLACEHOLDER, collectSecretValues, redactText } from "@/lib/utils/redaction";
 import { listPlaces } from "./places";
 import { plainText } from "./sources";
 
@@ -98,6 +98,35 @@ export function chosenSecretValues(parsed: ParsedCurl): string[] {
     .map((p) => plainText(p.json))
     .filter((v) => v !== "" && v !== REDACTED_PLACEHOLDER);
 }
+
+/** The request's name without its secrets: one made from the address repeats a part that is kept in a variable. */
+export function safeName(item: { name: string; parsed: ParsedCurl }): string {
+  const known = [...collectSecretValues(item.parsed), ...chosenSecretValues(item.parsed)];
+  const values = item.parsed.test_design?.pathValues ?? {};
+  // A short one is only known by its place: /users/123.
+  const parts = new Set(
+    listPlaces(item.parsed).flatMap((p) =>
+      p.kind === "path" && p.secret ? [values[p.label] ?? ""] : []
+    )
+  );
+  return redactText(item.name, { knownSecrets: known })
+    .split(/(?<=\/)|(?=\/)/)
+    .map((part) => {
+      const [, text = "", rest = ""] = /^([^\s?#]*)(.*)$/s.exec(part)!;
+      return text && (parts.has(text) || parts.has(decodeURIComponentSafe(text)))
+        ? REDACTED_PLACEHOLDER + rest
+        : part;
+    })
+    .join("");
+}
+
+const decodeURIComponentSafe = (text: string): string => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
 
 /**
  * The redacted request with those values taken out too: the usual rules don't know that they are secret. Where they

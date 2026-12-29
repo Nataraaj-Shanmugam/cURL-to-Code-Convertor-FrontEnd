@@ -4,6 +4,7 @@ import type { ParsedCurl } from "@/types/curl";
 import type { Place, Source, UniqueKind } from "@/types/design";
 import { toSegments, type FieldPath } from "@/lib/utils/fieldPath";
 import { isMultipart, isFormUrlencoded } from "@/lib/codegen/model";
+import { valuesAsVariable } from "./editCases";
 import { listPlaces, type PlaceInfo } from "./places";
 
 const pointerKey = (key: string): string => key.replace(/~/g, "~0").replace(/\//g, "~1");
@@ -145,6 +146,9 @@ export function withSource(parsed: ParsedCurl, place: Place, source: Source | nu
   if (!source && !old) return parsed;
   const sources = source ? { ...rest, [place]: source } : rest;
   const { sources: _all, ...design } = parsed.test_design ?? {};
+  const info =
+    source?.kind === "secret" && design.cases && listPlaces(parsed).find((p) => p.place === place);
+  if (info) design.cases = valuesAsVariable(design.cases!, info);
   return {
     ...parsed,
     test_design: { ...design, ...(Object.keys(sources).length && { sources }) },

@@ -12,7 +12,7 @@ import {
   sameJson,
   type BodyValue,
 } from "@/lib/codegen/values";
-import { isSecretName } from "@/lib/utils/redaction";
+import { holdsSecret, isSecretName } from "@/lib/utils/redaction";
 import { hasRows } from "./cases";
 import type { PastedAnswer } from "./flows";
 import { listPlaces, typeOf } from "./places";
@@ -224,6 +224,8 @@ export function proposeChecks(
     spots.forEach((spot, i) => {
       if (/\[\d+\]/.test(spot.path)) return;
       add(spot.path, { kind: "xmlThere", path: spot.path }, i < TICKED_FIELDS);
+      const label = spot.path.split("/").pop()!.replace(/^@/, "").replace(/^.*:/, "");
+      if (spot.value !== null && isSecretValue(label, spot.value)) return;
       if (spot.value !== null && /^[A-Z][A-Z0-9_]{1,19}$|^(true|false)$/.test(spot.value))
         add(spot.path, { kind: "xmlEquals", path: spot.path, value: spot.value }, !rows);
     });
@@ -231,7 +233,7 @@ export function proposeChecks(
   }
   if (answer.kind === "text") {
     const line = answer.body.split("\n")[0]!.slice(0, 80);
-    add(null, { kind: "contains", text: line }, false);
+    if (!holdsSecret(line)) add(null, { kind: "contains", text: line }, false);
     return out;
   }
 

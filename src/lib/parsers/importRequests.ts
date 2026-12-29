@@ -82,9 +82,10 @@ export function convertImport(
 /** A Postman environment as a column of the suite's environments table. Secrets are named there, never kept. */
 export function environmentColumn(env: PostmanEnvironment | null): Environment | null {
   if (!env) return null;
+  const secret = new Set((env.values ?? []).flatMap((v) => (v.type === "secret" ? [v.key] : [])));
   const values = Object.fromEntries(
     Object.entries(environmentVariables(env))
-      .filter(([name, value]) => value !== "" && !isSecretName(name))
+      .filter(([name, value]) => value !== "" && !isSecretName(name) && !secret.has(name))
       .map(([name, value]) => [settingName(name), value])
   );
   return Object.keys(values).length ? { name: envSlug(env.name ?? ""), values } : null;

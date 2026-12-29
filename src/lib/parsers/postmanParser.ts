@@ -398,9 +398,14 @@ interface Scope {
   folders: string[];
   /** Scripts of the collection and the folders around: they apply to every request inside. */
   events: PostmanEvent[];
+  /** Variables that Postman itself marks as secret. */
+  secrets: Set<string>;
   /** Variables that scripts of the requests so far store: a later request gets them from the answer. */
   captured: Set<string>;
 }
+
+const secretsIn = (...lists: Array<ReadonlyArray<{ key?: string; type?: string }> | undefined>): string[] =>
+  lists.flatMap((list) => (list ?? []).flatMap((v) => (v?.type === "secret" && v.key ? [v.key] : [])));
 
 const eventsOf = (item: { event?: PostmanEvent[] }): PostmanEvent[] =>
   Array.isArray(item.event) ? item.event.filter(Boolean) : [];
@@ -460,6 +465,7 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
         {
           ...scope,
           vars: { ...scope.vars, ...variablesFromList(item.variable) },
+          secrets: new Set([...scope.secrets, ...secretsIn(item.variable)]),
           auth: ownAuth(item.auth) ?? scope.auth,
           folders: item.name ? [...scope.folders, item.name] : scope.folders,
           events: [...scope.events, ...eventsOf(item)],
@@ -475,7 +481,12 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
         const name = v.replace(/^\{\{\s*|\s*\}\}$/g, "");
         return !isDynamic(name) && !scope.captured.has(name);
       });
-      const { design, checks } = readDesign(item, scope);
+      const { design: known, checks } = readDesign(item, scope);
+      const secrets = [...scope.secrets, ...secretsIn(item.variable)].flatMap((name) => {
+        const value = resolve(vars[name] ?? "", vars);
+        return value && converted.curl.includes(value) ? [{ name, value }] : [];
+      });
+      const design = secrets.length ? { ...known, secrets } : known;
       design?.stored?.forEach(({ name }) => scope.captured.add(name));
       out.push({
         // Postman ids repeat across copies of a request, and the dialog selects by id.
@@ -511,6 +522,7 @@ export function parsePostmanCollection(
       auth: ownAuth(collection.auth),
       folders: [],
       events: eventsOf(collection),
+      secrets: new Set(secretsIn(collection.variable, environment?.values, environment?.variable)),
       captured: new Set(),
     },
     out,

@@ -84,6 +84,15 @@ export function typeOf(value: BodyValue): PlaceType {
 const MOST = 3000;
 
 export function listPlaces(parsed: ParsedCurl): PlaceInfo[] {
+  const sources = parsed.test_design?.sources;
+  const found = placesOf(parsed);
+  // A value the user keeps in a variable is as secret as one whose name says so.
+  return sources
+    ? found.map((p) => (sources[p.place]?.kind === "secret" ? { ...p, secret: true } : p))
+    : found;
+}
+
+function placesOf(parsed: ParsedCurl): PlaceInfo[] {
   const out: PlaceInfo[] = [];
   const text = (
     kind: PlaceInfo["kind"],
@@ -105,7 +114,7 @@ export function listPlaces(parsed: ParsedCurl): PlaceInfo[] {
 
   const values = parsed.test_design?.pathValues ?? {};
   for (const name of (parsed.path_parameters ?? []).map(String))
-    text("path", name, values[name] ?? "", false, {
+    text("path", name, values[name] ?? "", isSecretName(name), {
       alwaysSent: "The address needs a value here, so it can't be left out.",
     });
 

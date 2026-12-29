@@ -11,11 +11,13 @@ import type {
   SpecRules,
   TestDesign,
 } from "@/types/design";
+import { locateJson } from "@/lib/codegen/bodyText";
 import { bodyText, isFormUrlencoded, isMultipart } from "@/lib/codegen/model";
 import { isSecretName } from "@/lib/utils/redaction";
 import { readAnswer, proposeChecks, shapeOf, checkKey, type Proposal } from "./answer";
 import { looksLikeSignIn } from "./flows";
 import { listPlaces } from "./places";
+import { namePathPart, pathParts } from "./sources";
 
 export interface ImportedDesign {
   /** What the source's own checks say. */
@@ -27,6 +29,8 @@ export interface ImportedDesign {
   sample?: { status: number | null; headers: Array<[string, string]>; body: string };
   /** Values the request's script stores for later ones. */
   stored?: Array<{ name: string; source: LinkSource }>;
+  /** Values that the source itself marks as secret, already filled in: { name: "partnerRef", value: "…" }. */
+  secrets?: Array<{ name: string; value: string }>;
   /** Variables and headers the pre-request script signs. */
   signs?: string[];
 }
@@ -97,6 +101,71 @@ export function setPlace(parsed: ParsedCurl, place: Place, text: string): Parsed
 const placeText = (json: string): string =>
   json.startsWith('"') ? (JSON.parse(json) as string) : json;
 
+/** /users/{{userId}}: the part is a variable already, and its value is the name to look for. */
+function pathVariables(parsed: ParsedCurl): ParsedCurl {
+  const known = new Set((parsed.path_parameters ?? []).map(String));
+  const values = Object.fromEntries(
+    [...(parsed.endpoint ?? "").split("?")[0]!.matchAll(PLACEHOLDER)].flatMap(([, name]) => {
+      const own = name!.replace(/^\$/, "");
+      return known.has(own) ? [[own, `{{${name}}}`]] : [];
+    })
+  );
+  return Object.keys(values).length
+    ? {
+        ...parsed,
+        test_design: {
+          ...parsed.test_design,
+          pathValues: { ...parsed.test_design?.pathValues, ...values },
+        },
+      }
+    : parsed;
+}
+
+/** {"id": {{orderId}}} is JSON only once the name has a value: it holds 0 until then, and `names` says what stood where. */
+function numbersFor(parsed: ParsedCurl): { parsed: ParsedCurl; names: ReadonlyMap<Place, string> } {
+  const at = new Map<Place, string>();
+  const asIs = { parsed, names: new Map<Place, string>() };
+  const text = typeof parsed.data === "string" ? parsed.data : "";
+  if (!/^\s*[[{]/.test(text) || !text.includes("{{") || hasJsonBody(parsed)) return asIs;
+  const names: string[] = [];
+  const data = text.replace(
+    /"(?:[^"\\]|\\.)*"|\{\{\s*([^{}]+?)\s*\}\}/g,
+    (whole, name: string | undefined) => {
+      if (name === undefined) return whole;
+      names.push(name);
+      return `"\\u0000${names.length - 1}"`;
+    }
+  );
+  try {
+    JSON.parse(data);
+    for (const [place, span] of locateJson(data)) {
+      const n = /^"\\u0000(\d+)"$/.exec(data.slice(span.start, span.end));
+      if (n) at.set(place, names[Number(n[1])]!);
+    }
+    if (at.size !== names.length) return asIs;
+    const filled = data.replace(/"\\u0000\d+"/g, "0");
+    return {
+      parsed: {
+        ...parsed,
+        data: filled,
+        ...(typeof parsed.data_raw === "string" && { data_raw: filled }),
+      },
+      names: at,
+    };
+  } catch {
+    return asIs;
+  }
+}
+
+const hasJsonBody = (parsed: ParsedCurl): boolean => {
+  try {
+    JSON.parse(bodyText(parsed.data));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * `{{names}}` that stand for a whole value get a source: Postman's own ones are new each run, a value the script
  * signs is made by the user's code, and any other is a setting or a secret that has to be set.
@@ -106,10 +175,26 @@ function resolvePlaceholders(
   imported: ImportedDesign,
   captured: ReadonlySet<string>
 ): ParsedCurl {
-  let out = parsed;
+  const secrets = (imported.secrets ?? []).filter((s) => s.value.length >= 4);
+  // A secret in the address becomes a variable part of it.
+  const addressed = secrets.reduce((now, { name, value }) => {
+    const part = pathParts(now).find((p) => !p.name && p.value === value);
+    return part ? namePathPart(now, part.index, linkName(name)) : now;
+  }, pathVariables(parsed));
+  const { parsed: filled, names } = numbersFor(addressed);
+  let out = filled;
   const sources: Record<Place, Source> = { ...parsed.test_design?.sources };
   const signs = new Set((imported.signs ?? []).map((s) => s.toLowerCase()));
-  for (const p of listPlaces(parsed)) {
+  for (const p of listPlaces(filled)) {
+    const bare = names.get(p.place);
+    if (bare !== undefined) {
+      sources[p.place] = DYNAMIC[bare]?.source ?? {
+        kind: p.secret || isSecretName(bare) ? "secret" : "setting",
+        name: settingName(bare),
+        ...(!(p.secret || isSecretName(bare)) && { required: true }),
+      };
+      continue;
+    }
     if (p.type === "object" || p.type === "list" || p.type === "file") continue;
     const text = placeText(p.json);
     if (p.kind === "header" && signs.has(p.label.toLowerCase())) {
@@ -117,6 +202,11 @@ function resolvePlaceholders(
       continue;
     }
     const bearer = /^(Bearer |Basic |Token )(\{\{[^{}]+\}\})$/i.exec(text);
+    const secret = secrets.find((s) => text.includes(s.value));
+    if (secret && !p.secret) {
+      sources[p.place] = { kind: "secret", name: settingName(secret.name) };
+      continue;
+    }
     const name = WHOLE.exec(bearer ? bearer[2]! : text)?.[1];
     if (!name || captured.has(name)) continue;
     const dynamic = DYNAMIC[name];
@@ -190,8 +280,16 @@ export function flowFromStored(
   name: string,
   items: ReadonlyArray<{ id: string; parsed: ParsedCurl; stored?: ImportedDesign["stored"] }>
 ): Flow | null {
+  const stored = new Set(items.flatMap((i) => (i.stored ?? []).map((s) => s.name)));
   const uses = items.map(({ parsed }) =>
     listPlaces(parsed).flatMap((p) => {
+      // A name without quotes in a JSON body became a setting of its own.
+      const source = parsed.test_design?.sources?.[p.place];
+      const bare =
+        p.type === "number" &&
+        (source?.kind === "setting" || source?.kind === "secret") &&
+        [...stored].find((name) => settingName(name) === source.name);
+      if (bare) return [{ place: p.place, name: bare, before: "", after: "" }];
       if (p.type !== "text") return [];
       const text = placeText(p.json);
       const found = [...text.matchAll(PLACEHOLDER)];
