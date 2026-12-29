@@ -143,6 +143,65 @@ describe("splitCurlCommands", () => {
     expect(parseCurl(one).data).toBe("Run:\ncurl -H 'X: 1' https://b.example.com");
   });
 
+  const TWO = "curl https://b.example.com/y\ncurl https://c.example.com/z";
+  const urls = (text: string) =>
+    splitCurlCommands(text).map((p) => parseCurl(p).base_url + parseCurl(p).endpoint);
+
+  it.each([
+    ["TOKEN=$(curl -s https://a.example.com/x -d 'u=1' | jq -r .token)"],
+    ['TOKEN="$(curl -s https://a.example.com/x)"'],
+    ["docker run --rm curlimages/curl https://a.example.com/x"],
+    ["Please run curl https://a.example.com/x"],
+    ["if curl -sf https://a.example.com/x; then"],
+    ["(curl https://a.example.com/x)"],
+    ["curl https://a.example.com/x # curl one"],
+    ["\u200bcurl https://a.example.com/x"],
+    ["PS C:\\> irm https://a.example.com/x"],
+  ])("loses no request to %j above or between two others", (line) => {
+    const [a, b, c] = [
+      "https://a.example.com/x",
+      "https://b.example.com/y",
+      "https://c.example.com/z",
+    ];
+    expect(urls(line)).toEqual([a]);
+    expect(urls(`${line}\n${TWO}`)).toEqual([a, b, c]);
+    expect(urls(TWO.replace("\n", `\n${line}\n`))).toEqual([b, a, c]);
+  });
+
+  it("reads the arguments of a command above the others, and shows one it cannot read", () => {
+    expect(urls(`https://a.example.com/x -H 'a: b'\n${TWO}`)).toHaveLength(3);
+    expect(splitCurlCommands(`HOST=https://a.example.com curl $HOST/x\n${TWO}`)).toHaveLength(3);
+  });
+
+  it.each([
+    ["Here are my curl commands:"],
+    ["cURL commands:"],
+    ["See https://docs.example.com for more"],
+    ['export API="https://a.example.com"'],
+    ["---"],
+    ["- then this:"],
+    ["don't"],
+    ["fi"],
+  ])("takes the line %j for a note", (line) => {
+    expect(splitCurlCommands(`${line}\n${TWO}`)).toEqual(TWO.split("\n"));
+    expect(splitCurlCommands(TWO.replace("\n", `\n${line}\n`))).toEqual(TWO.split("\n"));
+  });
+
+  it("keeps a value that holds a curl line whole when every quote closes", () => {
+    for (const one of [
+      `curl https://a.example.com -d '{"cmd":"\ncurl -u '"$U"' https://b.example.com"}'`,
+      "curl https://a.example.com -d 'x\ncurl '",
+      "curl https://a.example.com\n-A curl",
+    ])
+      expect(splitCurlCommands(one)).toEqual([one]);
+  });
+
+  it("ends a Windows value at its quote when it ends in a backslash", () => {
+    const one = (host: string) =>
+      `curl ^"https://${host}.example.com^" ^\n  -H ^"X-Dir: C:^\\^\\dir^\\^\\^"`;
+    expect(splitCurlCommands(`${one("a")}\n${one("b")}`)).toEqual([one("a"), one("b")]);
+  });
+
   it("keeps curl and PowerShell commands of one text apart", () => {
     const pieces = splitCurlCommands(
       `curl https://a.example.com\ncurl https://b.example.com\nInvoke-WebRequest -Uri "https://c.example.com"`
@@ -179,6 +238,12 @@ describe("splitCurlCommands", () => {
         `curl https://a.example.com${" ".repeat(100_000)}\n${" ".repeat(100_000)}curl https://b.example.com`
       )
     ).toHaveLength(2);
+    parseCurl(
+      `${Array.from({ length: 200 }, (_, i) => `V${i}=${i}`).join("; ")}; echo go; curl https://a.example.com`
+    );
+    splitCurlCommands(
+      `curl https://a.example.com -d '${"; ".repeat(30_000)}'\ncurl https://b.example.com`
+    );
     expect(performance.now() - start).toBeLessThan(1500);
   });
 });
@@ -198,6 +263,9 @@ describe("what a command may start with", () => {
     "docker run --rm curlimages/curl https://example.com",
     "kubectl exec pod-1 -- curl https://example.com",
     "1. curl https://example.com",
+    "\u200bcurl https://example.com",
+    "PS C:\\Users\\me> Invoke-RestMethod https://example.com",
+    'export API="https://x.example.com"\ncurl https://example.com',
     "```\ncurl https://example.com\n```",
     "curl\u00a0https://example.com",
     "https://example.com -H 'a: b'",
