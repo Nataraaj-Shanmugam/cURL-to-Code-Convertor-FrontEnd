@@ -20,6 +20,7 @@ import {
   resolveEditorRestore,
   saveEditorState,
 } from '@/lib/utils/editorStorage';
+import { parseCurl } from '@/lib/curl/parser';
 import { redactBatchSnapshot } from '@/lib/utils/batchStorage';
 import { forgetAllLiveRequests } from '@/lib/utils/liveRequestStore';
 import type { ParsedCurl } from '@/types/curl';
@@ -243,12 +244,25 @@ describe('a secret given to the command as NAME=value (3.2.1)', () => {
     `#curl 'https://a.example.com/x?v=1&token=fake-token-1' -H 'Authorization: Bearer fake-token-2' -H 'x-id: keep'\ncurl https://a.example.com`,
     `ssh box "curl -s 'https://a.example.com/x?v=1&api_key=fake-token-1' -H 'Authorization: Bearer fake-token-2' -H 'x-id: keep'"`,
     `curl https://a.example.com -H 'x-id: keep'\nDB_PASSWORD=fake-token-1 node app.js; API_KEY='fake-token-2'`,
+    `curl https://a.example.com -H 'x-id: keep' --data-raw $'password=fake-token-1\\u0021&user=bob' --oauth2-bearer $'fake-token-2'`,
+    `curl https://a.example.com -H $'Authorization: Bearer fake-token-1\\'x' -H 'x-id: keep'\nexport API_KEY='fake-token-2'`,
     `curl https://a.example.com -b $'x-id=keep; session=fake-token-1' -u $'bob:fake-token-2'`,
   ])('%s', (text) => {
     const redacted = redactCurlString(text);
     expect(redacted).not.toMatch(/fake-token/);
     expect(redacted).toContain('keep');
     expect(redactCurlString(redacted)).toBe(redacted);
+  });
+
+  it.each([
+    `$token = "fake-token-1"\nInvoke-RestMethod -Uri "https://a.example.com/x" -Headers @{ Authorization = "Bearer $token" }`,
+    `$token = "fake-token-1"\ncurl.exe https://a.example.com/x -H "Authorization: Bearer $token"`,
+    `$apiKey = "fake-token-1"\ncurl.exe https://a.example.com/x -H "X-Api-Key: $apiKey"`,
+    `API_KEY=fake-token-1\ncurl https://a.example.com/x -H "X-Api-Key: $API_KEY"`,
+  ])('hides a variable the request uses, with the parsed request at hand: %s', (command) => {
+    const redacted = redactCurlForRequest(command, parseCurl(command));
+    expect(redacted).not.toContain('fake-token-1');
+    expect(redacted).toContain('https://a.example.com/x');
   });
 
   it("reads Chrome's Windows copy as it did", () => {

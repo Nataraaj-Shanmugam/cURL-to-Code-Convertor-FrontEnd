@@ -197,6 +197,7 @@ describe("splitCurlCommands", () => {
     ["diff <(curl -s https://a.example.com/x) <(curl -s https://b.example.com/y)"],
     ["A=$(curl https://a.example.com/x); B=$(curl https://b.example.com/y)"],
     ["(curl https://a.example.com/x && curl https://b.example.com/y)"],
+    ["curl https://a.example.com/x && \\\n  curl https://b.example.com/y"],
   ])("finds both commands of %j", (line) => {
     const both = ["https://a.example.com/x", "https://b.example.com/y"];
     expect(urls(line)).toEqual(both);
@@ -319,6 +320,8 @@ describe("what a command may start with", () => {
     "docker run --rm curlimages/curl https://example.com",
     "kubectl exec pod-1 -- curl https://example.com",
     "1. curl https://example.com",
+    "# Usage: curl https://example.com",
+    "REM curl https://example.com",
     "\u200bcurl https://example.com",
     "PS C:\\Users\\me> Invoke-RestMethod https://example.com",
     'export API="https://x.example.com"\ncurl https://example.com',

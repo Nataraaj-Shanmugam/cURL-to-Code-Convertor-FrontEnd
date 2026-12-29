@@ -339,9 +339,10 @@ function scan(text: string, quoteMissing: boolean): Piece[] | null {
       pos++;
     } else if (ch === "\\" || ch === "^" || ch === "`") {
       // An escaped character, or a line continuation.
+      // After && it keeps the place for a command: curl a && \⏎ curl b.
+      if (!/[\r\n]/.test(text[pos + 1] ?? "")) fresh = null;
       if (cmd && ch === "^" && text[pos + 1] === '"') pos += 1;
       else pos += text[pos + 1] === "\r" ? 3 : 2;
-      fresh = null;
     } else {
       if (ch === "\n") fresh = "line";
       else if (ch === ";" || ch === "&" || ch === "|") fresh = "same";
@@ -463,7 +464,10 @@ export function commandText(text: string): string | null {
       /;[ \t]*(?:then|do|(?:fi|done|\})[ \t;]*)?\s*$/,
       ""
     );
-  return PS_LINE.test(text) ? text : null;
+  if (PS_LINE.test(text)) return text;
+  // Nothing but a comment: the command in it ("# Usage: curl ...").
+  const comment = /^(?:#+|::|rem(?=[ \t]))[ \t]*(?=\S)/i.exec(rest)?.[0];
+  return comment && /curl/i.test(rest) ? commandText(rest.slice(comment.length)) : null;
 }
 
 /** The program a text starts with, for the message that it isn't curl. Empty when it is not a plain name. */

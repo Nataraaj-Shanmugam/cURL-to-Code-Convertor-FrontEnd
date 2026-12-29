@@ -617,14 +617,16 @@ function redactSecretContainers(
 }
 
 const ARG_START = String.raw`(?:^|[\s;&|])`;
-const QUOTED_OR_BARE = String.raw`(?:'([^']*)'|"((?:[^"\\]|\\.)*)"|((?!\^)(?:[^\s'"\\]|\\.)+))`;
+/** The $ of $'...', bash's quotes with escapes, which goes with what stands before the value. */
+const ANSI_MARK = String.raw`(?:\$(?='))?`;
+const QUOTED_OR_BARE = String.raw`(?:'((?<=\$')(?:[^'\\]|\\.)*|(?<!\$')[^']*)'|"((?:[^"\\]|\\.)*)"|((?!\^)(?:[^\s'"\\]|\\.)+))`;
 /**
  * A text that runs into a line break or another flag (`-H 'A: b -H 'X-Api-Key: k'`) is a quote the user never
  * closed, not one argument: the "closing" quote is the next argument's opening one.
  */
 const ARG_RUN_ON = String.raw`\r?\n|\s-{1,2}[A-Za-z]`;
 const ARG_END = String.raw`(?=[ \t]|\r?\n|$)`;
-const QUOTED_HEADER = String.raw`(?:'((?:(?!${ARG_RUN_ON})[^'])*|[^'\r\n]*(?='${ARG_END}))'|"((?:(?!${ARG_RUN_ON})(?:[^"\\]|\\.))*|(?:[^"\\\r\n]|\\.)*(?="${ARG_END}))")`;
+const QUOTED_HEADER = String.raw`(?:'((?<=\$')(?:[^'\\\r\n]|\\.)*(?=')|(?:(?!${ARG_RUN_ON})[^'])*|[^'\r\n]*(?='${ARG_END}))'|"((?:(?!${ARG_RUN_ON})(?:[^"\\]|\\.))*|(?:[^"\\\r\n]|\\.)*(?="${ARG_END}))")`;
 
 /** Re-emits a matched shell argument with `inner` swapped in, keeping its original quoting. */
 function rebuildArg(
@@ -902,7 +904,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
 
   // curl -b / --cookie (short form may be attached: -bsid=x)
   out = out.replace(
-    new RegExp(`(${ARG_START}(?:-b(?:\\s+|=)?|--cookie(?:\\s+|=)))${QUOTED_OR_BARE}`, "g"),
+    new RegExp(`(${ARG_START}(?:-b(?:\\s+|=)?|--cookie(?:\\s+|=))${ANSI_MARK})${QUOTED_OR_BARE}`, "g"),
     (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
       const inner = single ?? double ?? bare ?? "";
       if (!inner.includes("=")) return m; // a cookie jar file name
@@ -912,7 +914,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
 
   // curl -x / --proxy `user:pass@host` (curl takes it with or without a scheme)
   out = out.replace(
-    new RegExp(`(${ARG_START}(?:-x(?:\\s+|=)?|--proxy(?:\\s+|=)))${QUOTED_OR_BARE}`, "g"),
+    new RegExp(`(${ARG_START}(?:-x(?:\\s+|=)?|--proxy(?:\\s+|=))${ANSI_MARK})${QUOTED_OR_BARE}`, "g"),
     (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
       const inner = single ?? double ?? bare ?? "";
       const next = redactProxyString(inner, opts);
@@ -923,7 +925,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // curl -u / --user / --proxy-user (short forms may be attached: -ubob:pw)
   out = out.replace(
     new RegExp(
-      `(${ARG_START}(?:-[uU](?:\\s+|=)?|--user(?:\\s+|=)|--proxy-user(?:\\s+|=)))${QUOTED_OR_BARE}`,
+      `(${ARG_START}(?:-[uU](?:\\s+|=)?|--user(?:\\s+|=)|--proxy-user(?:\\s+|=))${ANSI_MARK})${QUOTED_OR_BARE}`,
       "g"
     ),
     (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
@@ -941,7 +943,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // curl --oauth2-bearer / --pass / --proxy-pass
   out = out.replace(
     new RegExp(
-      `(${ARG_START}(?:--oauth2-bearer|--pass|--proxy-pass)(?:\\s+|=))${QUOTED_OR_BARE}`,
+      `(${ARG_START}(?:--oauth2-bearer|--pass|--proxy-pass)(?:\\s+|=)${ANSI_MARK})${QUOTED_OR_BARE}`,
       "g"
     ),
     (_m: string, prefix: string, single?: string, double?: string, bare?: string) =>
@@ -951,7 +953,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // curl -E / --cert / --proxy-cert `file:password` (-E may be attached; `-ErrorAction` has no colon)
   out = out.replace(
     new RegExp(
-      `(${ARG_START}(?:-E(?:\\s+|=)?|--cert(?:\\s+|=)|--proxy-cert(?:\\s+|=)))${QUOTED_OR_BARE}`,
+      `(${ARG_START}(?:-E(?:\\s+|=)?|--cert(?:\\s+|=)|--proxy-cert(?:\\s+|=))${ANSI_MARK})${QUOTED_OR_BARE}`,
       "g"
     ),
     (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
@@ -963,7 +965,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
 
   // curl --url-query `name=value` / --variable `name=value`
   out = out.replace(
-    new RegExp(`(${ARG_START}(--url-query|--variable)(?:\\s+|=))${QUOTED_OR_BARE}`, "g"),
+    new RegExp(`(${ARG_START}(--url-query|--variable)(?:\\s+|=)${ANSI_MARK})${QUOTED_OR_BARE}`, "g"),
     (m: string, prefix: string, flag: string, single?: string, double?: string, bare?: string) => {
       const inner = single ?? double ?? bare ?? "";
       const next =
@@ -976,7 +978,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // literal pairs below)
   out = out.replace(
     new RegExp(
-      `(${ARG_START}(?:-d|--data|--data-raw|--data-binary|--data-ascii|--data-urlencode|--json|-F|--form|--form-string)(?:\\s+|=))${QUOTED_OR_BARE}`,
+      `(${ARG_START}(?:-d|--data|--data-raw|--data-binary|--data-ascii|--data-urlencode|--json|-F|--form|--form-string)(?:\\s+|=)${ANSI_MARK})${QUOTED_OR_BARE}`,
       "g"
     ),
     (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
@@ -1101,10 +1103,10 @@ const LATER_ASSIGNMENT = new RegExp(
   "g"
 );
 /** ${TOKEN:-abc}, and ConvertTo-SecureString "abc". */
-const DEFAULT_VALUE = /(\$\{([A-Za-z_]\w*):?[-=])([^}\n]+)(?=\})/g;
+const DEFAULT_VALUE = /(\$\{([A-Za-z_]\w*):?[-=])([^}\n$]+)(?=\})/g;
 const SECURE_STRING = /(ConvertTo-SecureString\s+(?:-String\s+)?(["']))([^"'\n]+)(?=\2)/gi;
-/** A value taken from somewhere else: $TOKEN, "${TOKEN}", $(command), $env:TOKEN. */
-const VARIABLE = /^"?\$(?:\w+(?::\w+)?"?$|\{[^}]*\}"?$|\()/;
+/** A value taken from somewhere else: $TOKEN, "${TOKEN}", $(command), `command`, $env:TOKEN. */
+const VARIABLE = /^"?(?:`|\$(?:\w+(?::\w+)?"?$|\{[^}]*\}"?$|\())/;
 
 /** Secrets assigned to a name: in what stands before a command, or in the lines of a script after it. */
 function redactAssignments(text: string, opts: RedactOptions, later = false): string {
@@ -1138,21 +1140,16 @@ function redactAssignments(text: string, opts: RedactOptions, later = false): st
     .replace(later ? LATER_ASSIGNMENT : LEAD_ASSIGNMENT, assignment);
 }
 
-const ANSI_COOKIE = /((?:-b|--cookie)[ \t=]*\$')((?:\\.|[^'\\])+)(?=')/g;
-const ANSI_USER = /((?:-u|--user|--proxy-user)[ \t=]*\$')((?:\\.|[^'\\:])+)(?::((?:\\.|[^'\\])*))?(?=')/g;
-
 /** Redacts a raw cURL command, or a text with several and lines of a script between them. */
 export function redactCurlString(curl: string, opts: RedactOptions = {}): string {
-  const sub = makeSub(opts);
-  // $'...' as bash and Chrome write a value with special characters. Then by pattern; the rest only adds to it.
-  const text = redactText(
-    curl
-      .replace(ANSI_COOKIE, (_m, flag: string, value: string) => flag + redactCookieString(value, opts))
-      .replace(ANSI_USER, (_m, flag: string, user: string, password?: string) =>
-        password === undefined ? flag + sub(user) : `${flag}${sub(user)}:${sub(password)}`
-      ),
-    opts
-  );
+  // By pattern first: what follows only adds to it. Known values last: "Bearer $token" makes $token one, and
+  // without its name $token = "abc" would stay.
+  const { knownSecrets, ...patterns } = opts;
+  const redacted = redactAroundCommands(redactText(curl, patterns), patterns);
+  return knownSecrets?.length ? redactText(redacted, opts) : redacted;
+}
+
+function redactAroundCommands(text: string, opts: RedactOptions): string {
   const pieces = findCommands(text);
   if (!pieces.length) return /^\s*[-"'^]/.test(text) ? text : redactAssignments(text, opts);
   let out = "";
