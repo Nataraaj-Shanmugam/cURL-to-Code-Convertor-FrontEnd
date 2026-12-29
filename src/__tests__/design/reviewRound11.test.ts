@@ -158,6 +158,15 @@ describe('the environments of "My framework"', () => {
     const { files } = await make("python-pytest");
     expect(files.find((f) => f.name === "conftest.py")!.path).toBe("tests/api/conftest.py");
     expect(files.find((f) => f.name === "README.md")!.content).toContain("`conftest.py`");
+    const plain = await generateSuite(
+      suiteJob([item("users", parsed)], emptySuite("s"), {
+        ...DEFAULT_SUITE_SETTINGS,
+        target: "python-pytest",
+      })
+    );
+    expect(plain.files.map((f) => f.path)).toEqual(
+      expect.arrayContaining(["conftest.py", "tests/test_api.py"])
+    );
   });
 });
 

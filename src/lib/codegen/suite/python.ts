@@ -95,7 +95,10 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
     if (flags.has("signed")) flags.add("ownSigned");
   }
   let captures = new Map<string, { name: string; text: boolean }>();
-  const folder = framework?.location.trim().replace(/^\.?\/+|\/+$/g, "") || "tests/api";
+  // Beside the user's own tests and not among them: a conftest.py goes with these.
+  const folder = framework
+    ? framework.location.trim().replace(/^\.?\/+|\/+$/g, "") || "tests/api"
+    : "tests";
   const sender = "send";
   /** "My framework": the user's own fixture, and where the files go in their project. */
   const client = framework && (framework.client.trim() || "api_client");
