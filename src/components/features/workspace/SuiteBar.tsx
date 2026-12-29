@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { forwardRef, type ReactNode } from "react";
 import {
   BookOpenCheck,
   Code,
@@ -36,13 +36,10 @@ interface SuiteBarProps {
 }
 
 /** What belongs to the whole suite. With one request it is a slim strip over today's editor. */
-export default function SuiteBar({
-  stops,
-  onOpenFile,
-  suite,
-  blocked,
-  blockedNoteId,
-}: SuiteBarProps) {
+const SuiteBar = forwardRef<HTMLDivElement, SuiteBarProps>(function SuiteBar(
+  { stops, onOpenFile, suite, blocked, blockedNoteId },
+  ref
+) {
   const { workspace, open } = useWorkspaceApi()!;
   const { items, canUndo, canRedo, undo, redo, setSuite } = workspace;
   const flows = workspace.suite.flows.length;
@@ -95,9 +92,12 @@ export default function SuiteBar({
 
   return (
     <div
+      ref={ref}
       role="toolbar"
       aria-label="Suite"
-      className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border bg-gradient-to-r from-primary/10 via-card to-card p-1.5 shadow-sm"
+      className={`flex shrink-0 flex-wrap items-center gap-2 rounded-lg border bg-card bg-gradient-to-r from-primary/10 via-card to-card p-1.5 ${
+        suite ? "shadow-md md:sticky md:top-[4.5rem] md:z-20" : "shadow-sm"
+      }`}
     >
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary shadow-inner">
         <Layers className="h-4 w-4" aria-hidden="true" />
@@ -246,4 +246,6 @@ export default function SuiteBar({
       </div>
     </div>
   );
-}
+});
+
+export default SuiteBar;

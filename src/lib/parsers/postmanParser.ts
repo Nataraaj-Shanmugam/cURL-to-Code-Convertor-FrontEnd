@@ -563,8 +563,8 @@ function repeatedPasswords(request: PostmanRequest | string): string[] {
   const text = JSON.stringify(once);
   const names = new Set<string>();
   for (const place of [
-    /"([\w-]{1,60})\\*"\s*:\s*\\*"\{\{([^{}"]+)\}\}\\*"/g,
-    /"key":"([\w-]{1,60})","value":"\{\{([^{}"]+)\}\}"/g,
+    /"([\w\-.[\]]{1,60})\\*"\s*:\s*\\*"\{\{([^{}"]+)\}\}\\*"/g,
+    /"key":"([\w\-.[\]]{1,60})","value":"\{\{([^{}"]+)\}\}"/g,
   ])
     for (const [, key, name] of text.matchAll(place))
       if (/pass|pwd|secret/i.test(key!) && isSecretName(key!)) names.add(name!);

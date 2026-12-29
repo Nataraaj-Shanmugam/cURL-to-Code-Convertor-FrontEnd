@@ -77,9 +77,20 @@ export function useWorkspacePage(
     initial.settings ?? null
   );
   const [saved, setSaved] = useState(doc);
-  /** A field holds typed text that is not in the request yet. */
-  const [pending, setPending] = useState(false);
-  const dirty = pending || !sameDoc(doc, saved);
+  /** The requests with a field that holds typed text which is not in them yet. */
+  const [pending, setPendingIds] = useState<ReadonlySet<string>>(new Set());
+  const setPending = useCallback(
+    (id: string, on: boolean) =>
+      setPendingIds((prev) => {
+        if (prev.has(id) === on) return prev;
+        const next = new Set(prev);
+        if (on) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+    []
+  );
+  const dirty = pending.size > 0 || !sameDoc(doc, saved);
   const { drafted, setDraft } = useDrafts(doc);
 
   const latest = useRef({ save, copy: { ...drafted, selectedId, settings } });

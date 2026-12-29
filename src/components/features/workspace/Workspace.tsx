@@ -67,7 +67,7 @@ export interface WorkspaceProps {
   loading: ReactNode;
   onBack: () => void;
   onActivity?: () => void;
-  onPendingChange: (pending: boolean) => void;
+  onPendingChange: (id: string, pending: boolean) => void;
   /** The suite with the values typed in open boxes: what code and files are made of. */
   drafted: WorkspaceDoc;
   onDraft: (id: string, parsed: ParsedCurl | null) => void;
@@ -264,6 +264,23 @@ export default function Workspace({
     [previewOpen]
   );
 
+  // The bar stays on top while the page scrolls; what sticks below it starts where the bar ends.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const page = pageRef.current;
+    const bar = barRef.current;
+    if (!page || !bar || !many || typeof ResizeObserver === "undefined") return;
+    const measure = () => page.style.setProperty("--suite-bar", `${bar.offsetHeight + 4}px`);
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    measure();
+    return () => {
+      observer.disconnect();
+      page.style.removeProperty("--suite-bar");
+    };
+  }, [many]);
+
   const shown = (kind: Panel["kind"]) => panel?.kind === kind;
   const close = useCallback((open: boolean) => !open && setPanel(null), []);
   // The Generate dialog keeps its settings and result between openings.
@@ -303,9 +320,8 @@ export default function Workspace({
       <EditorShell className={wide && previewOpen ? "max-w-[96rem]" : undefined}>
         <div
           {...drop}
-          className={`relative ${
-            many ? "flex flex-col gap-3" : "space-y-3"
-          }`}
+          ref={pageRef}
+          className={`relative ${many ? "flex flex-col gap-3" : "space-y-3"}`}
         >
           {dropping && (
             <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/80 text-lg font-semibold text-primary shadow-2xl backdrop-blur-sm">
@@ -314,18 +330,20 @@ export default function Workspace({
           )}
           {banner && <div className="shrink-0">{banner}</div>}
           <SuiteBar
+            ref={barRef}
             stops={stops.length}
             suite={many}
             blocked={retype > 0}
             blockedNoteId={retypeNoteId}
             onOpenFile={() => setImporting({})}
           />
-          {many ? (
-            // The page is what scrolls: the editor is as long as it is, and the list stays in view beside it.
-            <div className="flex flex-col md:flex-row md:items-start">
+          {/* The page is what scrolls: the editor is as long as it is, and the list stays in view beside it. One tree
+              for one request and several, so an open box keeps what is typed in it when that changes. */}
+          <div className={many ? "flex flex-col md:flex-row md:items-start" : undefined}>
+            {many && (
               <div
                 data-testid="batch-request-list"
-                className="flex w-full shrink-0 flex-col overflow-hidden rounded-lg border bg-muted/20 shadow-sm md:sticky md:top-20 md:max-h-[calc(100vh-6rem)] md:w-72"
+                className="flex w-full shrink-0 flex-col overflow-hidden rounded-lg border bg-muted/20 shadow-sm md:sticky md:top-[calc(5rem+var(--suite-bar,0px))] md:max-h-[calc(100vh-6rem-var(--suite-bar,0px))] md:w-72"
               >
                 {retype > 0 && (
                   <p
@@ -403,16 +421,14 @@ export default function Workspace({
                   <BulkActions ticked={ticked} onClear={() => setTicked(new Set())} />
                 )}
               </div>
-              <div
-                data-testid="batch-editor-panel"
-                className="w-full min-w-0 flex-1 pt-4 md:pl-4 md:pt-0"
-              >
-                {editors}
-              </div>
+            )}
+            <div
+              data-testid={many ? "batch-editor-panel" : undefined}
+              className={many ? "w-full min-w-0 flex-1 pt-4 md:pl-4 md:pt-0" : undefined}
+            >
+              {editors}
             </div>
-          ) : (
-            editors
-          )}
+          </div>
         </div>
       </EditorShell>
 
@@ -487,7 +503,7 @@ interface SuiteEditorProps {
   persistence?: PersistenceNote;
   onBack?: () => void;
   onActivity?: () => void;
-  onPendingChange: (pending: boolean) => void;
+  onPendingChange: (id: string, pending: boolean) => void;
   onDraft: (id: string, parsed: ParsedCurl | null) => void;
   /** The suite as the open boxes have it, for Generate. */
   draftedApi: WorkspaceApi;
@@ -532,8 +548,18 @@ function SuiteEditor({
     },
     [id, onDraft, onActivity]
   );
+  const onDirtyChange = useCallback(
+    (pending: boolean) => onPendingChange(id, pending),
+    [id, onPendingChange]
+  );
   // What was typed goes with the boxes it was typed in.
-  useEffect(() => () => onDraft(id, null), [id, onDraft]);
+  useEffect(
+    () => () => {
+      onDraft(id, null);
+      onPendingChange(id, false);
+    },
+    [id, onDraft, onPendingChange]
+  );
   const generate = useCallback(
     (props: { open: boolean; onOpenChange: (open: boolean) => void }) => (
       <WorkspaceContext.Provider value={draftedApi}>
@@ -552,7 +578,7 @@ function SuiteEditor({
       persistence={persistence}
       onBack={onBack}
       onChange={onChange}
-      onDirtyChange={onPendingChange}
+      onDirtyChange={onDirtyChange}
       livePreview={livePreview}
       quietGenerate={many}
       tab={tab}

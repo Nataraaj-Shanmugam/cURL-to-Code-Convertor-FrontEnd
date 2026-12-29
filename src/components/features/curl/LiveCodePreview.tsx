@@ -109,7 +109,7 @@ export default function LiveCodePreview({
   return (
     <section
       aria-labelledby={headingId}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-sm lg:sticky lg:top-20 lg:h-[calc(100vh-7rem)]"
+      className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-sm lg:sticky lg:top-[calc(5rem+var(--suite-bar,0px))] lg:h-[calc(100vh-7rem-var(--suite-bar,0px))]"
     >
       <div className="flex items-center justify-between gap-2">
         <Heading id={headingId} className="text-base font-semibold">

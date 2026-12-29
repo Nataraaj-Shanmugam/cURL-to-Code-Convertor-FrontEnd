@@ -110,7 +110,6 @@ export default function GenerateDialog({
           ...(name && methodNameOf(parsed, 0) !== deriveMethodName(parsed, 0)
             ? { methodName: methodNameOf(parsed, 0) }
             : {}),
-          ...(status?.length ? { statusCode: String(status[0]) } : {}),
         }}
       />
     );

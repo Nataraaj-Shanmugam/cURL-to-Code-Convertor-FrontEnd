@@ -8,10 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  COMMANDS,
-  included,
-} from "@/lib/design/generateSettings";
+import { COMMANDS, included } from "@/lib/design/generateSettings";
 import { readyList, readySummary } from "@/lib/design/ready";
 import { suiteSecrets, suiteSettings } from "@/lib/design/settings";
 import { useTargetChoice } from "@/lib/codegen/targetChoice";
@@ -19,11 +16,7 @@ import ReadyLines from "./ReadyLines";
 import { useWorkspaceApi } from "./WorkspaceContext";
 
 /** What is still needed before the tests run, without generating them. */
-export default function ReadyDialog({
-  onOpenChange,
-}: {
-  onOpenChange: (open: boolean) => void;
-}) {
+export default function ReadyDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
   const { workspace, goTo } = useWorkspaceApi()!;
   const { items, suite } = workspace;
   const target = useTargetChoice();

@@ -254,7 +254,10 @@ test.describe("Batch journeys", () => {
       .evaluate((el) =>
         [el, ...el.querySelectorAll("*")].filter(
           (e) =>
-            /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1
+            // The live code beside the editor scrolls in its own box, as it does for one request.
+            !e.closest("section")?.querySelector('[aria-label="Hide live code"]') &&
+            /auto|scroll/.test(getComputedStyle(e).overflowY) &&
+            e.scrollHeight > e.clientHeight + 1
         ).length
       );
     expect(scrollers).toBe(0);

@@ -64,7 +64,9 @@ const syncDataRaw = (original: ParsedCurl, current: ParsedCurl | undefined, next
 
 /** The next working copy as the editor keeps it: its address in step with its parts, its cases and checks moved along. */
 export const settleEdit = (original: ParsedCurl, current: ParsedCurl | undefined, next: ParsedCurl): ParsedCurl => {
-  const synced = syncDataRaw(original, current, current ? syncRequestUrl(current, syncPath(current, next)) : next);
+  // Twice: a whole address typed as the endpoint has a path of its own once it is split.
+  const addressed = current ? syncPath(current, syncRequestUrl(current, syncPath(current, next))) : next;
+  const synced = syncDataRaw(original, current, addressed);
   return current ? followEdit(current, synced) : synced;
 };
 

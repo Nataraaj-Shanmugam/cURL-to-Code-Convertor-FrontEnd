@@ -51,7 +51,7 @@ describe("Data cases", () => {
     tick("Vary amount");
     press("zero should work for amount");
     press("below zero should be rejected for amount");
-    press("Don't offer as text for amount again");
+    press("hide as text: don't offer it for amount again");
     expect(cases(world).fields[0]).toMatchObject({
       good: [{ value: { json: "0" } }],
       bad: [{ value: { json: "-1" }, label: "below zero" }],

@@ -331,7 +331,7 @@ export function FieldValues({ parsed, onChange, field }: CaseFieldsProps & { fie
                 <button
                   type="button"
                   className={`${PLACE} text-[10px] text-muted-foreground hover:bg-muted`}
-                  aria-label={`Don't offer ${text} for ${label} again`}
+                  aria-label={`hide ${text}: don't offer it for ${label} again`}
                   title="Don't offer this again"
                   onClick={() => edit((f) => dismissValue(f, value))}
                 >

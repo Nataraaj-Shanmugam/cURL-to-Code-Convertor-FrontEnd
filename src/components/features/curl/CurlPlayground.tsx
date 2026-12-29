@@ -21,6 +21,7 @@ import ImportDialog from "@/components/features/import/ImportDialog";
 import { readCommands, splitCommands, withEnvironment, type Incoming, type SourceCommand } from "@/lib/design/incoming";
 import { isTargetId } from "@/lib/codegen/targets/info";
 import { setTargetChoice } from "@/lib/codegen/targetChoice";
+import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import { emptySuite } from "@/lib/design/defaults";
 import type { ImportedEnvironment } from "@/types/import";
 import { splitCurlCommands } from "@/lib/curl/commands";
@@ -41,6 +42,24 @@ type Entry = {
 };
 function createEntry(value = "", from?: Entry["from"]): Entry {
   return { id: nextId++, value, ...(from && { from }) };
+}
+
+/**
+ * Another command pasted over an imported one: its name, cases and checks belong to the request that is gone. A change
+ * of a part, or a new body for the same address, keeps them.
+ */
+function isOtherCommand({ value: before, from }: Entry, now: string): boolean {
+  if (!from) return false;
+  const most = Math.min(before.length, now.length);
+  let same = 0;
+  while (same < most && before[same] === now[same]) same++;
+  let tail = 0;
+  while (tail < most - same && before[before.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+  if ((same + tail) * 2 >= before.length) return false;
+  const a = parseCurlCommand(before);
+  const b = parseCurlCommand(now);
+  if (!a.ok || !b.ok) return true;
+  return a.parsed.base_url !== b.parsed.base_url || a.parsed.endpoint !== b.parsed.endpoint;
 }
 
 const lineCount = (text: string) => text.split("\n").length;
@@ -145,10 +164,11 @@ function CurlPlayground() {
   );
   // An imported environment fills the suite's own table of settings.
   const environmentRef = useRef<ImportedEnvironment | null>(draft.environment ?? null);
-  useEffect(
-    () => savePlaygroundDraft({ boxes: entries, environment: environmentRef.current }),
-    [entries]
-  );
+  useEffect(() => {
+    // The environment belongs to the imported commands and goes with the last of them.
+    if (!entries.some((e) => e.from)) environmentRef.current = null;
+    savePlaygroundDraft({ boxes: entries, environment: environmentRef.current });
+  }, [entries]);
   const [showExamples, setShowExamples] = useState(false);
   // The box being worked in: last clicked, typed in, added, or filled by a pick. Examples go there.
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -267,7 +287,9 @@ function CurlPlayground() {
 
   const updateEntry = (id: number, value: string) => {
     setEntries((prev) =>
-      prev.map((e) => (e.id !== id ? e : value.trim() ? { ...e, value } : { id, value }))
+      prev.map((e) =>
+        e.id !== id ? e : value.trim() && !isOtherCommand(e, value) ? { ...e, value } : { id, value }
+      )
     );
     setError("");
     setEntryErrors((prev) => {

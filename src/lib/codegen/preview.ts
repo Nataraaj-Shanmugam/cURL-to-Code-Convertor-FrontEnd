@@ -24,6 +24,7 @@ import {
   methodNameOf,
   suiteJob,
 } from "@/lib/design/generateSettings";
+import { expectedStatus } from "@/lib/design/status";
 import type { PreviewSettings } from "./previewSettings";
 
 /** The dialog's form with the preview's choices, and the status it expects of the request's method. */
@@ -42,11 +43,11 @@ export async function generatePreview(
   of?: { id: string; suite: SuiteDesign }
 ): Promise<GeneratedResult> {
   if (of && isDesigned(parsed)) return designedPreview(parsed, settings, of);
-  const { name, status } = parsed.test_design ?? {};
+  const { name } = parsed.test_design ?? {};
   const form = {
     ...previewForm(settings, parsed.method),
+    statusCode: String(expectedStatus(parsed)[0]),
     ...(name && { methodName: methodNameOf(parsed, 0) }),
-    ...(status?.length && { statusCode: String(status[0]) }),
   };
   if (form.target !== "java-restassured") return generateForTarget(form, parsed);
   const config = buildGenerateConfig(form, {

@@ -312,7 +312,11 @@ export function syncPath(before: ParsedCurl, after: ParsedCurl): ParsedCurl {
   const values = after.test_design?.pathValues;
   if (after.endpoint !== before.endpoint && template === before.path_template) {
     const own = template.split("/");
-    const typed = (after.endpoint ?? "").split(/[?#]/)[0]!.split("/");
+    // {{id}}, as Postman writes a variable, is {id} here.
+    const typed = (after.endpoint ?? "")
+      .split(/[?#]/)[0]!
+      .replace(/\{\{\s*\$?([^{}]+?)\s*\}\}/g, "{$1}")
+      .split("/");
     const fits =
       own.length === typed.length &&
       own.every((part, i) => nameOf(part) !== null || part === typed[i]);

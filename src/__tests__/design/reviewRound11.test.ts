@@ -515,6 +515,19 @@ describe("secrets of an environment", () => {
       { body: { mode: "raw", raw: '{"password":"{{first}}","confirm":"{{first}}"}' } },
       { first: "Welcome123" },
     ],
+    ...["user[password]", "user.password"].map((key): [string, object, Record<string, string>] => [
+      `with a form field that repeats ${key}`,
+      {
+        body: {
+          mode: "urlencoded",
+          urlencoded: [
+            { key, value: "{{first}}" },
+            { key: "again", value: "{{first}}" },
+          ],
+        },
+      },
+      { first: "Welcome123" },
+    ]),
     ["by name, in one word", {}, { dbPw: "Welcome123" }],
     [
       "in an address in a header",

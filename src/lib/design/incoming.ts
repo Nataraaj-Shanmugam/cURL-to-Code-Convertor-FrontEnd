@@ -3,6 +3,7 @@ import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 import type { ImportedEnvironment, ImportedRequest } from "@/types/import";
 import { hostSettings, isOpenHost } from "@/lib/codegen/hosts";
 import type { Flow, SuiteDesign } from "@/types/design";
+import { isCmdStyle } from "@/lib/curl/cmdStyle";
 import { quoteEnd, splitCurlCommands } from "@/lib/curl/commands";
 import { splitNext } from "@/lib/curl/next";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
@@ -38,12 +39,13 @@ export const splitCommands = (text: string): string[] =>
 function withoutTail(command: string): string {
   let out = "";
   let from = 0;
+  const cmd = isCmdStyle(command);
   if (/\s#(\s|$)/.test(command))
     for (let i = 0; i < command.length; i++) {
       const c = command[i]!;
       if (c === "\\") i++;
       else if (c === "'" || c === '"') {
-        const end = quoteEnd(command, i, false);
+        const end = quoteEnd(command, i, cmd);
         if (end < 0) break;
         i = end - 1;
       } else if (c === "#" && /\s#(\s|$)/.test(command.slice(i - 1, i + 2))) {

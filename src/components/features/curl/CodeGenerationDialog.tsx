@@ -10,7 +10,7 @@ import { TARGETS, targetInfo, usesJavaFramework, type TargetId } from "@/lib/cod
 import type { ParsedCurl } from "@/types/curl";
 import FeedbackDialog from "@/components/features/feedback/FeedbackDialog";
 import { setTargetChoice, useTargetChoice } from "@/lib/codegen/targetChoice";
-import { defaultStatusForMethod } from "@/lib/utils/codegenValidation";
+import { expectedStatus } from "@/lib/design/status";
 import { collectSecretValues, countVisibleRedactions } from "@/lib/utils/redaction";
 import { loadCodegenChoices, saveCodegenChoices } from "@/lib/utils/codegenChoices";
 import { detectDataFormat } from "@/lib/utils/dataFormatDetector";
@@ -43,7 +43,7 @@ interface CodeGenerationDialogProps {
   /** Overrides the default rule (no POJOs for GET/DELETE/HEAD/OPTIONS). */
   isPojoDisabled?: boolean;
   /** Test name and expected status, when the request says them. */
-  initial?: Partial<Pick<CodeGenForm, "methodName" | "statusCode">>;
+  initial?: Partial<Pick<CodeGenForm, "methodName">>;
   /** Shown above the settings. */
   lead?: ReactNode;
 }
@@ -86,11 +86,11 @@ function CodeGenerationDialogInner({
   }));
   const [touched, setTouched] = useState<ReadonlySet<FormField>>(new Set());
   const target = useTargetChoice();
-  // The status and the project name follow the request's method and the language until the user types their own.
+  // The status and the project name follow the request and the language until the user types their own.
   const form: CodeGenForm = {
     ...typedForm,
     target,
-    ...(touched.has("statusCode") || initial?.statusCode ? {} : { statusCode: defaultStatusForMethod(parsedData.method) }),
+    ...(touched.has("statusCode") ? {} : { statusCode: String(expectedStatus(parsedData)[0]) }),
     ...(touched.has("artifactId") ? {} : { artifactId: defaultArtifactId(target) }),
   };
   const [attempted, setAttempted] = useState(false);
@@ -474,7 +474,7 @@ function CodeGenerationDialogInner({
                           type="number"
                           value={form.statusCode}
                           onChange={(e) => patchForm({ statusCode: e.target.value }, "statusCode")}
-                          placeholder={defaultStatusForMethod(parsedData.method)}
+                          placeholder={String(expectedStatus(parsedData)[0])}
                           min="100"
                           max="599"
                           className={`w-32 ${shownErrors.statusCode ? "border-destructive" : ""}`}

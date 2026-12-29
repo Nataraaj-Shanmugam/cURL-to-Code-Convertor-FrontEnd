@@ -268,8 +268,7 @@ export function AcceptedRows({ parsed, rows, onChange, announce }: RowsProps) {
       />
     ) : (
       <span className="block max-w-[16rem] truncate">
-        {text ||
-          (column === last ? <span className="text-muted-foreground/60">as above</span> : "")}
+        {text || (column === last ? <span className="text-muted-foreground">as above</span> : "")}
       </span>
     );
     return column === 0 ? (
