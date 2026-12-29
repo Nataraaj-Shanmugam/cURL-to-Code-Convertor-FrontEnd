@@ -40,7 +40,7 @@ public final class Checks {
     }
 
     public Checks empty() {
-        return that(body.trim().isEmpty(), "the answer should be empty, it was " + quote(shorten(body)));
+        return that(body.trim().isEmpty(), "the answer should be empty, it was " + quote(Env.shorten(Env.maskAnswer(body), 300)));
     }
 
     /** A header of the answer. A Content-Type is compared without its charset. */
@@ -50,7 +50,7 @@ public final class Checks {
             value = value.split(";")[0].trim();
         }
         return that(expected.equalsIgnoreCase(value), "header " + name + " should be " + quote(expected) + ", it was "
-                + (actual == null ? "missing" : quote(actual)));
+                + (actual == null ? "missing" : quote(Env.shown(name, actual))));
     }
 
     public Checks fasterThan(long milliseconds, long actual) {
@@ -156,7 +156,7 @@ public final class Checks {
     /** GraphQL answers 200 for a failed query too, with the reasons under "errors". */
     public Checks noErrors() {
         JsonNode errors = at("/errors");
-        return that(errors.isMissingNode() || errors.isNull() || errors.isEmpty(), "the answer has errors: " + shown("/errors"));
+        return that(errors.isMissingNode() || errors.isNull() || errors.isArray() && errors.isEmpty(), "the answer has errors: " + shown("/errors"));
     }
 
     private Checks type(String path, String type) {
@@ -178,10 +178,13 @@ public final class Checks {
 
     private JsonNode at(String path) {
         if (json == null) {
+            if (body.trim().isEmpty()) {
+                throw new AssertionError("The answer is empty");
+            }
             try {
                 json = Json.parse(body);
             } catch (IllegalArgumentException e) {
-                throw new AssertionError(body.trim().isEmpty() ? "The answer is empty" : "The answer is not JSON: " + Env.maskAnswer(shorten(body)));
+                throw new AssertionError("The answer is not JSON: " + Env.shorten(Env.maskAnswer(body), 300));
             }
         }
         return Json.at(json, path);
@@ -193,8 +196,7 @@ public final class Checks {
             return value.isNull() ? "null" : "missing";
         }
         // A field that looks like a secret keeps its value to itself.
-        String named = "\"" + path.substring(path.lastIndexOf('/') + 1) + "\":";
-        return Env.maskAnswer(named + shorten(Json.write(value))).substring(named.length());
+        return Env.shown(path, Json.write(value));
     }
 
     //@end
@@ -207,7 +209,7 @@ public final class Checks {
     public Checks xmlEqual(String path, String expected) {
         String actual = xml(path);
         return that(expected.equals(actual), path + " should be " + quote(expected) + ", it was "
-                + (actual == null ? "missing" : quote(shorten(actual))));
+                + (actual == null ? "missing" : quote(Env.shown(path, actual))));
     }
 
     private String xml(String path) {
@@ -227,7 +229,7 @@ public final class Checks {
                     factory.newDocumentBuilder().parse(new InputSource(new StringReader(body))), XPathConstants.NODE);
             return node == null ? null : node.getTextContent();
         } catch (Exception e) {
-            throw new AssertionError("The answer is not XML: " + Env.maskAnswer(shorten(body)));
+            throw new AssertionError("The answer is not XML: " + Env.shorten(Env.maskAnswer(body), 300));
         }
     }
 
@@ -241,9 +243,5 @@ public final class Checks {
 
     private static String quote(String text) {
         return "\"" + text + "\"";
-    }
-
-    private static String shorten(String text) {
-        return text.length() > 300 ? text.substring(0, 300) + "…" : text;
     }
 }

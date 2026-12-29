@@ -16,12 +16,13 @@ import type {
 } from "@/types/design";
 import { expandCases, hasRows } from "@/lib/design/cases";
 import { requestCredentials } from "@/lib/design/credentials";
-import { flowIssues } from "@/lib/design/flows";
+import { flowIssues, linkIsSecret } from "@/lib/design/flows";
 import { listPlaces } from "@/lib/design/places";
 import { rejectedStatus } from "@/lib/design/status";
 import { isSecretCookie, isSecretHeaderName, isSecretName } from "@/lib/utils/redaction";
 import { formPairs, locateXml, type BodyHole, type BodyPiece, type Span } from "../bodyText";
 import { hostSettings } from "../hosts";
+import { isJavaKeyword } from "../java";
 import {
   buildRequestModel,
   envName,
@@ -286,7 +287,8 @@ export function planSuite(job: SuiteJob): SuitePlan {
     job.items.map(({ methodName }) => {
       const name = pattern.replace("{name}", methodName).replace(/[^A-Za-z0-9_]/g, "_");
       return pattern.includes("{name}") && /^[A-Za-z_]/.test(name) ? name : methodName;
-    })
+    }),
+    job.items.map(({ parsed }) => hasRows(parsed.test_design?.cases))
   );
   const nameOf = new Map(job.items.map((item, i) => [item.id, names[i]!]));
 
@@ -321,6 +323,18 @@ export function planSuite(job: SuiteJob): SuitePlan {
       captures,
     });
     if (!step) model.warnings.forEach((w) => plan.warnings.push(prefixed(job, item, w)));
+    if (
+      model.connectMs &&
+      settings.setup !== "framework" &&
+      settings.target.startsWith("playwright")
+    )
+      plan.warnings.push(
+        prefixed(
+          job,
+          item,
+          "--connect-timeout is not set: Playwright has one timeout for the whole request (taken from --max-time)."
+        )
+      );
     const rows = rowsOf(item, suite, json, settings, plan, !step || step.kind === "step");
     drafts.push({ item, model, captures, step, ...rows });
   };
@@ -518,13 +532,28 @@ const kebab = (name: string): string =>
     .replace(/^-+|-+$/g, "")
     .toLowerCase() || "request";
 
-/** Two requests can't have one test name, in any of the ways a language writes it. */
-function uniqueNames(given: readonly string[]): string[] {
+/** Methods every Java class has, and the one a flow's class signs in with. */
+const TAKEN = /^(notify|notifyAll|wait|toString|hashCode|getClass|clone|finalize|signIn)$/;
+
+/**
+ * Two requests can't have one test name, in any of the ways a language writes it. A request with rows also gives
+ * its name to its tables, its second test and its helpers.
+ */
+function uniqueNames(given: readonly string[], rows: readonly boolean[] = []): string[] {
   const used = new Set<string>();
-  return given.map((name) => {
-    let out = name || "request";
-    for (let n = 2; used.has(kebab(out)); n++) out = `${name}${n}`;
-    used.add(kebab(out));
+  const formsOf = (name: string, more: boolean) =>
+    (more
+      ? ["", "Rows", "Rejects", "Rejected", "RejectedRows", "Body"].map((end) => name + end)
+      : [name]
+    )
+      .concat(more ? [`send ${name}`] : [])
+      .map(kebab);
+  return given.map((name, i) => {
+    const base = TAKEN.test(name) ? `${name}Request` : name || "request";
+    let out = base;
+    const clash = () => formsOf(out, !!rows[i]).some((f) => used.has(f));
+    for (let n = 2; clash(); n++) out = `${base}${n}`;
+    formsOf(out, !!rows[i]).forEach((f) => used.add(f));
     return out;
   });
 }
@@ -767,6 +796,12 @@ function flowProblem(
   return null;
 }
 
+/** The flow's name as a method: not a word of a language, nor a method its class already has. */
+const flowName = (title: string): string => {
+  const name = camel(title);
+  return isJavaKeyword(name) || TAKEN.test(name) ? `${name}Flow` : name;
+};
+
 function planFlow(
   flow: Flow,
   items: ReadonlyMap<string, SuiteItem>
@@ -804,7 +839,7 @@ function planFlow(
         .map((link) => ({
           name: link.name,
           link,
-          secret: link.secret ? envName(link.name) : null,
+          secret: linkIsSecret(flow, link, items) ? envName(link.name) : null,
           text: link.source.kind !== "body",
         })),
       ...(s.wait && { wait: s.wait }),
@@ -831,7 +866,7 @@ function planFlow(
   });
   return {
     flow: {
-      name: camel(flow.name),
+      name: flowName(flow.name),
       title: flow.name,
       tags: flow.tags ?? [],
       signIn: made.filter(({ step }) => step.kind === "signIn").map(({ step }) => step),

@@ -31,7 +31,6 @@ public final class Curl {
         if (body != null && !body.isEmpty()) {
             if (body.length() > LONGEST_BODY) {
                 note = "\n(body cut, " + body.length() / 1024 + " KB in all: this command won't run as it is)";
-                body = body.substring(0, LONGEST_BODY) + "…";
             }
             lines.add("--data-raw " + quote(body));
         }
@@ -46,12 +45,11 @@ public final class Curl {
     public static void answered(int status, String body) {
         //@if logAlways
         System.out.println("Status: " + status);
-        System.out.println("Answer: " + Env.maskAnswer(body));
+        System.out.println("Answer: " + Env.shorten(Env.maskAnswer(body), LONGEST_BODY));
         //@end
         Sent last = LAST.get();
         if (last != null) {
-            String text = body == null ? "" : body;
-            last.answer = "\nThe answer was " + status + (text.isEmpty() ? "" : " " + Env.maskAnswer(text.length() > 1000 ? text.substring(0, 1000) + "…" : text));
+            last.answer = ("\nThe answer was " + status + " " + Env.shorten(Env.maskAnswer(body), 1000)).replaceAll(" $", "");
         }
     }
 
@@ -80,7 +78,12 @@ public final class Curl {
 
     /** Single quotes for a bash command line, with each secret as "$NAME" outside them. */
     private static String quote(String text) {
+        // Secrets are marked before a long body is cut, and no mark is cut in two.
         String marked = Env.mask(text, "\u0001", "\u0002");
+        if (marked.length() > LONGEST_BODY) {
+            int open = marked.lastIndexOf('\u0001', LONGEST_BODY);
+            marked = marked.substring(0, open >= 0 && marked.indexOf('\u0002', open) >= LONGEST_BODY ? open : LONGEST_BODY) + "…";
+        }
         return "'" + marked.replace("'", "'\\''").replaceAll("\u0001(\\w+)\u0002", "'\"\\$$1\"'") + "'";
     }
 }

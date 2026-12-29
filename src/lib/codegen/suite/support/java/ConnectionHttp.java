@@ -39,6 +39,9 @@ public final class Connection {
     private final HttpClient.Builder builder = HttpClient.newBuilder();
     private final Map<String, Map<String, Object>> shared = new LinkedHashMap<>();
     private Duration timeout;
+    //@if redirects
+    private int redirects;
+    //@end
     private KeyManager[] keys;
     private TrustManager[] trust;
     private HttpClient client;
@@ -71,13 +74,14 @@ public final class Connection {
         return this;
     }
 
-    /** Follows redirects (-L). The JDK has one limit for the whole JVM, read before the first request. */
+    //@if redirects
+    /** Follows up to this many redirects (-L); none by default, as in curl. */
     public Connection followRedirects(int most) {
-        int now = Integer.getInteger("jdk.httpclient.redirects.retrylimit", 0);
-        System.setProperty("jdk.httpclient.redirects.retrylimit", String.valueOf(Math.max(most, now)));
-        builder.followRedirects(HttpClient.Redirect.NORMAL);
+        redirects = most;
         return this;
     }
+
+    //@end
 
     public Connection connectTimeout(long milliseconds) {
         builder.connectTimeout(Duration.ofMillis(milliseconds));
@@ -188,7 +192,35 @@ public final class Connection {
 
     ApiResponse send(String method, String path, Map<String, String> headers, byte[] body, Map<String, ApiRequest.Part> parts)
             throws Exception {
+        //@if redirects
         String url = url(path);
+        long took = 0;
+        for (int hops = 0; ; hops++) {
+            ApiResponse response = once(method, url, headers, body, parts).after(took);
+            took = response.milliseconds();
+            Redirect next = redirects == 0 ? null : Redirect.of(response.status(), response.header("Location"), url, method);
+            if (next == null) {
+                return response;
+            }
+            if (hops == redirects) {
+                throw new AssertionError("Request failed: more than " + redirects + " redirects");
+            }
+            url = next.url;
+            method = next.method;
+            headers = next.headers(headers);
+            if (!next.withBody) {
+                body = null;
+                parts = Map.of();
+            }
+        }
+        //@end
+        //@if !redirects
+        return once(method, url(path), headers, body, parts);
+        //@end
+    }
+
+    private ApiResponse once(String method, String url, Map<String, String> headers, byte[] body, Map<String, ApiRequest.Part> parts)
+            throws Exception {
         // java.net.URI refuses characters that curl sends as they are (a|b), and its error shows the whole address.
         int slash = url.indexOf('/', url.indexOf("://") + 3);
         if (slash > 0) {

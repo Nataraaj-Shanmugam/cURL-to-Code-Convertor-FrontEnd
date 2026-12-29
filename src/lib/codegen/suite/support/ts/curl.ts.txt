@@ -1,4 +1,4 @@
-import { mask, maskAnswer } from "./env";
+import { mask, maskAnswer, shorten } from "./env";
 
 /** One request that was sent, as a cURL command with secrets as $NAME, and its answer. */
 export interface Sent {
@@ -16,7 +16,6 @@ export function asCurl(method: string, url: string, headers: Record<string, stri
   if (body) {
     if (body.length > LONGEST_BODY) {
       note = `\n(body cut, ${Math.round(body.length / 1024)} KB in all: this command won't run as it is)`;
-      body = `${body.slice(0, LONGEST_BODY)}…`;
     }
     lines.push(`--data-raw ${quote(body)}`);
   }
@@ -28,8 +27,15 @@ export function asCurl(method: string, url: string, headers: Record<string, stri
 export const repeat = (sent: Sent): string => `${sent.answer}\n\nRepeat this request:\n${sent.command}\n`;
 
 export const shownAnswer = (status: number, text: string): string =>
-  `The answer was ${status} ${maskAnswer(text.length > 1000 ? `${text.slice(0, 1000)}…` : text)}`.trim();
+  `The answer was ${status} ${shorten(maskAnswer(text), 1000)}`.trim();
 
 /** Single quotes for a bash command line, with each secret as "$NAME" outside them. */
-const quote = (text: string): string =>
-  `'${mask(text, "\u0001", "\u0002").replace(/'/g, "'\\''").replace(/\u0001(\w+)\u0002/g, "'\"$$$1\"'")}'`;
+function quote(text: string): string {
+  // Secrets are marked before a long body is cut, and no mark is cut in two.
+  let marked = mask(text, "\u0001", "\u0002");
+  if (marked.length > LONGEST_BODY) {
+    const open = marked.lastIndexOf("\u0001", LONGEST_BODY);
+    marked = `${marked.slice(0, open >= 0 && marked.indexOf("\u0002", open) >= LONGEST_BODY ? open : LONGEST_BODY)}…`;
+  }
+  return `'${marked.replace(/'/g, "'\\''").replace(/\u0001(\w+)\u0002/g, "'\"$$$1\"'")}'`;
+}

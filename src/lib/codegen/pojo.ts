@@ -159,6 +159,8 @@ export interface PojoOptions {
   /** "javax" for Java 8, else "jakarta". */
   jaxbPackage?: "javax" | "jakarta";
   maxDepth?: number;
+  /** Keep the body's order of fields: Jackson puts renamed ones last otherwise. */
+  ordered?: boolean;
 }
 
 export function generatePojo(data: BodyValue, opts: PojoOptions): PojoResult {
@@ -321,6 +323,11 @@ export function generatePojo(data: BodyValue, opts: PojoOptions): PojoResult {
     // With no fields both annotations would declare the same no-argument constructor ({"variables": {}}).
     if (fields.length) lines.push(`${indent}@AllArgsConstructor`);
     if (json) lines.push(`${indent}@JsonInclude(JsonInclude.Include.NON_NULL)`);
+    const keys = [...schema.fields.keys()];
+    if (opts.ordered && keys.some((key) => schema.fields.get(key)!.fieldName !== key))
+      lines.push(
+        `${indent}@JsonPropertyOrder({${keys.map((key) => `"${annotationString(key)}"`).join(", ")}})`
+      );
     if (xml) {
       if (isMain)
         lines.push(

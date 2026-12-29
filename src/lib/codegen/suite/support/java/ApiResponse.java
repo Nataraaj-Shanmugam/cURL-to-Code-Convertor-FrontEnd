@@ -30,6 +30,13 @@ public final class ApiResponse {
         return milliseconds;
     }
 
+    //@if redirects
+    /** The same answer, with the time of the redirects before it. */
+    ApiResponse after(long earlier) {
+        return new ApiResponse(status, headers, body, milliseconds + earlier);
+    }
+
+    //@end
     /** The first value of a header, or null. */
     public String header(String name) {
         for (Map.Entry<String, List<String>> header : headers.entrySet()) {

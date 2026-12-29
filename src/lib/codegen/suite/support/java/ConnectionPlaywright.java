@@ -42,7 +42,9 @@ public final class Connection {
     private final List<Consumer<APIRequest.NewContextOptions>> settings = new ArrayList<>();
     private final Map<String, Map<String, Object>> shared = new LinkedHashMap<>();
     private APIRequestContext yours;
+    //@if redirects
     private int redirects;
+    //@end
     private double timeout;
 
     public Connection(String baseUrl) {
@@ -79,12 +81,14 @@ public final class Connection {
         return this;
     }
 
+    //@if redirects
     /** Follows up to this many redirects (-L); none by default, as in curl. */
     public Connection followRedirects(int most) {
         redirects = most;
         return this;
     }
 
+    //@end
     /** The time a whole request may take. */
     public Connection timeout(long milliseconds) {
         timeout = milliseconds;
@@ -145,7 +149,36 @@ public final class Connection {
 
     ApiResponse send(String method, String path, Map<String, String> headers, byte[] body, Map<String, ApiRequest.Part> parts)
             throws Exception {
-        RequestOptions options = RequestOptions.create().setMethod(method).setMaxRedirects(redirects);
+        //@if redirects
+        String url = url(path);
+        long took = 0;
+        for (int hops = 0; ; hops++) {
+            ApiResponse response = once(method, url, headers, body, parts).after(took);
+            took = response.milliseconds();
+            Redirect next = redirects == 0 ? null : Redirect.of(response.status(), response.header("Location"), url, method);
+            if (next == null) {
+                return response;
+            }
+            if (hops == redirects) {
+                throw new AssertionError("Request failed: more than " + redirects + " redirects");
+            }
+            url = next.url;
+            method = next.method;
+            headers = next.headers(headers);
+            if (!next.withBody) {
+                body = null;
+                parts = Collections.emptyMap();
+            }
+        }
+        //@end
+        //@if !redirects
+        return once(method, url(path), headers, body, parts);
+        //@end
+    }
+
+    private ApiResponse once(String method, String url, Map<String, String> headers, byte[] body, Map<String, ApiRequest.Part> parts)
+            throws Exception {
+        RequestOptions options = RequestOptions.create().setMethod(method).setMaxRedirects(0);
         if (timeout > 0) {
             options.setTimeout(timeout);
         }
@@ -172,7 +205,7 @@ public final class Connection {
         APIRequestContext context = yours == null ? open() : yours;
         long start = System.nanoTime();
         try {
-            APIResponse response = context.fetch(url(path), options);
+            APIResponse response = context.fetch(url, options);
             String text = response.text();
             long milliseconds = (System.nanoTime() - start) / 1_000_000;
             Map<String, List<String>> answered = new LinkedHashMap<>();

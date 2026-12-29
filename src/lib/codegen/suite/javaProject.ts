@@ -12,6 +12,9 @@ interface Dependency {
 const xml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+/** A tag as both test runners take it on the command line: JUnit refuses spaces and these signs, TestNG splits at a comma. */
+export const javaTag = (tag: string) => tag.trim().replace(/[\s,()&|!]+/g, "-");
+
 export function javaBuildFiles(
   plan: SuitePlan,
   supportFolder: string,
@@ -170,6 +173,7 @@ export function javaBuildFiles(
     readme(plan, {
       install: [],
       run: "mvn test",
+      tagName: javaTag,
       runTag: (tag) => `mvn test -Dgroups=${tag}`,
       parallel: junit
         ? "To run test classes side by side, add `-Djunit.jupiter.execution.parallel.enabled=true -Djunit.jupiter.execution.parallel.mode.default=same_thread -Djunit.jupiter.execution.parallel.mode.classes.default=concurrent`."
@@ -198,17 +202,21 @@ export function javaBuildFiles(
   );
   if (settings.workflow)
     files.push(
-      workflowFile(plan, {
-        setup: [
-          "- uses: actions/setup-java@v4",
-          "  with:",
-          "    distribution: temurin",
-          `    java-version: ${java === "8" ? "8" : java}`,
-          "    cache: maven",
-        ],
-        run: 'mvn --batch-mode test ${TAG:+"-Dgroups=$TAG"}',
-        reportPath: settings.allure ? "target/*-re*" : "target/surefire-reports",
-      })
+      workflowFile(
+        plan,
+        {
+          setup: [
+            "- uses: actions/setup-java@v4",
+            "  with:",
+            "    distribution: temurin",
+            `    java-version: ${java === "8" ? "8" : java}`,
+            "    cache: maven",
+          ],
+          run: 'mvn --batch-mode test ${TAG:+"-Dgroups=$TAG"}',
+          reportPath: settings.allure ? "target/*-re*" : "target/surefire-reports",
+        },
+        javaTag
+      )
     );
   return files;
 }

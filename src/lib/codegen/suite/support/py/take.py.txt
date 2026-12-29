@@ -1,7 +1,7 @@
 """Takes a value from an answer for a later step. A value that isn't there fails here, where it starts."""
 import pytest
 
-from .env import mask_answer
+from .env import mask_answer, shorten
 from .exact import MISSING, at, parse, same, write
 
 
@@ -38,4 +38,4 @@ def _found(step, response, what, value):
 
 
 def _shown(response):
-    return f"{response.status_code} {mask_answer(response.text[:300])}"
+    return f"{response.status_code} {shorten(mask_answer(response.text), 300)}"

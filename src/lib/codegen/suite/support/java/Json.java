@@ -31,7 +31,16 @@ public final class Json {
             return MAPPER.readTree(text);
         } catch (JsonProcessingException e) {
             // The parser's own error quotes the text, which can hold a secret.
-            throw new IllegalArgumentException("This is not JSON: " + Env.mask(shorten(text)));
+            throw new IllegalArgumentException("This is not JSON: " + Env.shorten(Env.maskAnswer(text), 300));
+        }
+    }
+
+    /** An answer that may not be JSON yet, while a test waits for one: a missing node when it isn't. */
+    public static JsonNode maybe(String text) {
+        try {
+            return text == null || text.trim().isEmpty() ? MissingNode.getInstance() : parse(text);
+        } catch (IllegalArgumentException e) {
+            return MissingNode.getInstance();
         }
     }
 
@@ -128,9 +137,5 @@ public final class Json {
 
     static BigDecimal number(JsonNode value) {
         return value.isIntegralNumber() ? new BigDecimal(new BigInteger(value.asText())) : value.decimalValue();
-    }
-
-    static String shorten(String text) {
-        return text.length() > 500 ? text.substring(0, 500) + "…" : text;
     }
 }

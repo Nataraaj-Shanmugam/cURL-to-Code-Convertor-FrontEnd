@@ -7,6 +7,7 @@ import type { AnswerShape, Flow, FlowLink, LinkSource, Place } from "@/types/des
 import { hasRows } from "./cases";
 import { requestCredentials } from "./credentials";
 import { listPlaces, placeLabel, placePath } from "./places";
+import { isSecretHeaderName, isSecretName } from "@/lib/utils/redaction";
 import { looksLikeId, pathParts, suggestPathName } from "./sources";
 
 export interface FlowItem {
@@ -75,6 +76,41 @@ export function flowIssues(flow: Flow, items: readonly FlowItem[]): FlowIssue[] 
     });
   return out;
 }
+
+const SECRET_PATH = (path: string): boolean =>
+  path.split("/").some((part) => part !== "" && !/^\d+$/.test(part) && isSecretName(part));
+
+/** Whether a value taken from an answer has to stay out of the reports: by its name, or by where it goes. */
+export function looksSecret(
+  source: LinkSource,
+  uses: ReadonlyArray<{ place: Place; parsed: ParsedCurl | undefined }>
+): boolean {
+  if (source.kind === "cookie") return true;
+  if (source.kind === "header" ? isSecretHeaderName(source.name) : SECRET_PATH(source.path))
+    return true;
+  if (source.kind === "body" && source.item && SECRET_PATH(source.item.then)) return true;
+  return uses.some(
+    ({ place, parsed }) =>
+      place === "auth token" ||
+      (!!parsed && requestCredentials(parsed).places.some((p) => p.place === place)) ||
+      (place.startsWith("/") ? SECRET_PATH(place) : isSecretName(placeLabel(place)))
+  );
+}
+
+/** The same for a link of a flow; ticked by the user, or plain to see. */
+export const linkIsSecret = (
+  flow: Flow,
+  link: FlowLink,
+  items: ReadonlyMap<string, { parsed: ParsedCurl }>
+): boolean =>
+  !!link.secret ||
+  looksSecret(
+    link.source,
+    link.uses.map(({ step, place }) => ({
+      place,
+      parsed: items.get(flow.steps.find((s) => s.id === step)?.item ?? "")?.parsed,
+    }))
+  );
 
 /** Steps in the order they run: sign-ins first, clean-ups last. */
 const runOrder = (flow: Flow): string[] =>
@@ -218,6 +254,13 @@ export function findLinks(steps: readonly LinkStep[]): LinkOffer[] {
           link: {
             name: nameFor(/^(id|value|\d+)$/i.test(name) ? useName : name),
             from: from.step,
+            ...(looksSecret(
+              source,
+              uses.map(({ step, place }) => ({
+                place,
+                parsed: steps.find((s) => s.step === step)?.parsed,
+              }))
+            ) && { secret: true }),
             source,
             uses,
           },

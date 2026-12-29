@@ -1,7 +1,7 @@
 """The last request as a cURL command, with secrets as $NAME, so a failure can be repeated."""
 import re
 
-from .env import mask, mask_answer
+from .env import mask, mask_answer, shorten
 
 _LONGEST_BODY = 10_240
 last = None
@@ -22,7 +22,6 @@ def remember(method, url, headers, body, form=()):
     if body:
         if len(body) > _LONGEST_BODY:
             note = f"\n(body cut, {len(body) // 1024} KB in all: this command won't run as it is)"
-            body = body[:_LONGEST_BODY] + "…"
         lines.append(f"--data-raw {_quote(body)}")
     lines += [f"-F {_quote(part)}" for part in form]
     last = Sent(" \\\n  ".join(lines) + note)
@@ -32,7 +31,7 @@ def remember(method, url, headers, body, form=()):
 
 
 def answered(status, text):
-    last.answer = f"The answer was {status} {mask_answer(text[:1000] + ('…' if len(text) > 1000 else ''))}".strip()
+    last.answer = f"The answer was {status} {shorten(mask_answer(text), 1000)}".strip()
 #@if logAlways
     print(last.answer)
 #@end
@@ -45,5 +44,11 @@ def repeat(sent):
 
 def _quote(text):
     """Single quotes for a bash command line, with each secret as "$NAME" outside them."""
-    marked = mask(text, "\x01", "\x02").replace("'", "'\\''")
+    marked = mask(text, "\x01", "\x02")
+    if len(marked) > _LONGEST_BODY:
+        # Secrets are marked before a long body is cut, and no mark is cut in two.
+        start = marked.rfind("\x01", 0, _LONGEST_BODY)
+        cut = start if start >= 0 and marked.find("\x02", start) >= _LONGEST_BODY else _LONGEST_BODY
+        marked = marked[:cut] + "…"
+    marked = marked.replace("'", "'\\''")
     return "'" + re.sub("\x01(\\w+)\x02", "'\"$\\1\"'", marked) + "'"

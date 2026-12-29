@@ -21,6 +21,7 @@ import {
   type XmlPiece,
 } from "./plan";
 import { withFlags } from "./support";
+import checksTs from "./support/ts/checks.ts.txt?raw";
 import casesTs from "./support/ts/cases.ts.txt?raw";
 import curlTs from "./support/ts/curl.ts.txt?raw";
 import customTs from "./support/ts/custom.ts.txt?raw";
@@ -84,6 +85,14 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
   const { settings, suite } = plan;
   const framework = settings.setup === "framework" ? suite.framework : null;
   const warnings: string[] = [];
+  /** Names free in one function: not a word of the language, nor anything a test file imports. */
+  const locals = (taken: Iterable<string> = []) =>
+    new Locals([
+      ...NAMES.flatMap(([, values]) => values),
+      ...plan.connections.map((c) => c.name),
+      ...plan.credentials.map((c) => c.name),
+      ...taken,
+    ]);
   const flags = new Set(flagsOf(plan));
   let captures = new Map<string, { name: string; text: boolean }>();
   // The host most requests use is the one of playwright.config.ts.
@@ -297,8 +306,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
         "},"
       );
     }
-    const wait = r.connection.maxMs || r.connection.connectMs;
-    if (wait && !framework) lines.push(`timeout: ${wait},`);
+    if (r.connection.maxMs && !framework) lines.push(`timeout: ${r.connection.maxMs},`);
     if (r.connection.redirects !== 0) lines.push(`maxRedirects: ${r.connection.redirects ?? 50},`);
     if (r.signed) lines.push("signed: true,");
     if (r.auth)
@@ -322,143 +330,102 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
 
   // ── checks ──
 
-  function verify(r: PlannedRequest, answer: string, w: Written, rows: Rows | null): string[] {
-    const out: string[] = [];
+  /** The answer has the status the request or its row expects. */
+  function verifyStatus(r: PlannedRequest, answer: string, rows: Rows | null): string[] {
     const statuses = rows?.expected ?? r.status;
-    if (settings.assertStatus)
-      out.push(
-        rows
-          ? `expect(c.expected ?? [${statuses.join(", ")}], ${tsString("status")}).toContain(${answer}.status);`
-          : statuses.length > 1
-            ? `expect([${statuses.join(", ")}], "status").toContain(${answer}.status);`
-            : `expect(${answer}.status, "status").toBe(${statuses[0]});`
-      );
-    if (rows && rows === r.rejected) {
-      if (rows.rows.some((x) => x.contains))
-        out.push(`expect(maskAnswer(${answer}.text)).toContain(c.contains ?? "");`);
-      return out;
-    }
-    const json = r.checks.some((c) => "path" in c || c.kind === "noErrors");
-    const lines = r.checks.flatMap((c) => checkLine(c, r, answer, w));
-    if (json && lines.length) out.push(`const body = ${answer}.json();`);
-    out.push(...lines);
-    return out;
+    // Without its status a row that has to be rejected would check nothing.
+    if (!settings.assertStatus && !(rows && rows === r.rejected)) return [];
+    return [
+      rows
+        ? `expect(c.expected ?? [${statuses.join(", ")}], ${tsString("status")}).toContain(${answer}.status);`
+        : statuses.length > 1
+          ? `expect([${statuses.join(", ")}], "status").toContain(${answer}.status);`
+          : `expect(${answer}.status, "status").toBe(${statuses[0]});`,
+    ];
   }
 
-  const TYPES = { text: "text", number: "number", bool: "bool", object: "object", list: "list" };
+  /** What the user ticked. */
+  function verifyBody(r: PlannedRequest, answer: string, w: Written, rows: Rows | null): string[] {
+    if (rows && rows === r.rejected)
+      return rows.rows.some((x) => x.contains)
+        ? [`new Checks(${answer}).contains(c.contains ?? "");`]
+        : [];
+    const calls = r.checks.flatMap((c) => checkCall(c, r, w));
+    if (calls.length === 1 && calls[0]!.length < 70) return [`new Checks(${answer}).${calls[0]};`];
+    return calls.length
+      ? [
+          `new Checks(${answer})`,
+          ...calls.map((c, i) => `${I}.${c}${i === calls.length - 1 ? ";" : ""}`),
+        ]
+      : [];
+  }
 
-  function checkLine(check: Check, r: PlannedRequest, answer: string, w: Written): string[] {
-    const soft = (actual: string, label: string, rest: string) => [
-      `expect.soft(${actual}, ${tsString(label)}).${rest};`,
-    ];
-    const path = "path" in check ? check.path : "";
-    const at = tsString(path);
-    const label = path || "the answer";
+  const verify = (r: PlannedRequest, answer: string, w: Written, rows: Rows | null): string[] => [
+    ...verifyStatus(r, answer, rows),
+    ...verifyBody(r, answer, w, rows),
+  ];
+
+  /** A check as a call on Checks. */
+  function checkCall(check: Check, r: PlannedRequest, w: Written): string[] {
+    const at = "path" in check ? tsString(check.path) : "";
     switch (check.kind) {
       case "there":
-        return soft(`typeAt(body, ${at})`, label, 'not.toBe("missing")');
       case "absent":
-        return soft(`typeAt(body, ${at})`, label, 'toBe("missing")');
+        return [`${check.kind}(${at})`];
       case "type":
-        return check.optional
-          ? [
-              `expect.soft([${tsString(TYPES[check.type])}, "missing"], ${tsString(label)}).toContain(typeAt(body, ${at}));`,
-            ]
-          : soft(`typeAt(body, ${at})`, label, `toBe(${tsString(TYPES[check.type])})`);
+        return [`${check.optional ? "optional" : "is"}(${at}, "${check.type}")`];
       case "sent": {
-        if (!/^(\/|$)/.test(check.place)) {
-          const value = w.sent.get(check.place);
-          return value ? soft(`textAt(body, ${at})`, label, `toBe(masked(${value}))`) : [];
-        }
-        if (r.body.kind !== "json") return [];
-        const line = soft(
-          `at(body, ${at})`,
-          label,
-          `toEqual(at(${answer}.sent, ${tsString(check.place)}))`
-        );
-        // A row that leaves the field out sent nothing to compare with.
-        return mayBeLeftOut(r, check.place)
-          ? [
-              `if (typeAt(${answer}.sent, ${tsString(check.place)}) !== "missing")`,
-              `${I}${line[0]}`,
-            ]
-          : line;
+        if (/^(\/|$)/.test(check.place))
+          return r.body.kind === "json" ? [`sent(${at}, ${tsString(check.place)})`] : [];
+        const value = w.sent.get(check.place);
+        return value ? [`sentText(${at}, ${value})`] : [];
       }
-      case "equals": {
-        const value = jsonValue(check.value);
-        const plain = /^("|true$|false$|null$)/.test(value);
-        return soft(
-          `at(body, ${at})`,
-          label,
-          plain ? `toBe(${value})` : `toEqual(comparable(${value}))`
-        );
-      }
+      case "equals":
+        return [`equals(${at}, ${jsonValue(check.value)})`];
       case "oneOf":
-        return soft(
-          `[${check.values.map((v) => jsonValue(v)).join(", ")}].map(comparable)`,
-          label,
-          `toContainEqual(at(body, ${at}))`
-        );
+        return [`oneOf(${at}, [${check.values.map(jsonValue).join(", ")}])`];
       case "format":
-        return soft(
-          `textAt(body, ${at}) ?? "missing"`,
-          label,
-          `toMatch(formats${check.format.includes("-") ? `[${tsString(check.format)}]` : `.${check.format}`})`
-        );
+        return [`format(${at}, "${check.format}")`];
       case "above":
       case "below":
-        return soft(
-          `compared(body, ${at}, ${tsString(check.value)})`,
-          `${label} and ${check.value}`,
-          `toBe(${tsString(check.kind)})`
-        );
+        return [`${check.kind}(${at}, ${tsString(check.value)})`];
       case "length":
-        return soft(`at(body, ${at})`, label, `toHaveLength(${check.value})`);
+        return [`length(${at}, ${check.value})`];
       case "every":
-        return soft(
-          `itemsWithout(${tsString(TYPES[check.type])}, body, ${at}${check.item ? `, ${tsString(check.item)}` : ""})`,
-          `every item of ${label}`,
-          "toEqual([])"
-        );
+        return [`every(${at}, ${tsString(check.item)}, "${check.type}")`];
       case "contains":
-        return soft(
-          `maskAnswer(${answer}.text)`,
-          "the answer",
-          `toContain(${tsString(check.text)})`
-        );
-      case "header": {
-        const type = /^content-type$/i.test(check.name) && !check.value.includes(";");
-        return soft(
-          `${answer}.header(${tsString(check.name)})?.toLowerCase()`,
-          `header ${check.name}`,
-          type
-            ? `toContain(${tsString(check.value.toLowerCase())})`
-            : `toBe(${tsString(check.value.toLowerCase())})`
-        );
-      }
+        return [`contains(${tsString(check.text)})`];
+      case "header":
+        return [`header(${tsString(check.name)}, ${tsString(check.value)})`];
       case "noErrors":
-        return soft(`at(body, "/errors") ?? []`, "errors", "toEqual([])");
+        return ["noErrors()"];
       case "empty":
-        return soft(`maskAnswer(${answer}.text).trim()`, "the answer", 'toBe("")');
+        return ["empty()"];
       case "time":
-        return soft(`${answer}.milliseconds`, "milliseconds", `toBeLessThan(${check.ms})`);
+        return [`fasterThan(${check.ms})`];
       case "schema":
-        return soft(
-          `schemaProblems(${tsString(`${root}schemas/${r.schemas[check.status]}`)}, ${answer}.text)`,
-          "the whole answer",
-          "toEqual([])"
-        );
+        return [`schema(${tsString(`${root}schemas/${r.schemas[check.status]}`)})`];
       default:
         return [];
     }
   }
 
+  /** Playwright stops a test after 30 seconds, however long its waits and time limits are. */
+  function longer(steps: ReadonlyArray<{ request: PlannedRequest; wait?: PlannedStep["wait"] }>) {
+    const needed = steps.reduce(
+      (sum, { request, wait }) =>
+        sum + (framework ? 0 : (request.connection.maxMs ?? 0)) + (wait?.upToSeconds ?? 0) * 1000,
+      0
+    );
+    return needed > 15_000 ? [`test.setTimeout(${needed + 30_000});`] : [];
+  }
+
   // ── requests as tests ──
 
+  const tagName = (tag: string) => tag.trim().replace(/[\s@]+/g, "-");
+
   const tagOption = (tags: readonly string[]): string => {
-    const list = [...new Set(tags.filter(Boolean))].map((t) =>
-      tsString(`@${t.trim().replace(/[\s@]+/g, "-")}`)
-    );
+    const list = [...new Set(tags.filter(Boolean))].map((t) => tsString(`@${tagName(t)}`));
     return list.length ? `{ tag: ${list.length === 1 ? list[0] : `[${list.join(", ")}]`} }, ` : "";
   };
 
@@ -491,7 +458,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
     const after: string[] = [];
     if (both) {
       // Both tables send the same request, so it is written once.
-      const w = write(r, true, new Locals());
+      const w = write(r, true, locals());
       const params = w.before.map((l) => /^const (\w+)/.exec(l)![1]!);
       const send = `send${upper(r.name)}`;
       after.push(
@@ -507,8 +474,8 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       shared = { ...w, expression: `await ${send}(${[sender, "c", ...params].join(", ")})` };
     }
     const body = (list: Rows | null): string[] => {
-      const w = shared ?? write(r, !!list, new Locals());
-      return [...assign("answer", w), ...verify(r, "answer", w, list)];
+      const w = shared ?? write(r, !!list, locals());
+      return [...longer([{ request: r }]), ...assign("answer", w), ...verify(r, "answer", w, list)];
     };
     const table = (list: Rows, group: "accepted" | "rejected", title: string, tags: string[]) => {
       const name = r.dataFile
@@ -579,24 +546,27 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
     last?: PlannedStep
   ): string[] {
     const out: string[] = [];
-    const locals = new Locals(outer.values());
+    const free = locals(outer.values());
+    let pending: string[] = [];
     const until = last ? flow.steps.indexOf(last) : flow.steps.length;
+    out.push(...longer(flow.steps.filter((_, i) => i <= until)));
     flow.steps.forEach((step, i) => {
       if (i > until) return;
       const row = step === flow.cased && !!cased;
-      const variable = locals.take(step.name);
-      const w = write(step.request, row, locals);
+      const variable = free.take(step.name);
+      const w = write(step.request, row, free);
       if (out.length) out.push("");
       out.push(`// ${oneLine(step.title)}`);
-      // Each step checks its own answer, so `body` is a name of its own block.
-      const checks = (list: string[]) =>
-        list.some((l) => l.startsWith("const body")) ? ["{", ...pad(list, I), "}"] : list;
       if (step.kind === "cleanUp") {
         out.push(
           "cleanUp(async () => {",
           ...pad([...assign(variable, w), ...verify(step.request, variable, w, null)], I),
           "});"
         );
+        if (pending.length && flow.steps[i + 1]?.kind !== "cleanUp") {
+          out.push("", ...pending);
+          pending = [];
+        }
         return;
       }
       if (step.kind === "wait") {
@@ -609,15 +579,22 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
               `${tsString(`${step.title}: ${path} to be ${value}`)},`,
               `{ upToSeconds: ${upToSeconds}, everySeconds: ${everySeconds} },`,
               `() => ${w.expression.replace(/^await /, "")},`,
-              `(answer) => sameJson(at(answer.json(), ${tsString(path)}), ${jsonValue(value)})`,
+              `(answer) => sameJson(read(maybeJson(answer.text), ${tsString(path)}), ${jsonValue(value)})`,
             ],
             I
           ),
           ");"
         );
       } else out.push(...assign(variable, w));
-      out.push(...checks(verify(step.request, variable, w, row ? cased : null)));
-      if (step !== last) out.push(...captureLines(step, variable, new Map(), locals));
+      const rowsHere = row ? cased : null;
+      out.push(...verifyStatus(step.request, variable, rowsHere));
+      const checks = verifyBody(step.request, variable, w, rowsHere);
+      if (step === last) out.push(...checks);
+      else if (flow.steps[i + 1]?.kind === "cleanUp") {
+        // What the step made is taken away again also when a check on it stops the test.
+        out.push(...captureLines(step, variable, new Map(), free));
+        pending = checks;
+      } else out.push(...checks, ...captureLines(step, variable, new Map(), free));
     });
     return out;
   }
@@ -627,7 +604,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
     const out: string[] = [];
     const inner: string[] = [];
     const held = new Map<string, string>();
-    const names = new Locals();
+    const names = locals();
     for (const step of flow.signIn)
       for (const c of step.captures) {
         const name = names.take(c.name);
@@ -635,19 +612,17 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
         inner.push(`let ${name}: ${c.secret || c.text ? "string" : "Json"};`);
       }
     if (flow.signIn.length) {
-      const locals = new Locals(held.values());
-      const lines: string[] = [];
+      const free = locals(held.values());
+      const lines: string[] = longer(flow.signIn);
       for (const step of flow.signIn) {
-        const variable = locals.take(step.name);
-        const w = write(step.request, false, locals);
+        const variable = free.take(step.name);
+        const w = write(step.request, false, free);
         const checks = verify(step.request, variable, w, null);
         lines.push(
           `// ${oneLine(step.title)}`,
           ...assign(variable, w),
-          ...(checks.some((l) => l.startsWith("const body"))
-            ? ["{", ...pad(checks, I), "}"]
-            : checks),
-          ...captureLines(step, variable, held, locals)
+          ...checks,
+          ...captureLines(step, variable, held, free)
         );
       }
       inner.push(
@@ -879,6 +854,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       ].join("\n")
     );
   add("cases", casesTs);
+  add("checks", checksTs, /\bChecks\(/.test(tests));
   add("curl", curlTs);
   add(
     "custom",
@@ -992,6 +968,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
         install: own ? [] : ["npm install"],
         run: "npx playwright test",
         runTag: (tag) => `npx playwright test --grep @${tag}`,
+        tagName,
         parallel: "Tests run side by side. `--workers=1` runs them one at a time.",
         report: own
           ? ""
@@ -1042,27 +1019,25 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       ]),
       ...(settings.workflow
         ? [
-            workflowFile(plan, {
-              setup: [
-                "- uses: actions/setup-node@v4",
-                "  with:",
-                "    node-version: 22",
-                "- run: npm install",
-              ],
-              run: 'npx playwright test ${TAG:+--grep "@$TAG"}',
-              reportPath: `|\n            playwright-report\n            test-results/junit.xml${settings.allure ? "\n            allure-results" : ""}`,
-            }),
+            workflowFile(
+              plan,
+              {
+                setup: [
+                  "- uses: actions/setup-node@v4",
+                  "  with:",
+                  "    node-version: 22",
+                  "- run: npm install",
+                ],
+                run: 'npx playwright test ${TAG:+--grep "@$TAG"}',
+                reportPath: `|\n            playwright-report\n            test-results/junit.xml${settings.allure ? "\n            allure-results" : ""}`,
+              },
+              tagName
+            ),
           ]
         : []),
     ];
   }
 }
-
-/** Whether a row that should work leaves out `place` or something it sits in. */
-const mayBeLeftOut = (r: PlannedRequest, place: string): boolean =>
-  !!r.accepted?.rows.some((row) =>
-    row.set.some((s) => place === s.place || place.startsWith(`${s.place}/`))
-  );
 
 /** Every number of a value as text, to see whether one needs its digits kept. */
 function numbersOf(value: BodyValue): string {
@@ -1092,30 +1067,17 @@ const NAMES: Array<[string, string[], string[]]> = [
     ["env", "formText", "jsonText", "maskAnswer", "secret", "setting", "settingNumber", "xmlText"],
     [],
   ],
-  [
-    "json",
-    [
-      "at",
-      "comparable",
-      "compared",
-      "exact",
-      "itemsWithout",
-      "masked",
-      "parseJson",
-      "sameJson",
-      "textAt",
-      "textOf",
-      "typeAt",
-    ],
-    ["Json"],
-  ],
-  ["schema", ["schemaProblems"], []],
+  ["checks", ["Checks"], []],
+  ["json", ["exact", "maybeJson", "parseJson", "read", "sameJson", "textOf"], ["Json"]],
   ["take", ["take", "takeText", "takeWhere"], []],
   ["wait", ["waitUntil"], []],
 ];
 
 function importsOf(code: string, support: string, plan: SuitePlan): string[] {
-  const text = code.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/\/\/.*$/gm, "");
+  // One pass, so that a quote inside a comment opens no string.
+  const text = code.replace(/"(?:\\.|[^"\\\n])*"|\/\*[\s\S]*?\*\/|\/\/.*$/gm, (m) =>
+    m.startsWith('"') ? '""' : ""
+  );
   const has = (n: string) =>
     new RegExp(`(?<!\\w|(?<!\\.\\.)\\.)${n}\\(|\\.map\\(${n}\\)`).test(text);
   const out: string[] = [];
@@ -1129,7 +1091,6 @@ function importsOf(code: string, support: string, plan: SuitePlan): string[] {
   for (const [file, names, types] of NAMES) {
     const list = [
       ...names.filter(has),
-      ...(file === "json" && /\bformats[.[]/.test(text) ? ["formats"] : []),
       ...types.filter((t) => new RegExp(`(: |<)${t}\\b`).test(text)).map((t) => `type ${t}`),
     ];
     if (list.length) out.push(`import { ${list.join(", ")} } from "${support}/${file}";`);

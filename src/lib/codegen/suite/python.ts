@@ -306,17 +306,23 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
 
   // ── checks ──
 
-  function verify(r: PlannedRequest, answer: string, w: Written, rows: Rows | null): string[] {
-    const out: string[] = [];
+  /** The answer has the status the request or its row expects. */
+  function verifyStatus(r: PlannedRequest, answer: string, rows: Rows | null): string[] {
     const statuses = rows?.expected ?? r.status;
-    if (settings.assertStatus)
-      out.push(
-        rows
-          ? `assert ${answer}.status_code in (c.expected or [${statuses.join(", ")}])`
-          : statuses.length > 1
-            ? `assert ${answer}.status_code in [${statuses.join(", ")}]`
-            : `assert ${answer}.status_code == ${statuses[0]}`
-      );
+    // Without its status a row that has to be rejected would check nothing.
+    if (!settings.assertStatus && !(rows && rows === r.rejected)) return [];
+    return [
+      rows
+        ? `assert ${answer}.status_code in (c.expected or [${statuses.join(", ")}])`
+        : statuses.length > 1
+          ? `assert ${answer}.status_code in [${statuses.join(", ")}]`
+          : `assert ${answer}.status_code == ${statuses[0]}`,
+    ];
+  }
+
+  /** What the user ticked. */
+  function verifyBody(r: PlannedRequest, answer: string, w: Written, rows: Rows | null): string[] {
+    const out: string[] = [];
     if (rows && rows === r.rejected) {
       if (rows.rows.some((x) => x.contains))
         out.push(`Checks(${answer}.text).contains(c.contains or "").verify()`);
@@ -334,6 +340,11 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       );
     return out;
   }
+
+  const verify = (r: PlannedRequest, answer: string, w: Written, rows: Rows | null): string[] => [
+    ...verifyStatus(r, answer, rows),
+    ...verifyBody(r, answer, w, rows),
+  ];
 
   function checkCall(check: Check, r: PlannedRequest, answer: string, w: Written): string[] {
     const at = "path" in check ? pyString(check.path) : "";
@@ -497,6 +508,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
     last?: PlannedStep
   ): string[] {
     const out: string[] = [];
+    let pending: string[] = [];
     const until = last ? flow.steps.indexOf(last) : flow.steps.length;
     flow.steps.forEach((step, i) => {
       if (i > until) return;
@@ -518,6 +530,10 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
           "",
           `clean_up(undo_${variable})`
         );
+        if (pending.length && flow.steps[i + 1]?.kind !== "cleanUp") {
+          out.push("", ...pending);
+          pending = [];
+        }
         return;
       }
       out.push(`# ${oneLine(step.title)}`);
@@ -532,15 +548,22 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
               `up_to_seconds=${upToSeconds},`,
               `every_seconds=${everySeconds},`,
               `request=lambda: ${w.expression},`,
-              `done=lambda answer: same(at(parse(answer.text), ${pyString(path)}), ${jsonValue(value)}),`,
+              `done=lambda answer: same(at(maybe(answer.text), ${pyString(path)}), ${jsonValue(value)}),`,
             ],
             I
           ),
           ")"
         );
       } else out.push(...assign(variable, w));
-      out.push(...verify(step.request, variable, w, row ? cased : null));
-      if (step !== last) out.push(...captureLines(step, variable, locals));
+      const rowsHere = row ? cased : null;
+      out.push(...verifyStatus(step.request, variable, rowsHere));
+      const checks = verifyBody(step.request, variable, w, rowsHere);
+      if (step === last) out.push(...checks);
+      else if (flow.steps[i + 1]?.kind === "cleanUp") {
+        // What the step made is taken away again also when a check on it fails.
+        out.push(...captureLines(step, variable, locals));
+        pending = checks;
+      } else out.push(...checks, ...captureLines(step, variable, locals));
     });
     return out;
   }
@@ -826,9 +849,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
             `timeout=${c.connectMs ? `(${seconds(c.connectMs)}, ${seconds(c.maxMs ?? 30_000)})` : seconds(c.maxMs!)},`,
           ]
         : []),
-      ...(c.redirects === 0
-        ? []
-        : ["allow_redirects=True,", ...(c.redirects ? [`max_redirects=${c.redirects},`] : [])]),
+      ...(c.redirects === 0 ? [] : [`redirects=${c.redirects ?? 50},`]),
     ];
   }
 
@@ -889,7 +910,8 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       readme(plan, {
         install: given ? [] : ["pip install -r requirements.txt"],
         run,
-        runTag: (tag) => `${run} -m ${marker(tag)}`,
+        runTag: (tag) => `${run} -m ${tag}`,
+        tagName: marker,
         parallel: "Tests run one at a time. `pytest -n 4` runs four side by side.",
         report: `\`pytest --junitxml report.xml\` writes a report for a build server.${settings.allure ? " `allure serve allure-results` opens the Allure report." : ""}`,
         certificate: given ? [] : certificate,
@@ -991,7 +1013,7 @@ const NAMES: Array<[string, string[]]> = [
   ["cases", ["Case", "load_cases", "text_for", "xml_part"]],
   ["checks", ["Checks"]],
   ["env", ["env", "form_text", "json_text", "secret", "setting", "setting_number", "xml_text"]],
-  ["exact", ["Exact", "at", "parse", "same", "text_of"]],
+  ["exact", ["Exact", "at", "maybe", "parse", "same", "text_of"]],
   ["send", ["File"]],
   ["take", ["take", "take_text", "take_where"]],
   ["unique", UNIQUE],
@@ -999,7 +1021,10 @@ const NAMES: Array<[string, string[]]> = [
 ];
 
 function importsOf(code: string): string {
-  const text = code.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/#.*$/gm, "");
+  // One pass, so that a quote inside a comment opens no string.
+  const text = code.replace(/"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|#.*$/gm, (m) =>
+    m.startsWith('"') ? '""' : ""
+  );
   const standard = calls(text, "Path") ? ["from pathlib import Path"] : [];
   const third = [
     ...(/\bpytest\./.test(text) ? ["import pytest"] : []),

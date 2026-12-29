@@ -3,7 +3,14 @@ import type { TargetFile } from "../targets/info";
 import { javaString } from "../java";
 import { plainName } from "../places";
 import type { Val } from "../model";
-import { p12Name, type Connection, type CredentialGroup, type Entry, type SuitePlan } from "./plan";
+import {
+  allRequests,
+  p12Name,
+  type Connection,
+  type CredentialGroup,
+  type Entry,
+  type SuitePlan,
+} from "./plan";
 import { flagsOf } from "./files";
 import { withFlags } from "./support";
 import apiRequest from "./support/java/ApiRequest.java?raw";
@@ -23,7 +30,8 @@ import json from "./support/java/Json.java?raw";
 import onFailureJUnit from "./support/java/OnFailureJUnit.java?raw";
 import onFailureTestNG from "./support/java/OnFailureTestNG.java?raw";
 import parts from "./support/java/Parts.java?raw";
-import same from "./support/java/Same.java?raw";
+import redirect from "./support/java/Redirect.java?raw";
+import redirectFilter from "./support/java/RedirectFilter.java?raw";
 import schema from "./support/java/Schema.java?raw";
 import signFilter from "./support/java/SignFilter.java?raw";
 import take from "./support/java/Take.java?raw";
@@ -66,6 +74,7 @@ export function javaSupport(plan: SuitePlan, o: JavaSupportOptions): TargetFile[
   add("Failure", failure);
   add("Json", json, jsonOn);
   add("OnFailure", o.junit ? onFailureJUnit : onFailureTestNG);
+  add("Redirect", redirect, flags.has("redirects"));
   add("Schema", schema, uses("Schema"));
   add("Take", take, uses("Take"));
   add("Unique", unique, uses("Unique"));
@@ -74,7 +83,7 @@ export function javaSupport(plan: SuitePlan, o: JavaSupportOptions): TargetFile[
     add("Certificates", certificates, uses("Certificates"));
     add("CurlFilter", curlFilter);
     add("Parts", parts, uses("Parts"));
-    add("Same", same, uses("Same"));
+    add("RedirectFilter", redirectFilter, flags.has("redirects"));
     add("SignFilter", signFilter, flags.has("signed"));
   } else {
     add("ApiRequest", apiRequest);
@@ -148,18 +157,19 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
   const types = new Set<string>();
   const contentTypes = [
     ...plan.connections.flatMap((c) => c.headers),
-    ...[
-      ...plan.requests,
-      ...plan.flows.flatMap((f) => [...f.signIn, ...f.steps].map((s) => s.request)),
-    ].flatMap((r) => r.headers),
+    ...allRequests(plan).flatMap((r) => r.headers),
   ].filter((e) => e.key.toLowerCase() === "content-type");
-  for (const e of contentTypes) {
-    const base = e.value
-      .map((p) => (typeof p === "string" ? p : ""))
-      .join("")
-      .split(";")[0]!
-      .trim()
-      .toLowerCase();
+  const given = contentTypes.map((e) =>
+    e.value.map((p) => (typeof p === "string" ? p : "")).join("")
+  );
+  // A row can send another type, as a test for 415 does.
+  for (const r of allRequests(plan))
+    for (const row of [...(r.accepted?.rows ?? []), ...(r.rejected?.rows ?? [])])
+      for (const { place, value } of row.set)
+        if (/^header content-type$/i.test(place) && "json" in value)
+          given.push(value.json.startsWith('"') ? (JSON.parse(value.json) as string) : value.json);
+  for (const type of given) {
+    const base = type.split(";")[0]!.trim().toLowerCase();
     if (base && !HAS_ENCODER.test(base) && !base.startsWith("multipart/")) types.add(base);
   }
   const jsonOn = plan.settings.target !== "java-httpclient";
@@ -181,13 +191,7 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
     ? []
     : plan.connections.flatMap((c) => {
         const configs: string[] = [];
-        if (c.redirects !== null && c.redirects <= 0)
-          configs.push(".redirect(RedirectConfig.redirectConfig().followRedirects(false))");
-        else
-          // curl follows a redirect back to the same address too, and REST Assured's refusal would print it.
-          configs.push(
-            `.redirect(RedirectConfig.redirectConfig().followRedirects(true).allowCircularRedirects(true)${c.redirects === null ? "" : `.maxRedirects(${c.redirects})`})`
-          );
+        configs.push(".redirect(RedirectConfig.redirectConfig().followRedirects(false))");
         if (c.connectMs || c.maxMs)
           configs.push(
             `.httpClient(HttpClientConfig.httpClientConfig()${c.connectMs ? `.setParam("http.connection.timeout", ${c.connectMs})` : ""}${c.maxMs ? `.setParam("http.socket.timeout", ${c.maxMs})` : ""})`
@@ -218,6 +222,7 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
             (e) => `.addQueryParam(${javaString(plainName(e.key))}, ${o.val(e.value)})`
           ),
           ".addFilter(new CurlFilter())",
+          ...(c.redirects === 0 ? [] : [`.addFilter(new RedirectFilter(${c.redirects ?? 50}))`]),
           ".build();",
         ];
         return [
@@ -242,13 +247,9 @@ function clientFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
         const calls = [
           ...c.headers.map((e) => `.header(${javaString(e.key)}, ${o.val(e.value)})`),
           ...c.query.map((e) => `.query(${javaString(e.key)}, ${o.val(e.value)})`),
-          ...(c.redirects === null
-            ? [".followRedirects(50)"]
-            : c.redirects > 0
-              ? [`.followRedirects(${c.redirects})`]
-              : []),
+          ...(c.redirects === 0 ? [] : [`.followRedirects(${c.redirects ?? 50})`]),
           ...(c.connectMs && !pw ? [`.connectTimeout(${c.connectMs})`] : []),
-          ...(c.maxMs || (pw && c.connectMs) ? [`.timeout(${c.maxMs || c.connectMs})`] : []),
+          ...(c.maxMs ? [`.timeout(${c.maxMs})`] : []),
           ...(c.proxy
             ? [
                 `.proxy(${javaString(c.proxy.scheme)}, ${javaString(c.proxy.host)}, ${c.proxy.port})`,

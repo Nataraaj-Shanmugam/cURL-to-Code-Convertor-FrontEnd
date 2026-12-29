@@ -1,12 +1,22 @@
 package support;
 
+//@if fileBodies
+import io.restassured.config.EncoderConfig;
+//@end
 import io.restassured.filter.Filter;
 import io.restassured.filter.FilterContext;
+//@if fileBodies
+import io.restassured.http.ContentType;
+//@end
 import io.restassured.http.Header;
 import io.restassured.response.Response;
 import io.restassured.specification.FilterableRequestSpecification;
 import io.restassured.specification.FilterableResponseSpecification;
 import io.restassured.specification.MultiPartSpecification;
+//@if fileBodies
+import java.io.File;
+import java.nio.file.Files;
+//@end
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +46,13 @@ public final class CurlFilter implements Filter {
         Curl.remember(request.getMethod(), request.getURI(), headers, body == null ? null : body instanceof String ? (String) body : "@" + body, form);
         Response answer;
         try {
+            //@if fileBodies
+            if (body instanceof File) {
+                // REST Assured would read the file as text, and change every byte that isn't.
+                EncoderConfig encoder = request.getConfig().getEncoderConfig().encodeContentTypeAs(request.getContentType(), ContentType.BINARY);
+                request.config(request.getConfig().encoderConfig(encoder)).body(Files.readAllBytes(((File) body).toPath()));
+            }
+            //@end
             answer = context.next(request, response);
         } catch (Exception e) {
             // REST Assured throws checked exceptions without declaring them; their text can hold the address.

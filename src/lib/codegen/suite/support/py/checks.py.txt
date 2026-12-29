@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ElementTree
 
 import pytest
 
-from .env import mask_answer
+from .env import mask_answer, shorten, shown
 from .exact import MISSING, at, is_number, number, parse, same, text_of, write
 #@if schema
 from .schema import schema_problems
@@ -133,7 +133,7 @@ class Checks:
         return self._that(text in self._text, f'the answer should contain "{text}"')
 
     def empty(self):
-        return self._that(not self._text.strip(), f'the answer should be empty, it was "{self._text[:300]}"')
+        return self._that(not self._text.strip(), f'the answer should be empty, it was "{shorten(mask_answer(self._text), 300)}"')
 
     def header(self, name, actual, expected):
         """A header of the answer. A Content-Type is compared without its charset."""
@@ -141,7 +141,8 @@ class Checks:
         if name.lower() == "content-type" and ";" not in expected:
             value = value.split(";")[0].strip()
         return self._that(
-            value.lower() == expected.lower(), f"header {name} should be \"{expected}\", it was {actual or 'missing'}"
+            value.lower() == expected.lower(),
+            f"header {name} should be \"{expected}\", it was {shown(name, actual) if actual else 'missing'}",
         )
 
     def faster_than(self, milliseconds, response):
@@ -164,14 +165,14 @@ class Checks:
         actual = self._xml(path)
         return self._that(
             actual == expected,
-            f'{path} should be "{expected}", it was ' + ("missing" if actual is None else f'"{actual[:300]}"'),
+            f'{path} should be "{expected}", it was ' + ("missing" if actual is None else f'"{shown(path, actual)}"'),
         )
 
     def _xml(self, path):
         try:
             root = ElementTree.fromstring(self._text.encode())
         except ElementTree.ParseError:
-            pytest.fail(f"The answer is not XML: {mask_answer(self._text[:300])}", pytrace=False)
+            pytest.fail(f"The answer is not XML: {shorten(mask_answer(self._text), 300)}", pytrace=False)
         found = [root]
         for depth, step in enumerate(path[1:].split("/")):
             name, index = re.fullmatch(r"(?:.*:)?([^\[]+)(?:\[(\d+)])?", step).groups()
@@ -196,7 +197,7 @@ class Checks:
                 self._parsed = (parse(self._text),)
             except ValueError:
                 pytest.fail(
-                    f"The answer is not JSON: {mask_answer(self._text[:300])}" if self._text.strip() else "The answer is empty",
+                    f"The answer is not JSON: {shorten(mask_answer(self._text), 300)}" if self._text.strip() else "The answer is empty",
                     pytrace=False,
                 )
         return at(self._parsed[0], path)
@@ -206,8 +207,7 @@ class Checks:
         if value is MISSING:
             return "missing"
         # A field that looks like a secret keeps its value to itself.
-        name = f'"{path.rpartition("/")[2]}":'
-        return mask_answer(name + write(value)[:300])[len(name) :]
+        return shown(path, write(value))
 
     def _that(self, holds, message):
         if not holds:

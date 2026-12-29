@@ -97,6 +97,14 @@ export function flagsOf(plan: SuitePlan): Flags {
     "files",
     requests.some((r) => r.body.kind === "parts")
   );
+  add(
+    "fileBodies",
+    requests.some((r) => r.body.kind === "file" && r.body.pieces.length === 1)
+  );
+  add(
+    "redirects",
+    plan.settings.setup === "shared" && plan.connections.some((c) => c.redirects !== 0)
+  );
   add("schema", Object.keys(plan.schemas).length);
   add(
     "certificate",
@@ -107,6 +115,7 @@ export function flagsOf(plan: SuitePlan): Flags {
     requests.some((r) => r.signed)
   );
   add("signHeaders", plan.signedHeaders.length);
+  add("environments", plan.suite.environments.length > 1 && plan.settings.setup === "shared");
   add("logFailure", plan.settings.log === "onFailure");
   add("logAlways", plan.settings.log === "always");
   add(
@@ -193,6 +202,8 @@ export interface ReadmeParts {
   supportFolder: string;
   /** Where the user's own code goes, when a request needs it. */
   customFile: string | null;
+  /** A tag as this language's runner spells it. */
+  tagName?: (tag: string) => string;
   /** "My framework": what the user's project has to have, and the folder the notes go in. */
   framework?: { folder: string; needs: string[] };
 }
@@ -206,6 +217,7 @@ export function readme(plan: SuitePlan, parts: ReadmeParts): TargetFile {
     ...new Set([...requests.flatMap((r) => r.tags), ...plan.flows.flatMap((f) => f.tags)]),
   ];
   if (requests.some((r) => r.rejected)) tags.push("rejected");
+  const spelled = [...new Set(tags.map(parts.tagName ?? ((t) => t)))];
   const others = suite.environments.slice(1).map((e) => e.name);
   const supply = [
     ...secrets.map((s) => `- \`${s}\`: a secret`),
@@ -231,9 +243,9 @@ export function readme(plan: SuitePlan, parts: ReadmeParts): TargetFile {
       ? [
           "One tag only:",
           "",
-          ...fence([parts.runTag(tags[0]!)]),
+          ...fence([parts.runTag(spelled[0]!)]),
           "",
-          `Tags here: ${tags.join(", ")}.`,
+          `Tags here: ${spelled.join(", ")}.`,
           "",
         ]
       : []),
@@ -279,6 +291,16 @@ export function readme(plan: SuitePlan, parts: ReadmeParts): TargetFile {
           "",
         ]
       : []),
+    ...(plan.left.length
+      ? [
+          "## Not in these tests",
+          "",
+          "This language can't do these parts of the suite:",
+          "",
+          ...plan.left.map((l) => `- ${l.replace(/\s+/g, " ")}`),
+          "",
+        ]
+      : []),
     "## Change it later",
     "",
     `Open \`${suiteFileName(suite.name)}\` in Curl Craft Assured to get the whole suite back: requests, cases, checks and flows. It holds no secrets.`,
@@ -304,6 +326,8 @@ export function workflowFile(
   tagName: (tag: string) => string = (tag) => tag
 ): TargetFile {
   const { secrets, suite } = plan;
+  const examples = envFiles(plan).length > 0;
+  const required = plan.settingsList.filter((s) => s.value === null).map((s) => s.name);
   const environments = suite.environments.slice(1).map((e) => e.name);
   const tags = [...new Set(allRequests(plan).flatMap((r) => r.tags))];
   if (allRequests(plan).some((r) => r.rejected)) tags.push("rejected");
@@ -330,7 +354,7 @@ export function workflowFile(
     label: "api-tests.yml",
     name: "api-tests.yml",
     path: ".github/workflows/api-tests.yml",
-    hint: "GitHub runs the tests on every push. Add each secret under Settings, Secrets and variables, Actions.",
+    hint: "GitHub runs the tests on every push. Add each secret under Settings, Secrets and variables, Actions, and each setting without a default as a variable there.",
     content: [
       "name: API tests",
       "",
@@ -349,13 +373,28 @@ export function workflowFile(
       "    timeout-minutes: 30",
       "    env:",
       ...secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`),
+      ...required.map((s) => `      ${s}: \${{ vars.${s} }}`),
       ...(environments.length
         ? ["      TEST_ENV: ${{ inputs.environment != 'default' && inputs.environment || '' }}"]
         : []),
       ...(tags.length ? ["      TAG: ${{ inputs.tag != 'all' && inputs.tag || '' }}"] : []),
-      ...(!secrets.length && !environments.length && !tags.length ? ["      CI: true"] : []),
+      ...(!secrets.length && !required.length && !environments.length && !tags.length
+        ? ["      CI: true"]
+        : []),
       "    steps:",
       "      - uses: actions/checkout@v4",
+      ...(examples
+        ? [
+            "      # The settings of each environment; the secrets come from the lines above.",
+            "      - run: |",
+            "          cp .env.example .env",
+            ...(environments.length
+              ? [
+                  '          if [ -n "$TEST_ENV" ]; then cp ".env.$TEST_ENV.example" ".env.$TEST_ENV"; fi',
+                ]
+              : []),
+          ]
+        : []),
       ...steps.setup.map((l) => `      ${l}`),
       `      - run: ${steps.run}`,
       "      - uses: actions/upload-artifact@v4",

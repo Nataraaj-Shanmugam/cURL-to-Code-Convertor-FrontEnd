@@ -76,15 +76,31 @@ public final class Env {
         return mask(text, "$", "");
     }
 
+    /** Words in the name of a field, a header or a cookie whose value is nobody's business. */
+    private static final String SECRET_NAME = "(?:token|secret|passw|pwd|api.?key|session|credential|jwt|signature|csrf|xsrf|cookie|otp|cvv|auth(?!or)|(?<![a-z])(?:sid|pin)(?![a-z]))";
+
     /**
      * An answer, or a message that quotes one, for a report: known secrets by name, and any field that looks like a
      * secret as ****, since an answer can hold a token no test has read yet.
      */
     public static String maskAnswer(String text) {
         return text == null ? null : mask(text)
-                .replaceAll("(?i)([\\w-]*(?:token|secret|passw|api.?key|session|credential|jwt|signature)[\\w-]*[\"']?\\s*[:=]\\s*[\"']?)"
-                        + "(?!\\$|[{\\[]|null\\b|true\\b|false\\b)[^\"',;&}\\]\\s]+", "$1****")
+                .replaceAll("(?i)(\"[\\w.-]{0,40}" + SECRET_NAME + "[\\w.-]{0,40}\"\\s*:\\s*\")(?![$\"])[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+", "$1****")
+                .replaceAll("(?i)([\\w-]{0,40}" + SECRET_NAME + "[\\w-]{0,40}[\"']?\\s*[:=]\\s*[\"']?)"
+                        + "(?!\\$|\\*{4}|[{\\[]|null\\b|true\\b|false\\b)[^\"',;&}\\]\\s]+", "$1****")
+                .replaceAll("(?i)([?&](?:code|state|key|sig)=)[^&\\s\"'<]+", "$1****")
+                .replaceAll("(?i)\\b(Bearer|Basic) (?!\\$)[\\w.~+/=-]{8,}", "$1 ****")
                 .replaceAll("eyJ[\\w-]{5,}\\.[\\w-]+(\\.[\\w-]*)?", "****");
+    }
+
+    /** What a report shows of the value called {@code name}: nothing when the name says it is a secret. */
+    public static String shown(String name, String value) {
+        return Pattern.compile("(?i)" + SECRET_NAME).matcher(name).find() ? "****" : shorten(maskAnswer(value), 300);
+    }
+
+    /** The start of an answer. Secrets are hidden first, so that none is cut in two and half of it shown. */
+    static String shorten(String masked, int longest) {
+        return masked == null ? "" : masked.length() > longest ? masked.substring(0, longest) + "…" : masked;
     }
 
     static synchronized String mask(String text, String before, String after) {
@@ -111,7 +127,8 @@ public final class Env {
     private static List<String> forms(String value) {
         List<String> forms = new ArrayList<>();
         forms.add(value);
-        for (String form : new String[] {jsonText(value), formText(value), urlText(value), xmlText(value)}) {
+        String json = jsonText(value);
+        for (String form : new String[] {json, json.replace("/", "\\/"), ascii(json), formText(value), urlText(value), xmlText(value)}) {
             if (!forms.contains(form)) {
                 forms.add(form);
             }
@@ -130,6 +147,15 @@ public final class Env {
             } else {
                 out.append(c);
             }
+        }
+        return out.toString();
+    }
+
+    /** The same with every other sign as \\uXXXX, as some servers write it. */
+    private static String ascii(String json) {
+        StringBuilder out = new StringBuilder();
+        for (char c : json.toCharArray()) {
+            out.append(c > '~' || "=<>&'".indexOf(c) >= 0 ? String.format("\\u%04x", (int) c) : String.valueOf(c));
         }
         return out.toString();
     }
@@ -168,7 +194,13 @@ public final class Env {
             readInto(values, Paths.get(".env"));
             String environment = System.getenv("TEST_ENV");
             if (environment != null && environment.matches("[\\w-]+")) {
-                readInto(values, Paths.get(".env." + environment));
+                Path file = Paths.get(".env." + environment);
+                //@if environments
+                if (!Files.isRegularFile(file) && Files.isRegularFile(Paths.get(file + ".example"))) {
+                    throw new IllegalStateException("TEST_ENV is " + environment + ", but there is no " + file + " file: copy " + file + ".example");
+                }
+                //@end
+                readInto(values, file);
             }
             dotEnv = values;
         }

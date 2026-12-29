@@ -1,0 +1,154 @@
+import { expect } from "@playwright/test";
+import { maskAnswer, shorten, shown } from "./env";
+import { compared, Exact, itemsWithout, parseJson, read, sameJson, textOf, typeAt, writeJson, type Json, type Type } from "./json";
+//@if schema
+import { schemaProblems } from "./schema";
+//@end
+import type { Answer } from "./test";
+
+const formats = {
+  uuid: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,
+  date: /^\d{4}-\d{2}-\d{2}$/,
+  "date-time": /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i,
+  email: /^[^@\s]+@[^@\s]+$/,
+};
+
+/**
+ * Checks on one answer. Each is an expect.soft of its own, so a report lists every one that failed. The values are
+ * compared as they are; what a report shows of them has its secrets hidden.
+ */
+export class Checks {
+  private parsed?: { value: Json };
+
+  constructor(private readonly answer: Answer) {}
+
+  there(path: string): this {
+    return this.that(this.type(path) !== "missing", path, "there", "missing");
+  }
+
+  absent(path: string): this {
+    return this.that(this.type(path) === "missing", path, "missing", this.shown(path));
+  }
+
+  is(path: string, type: Type): this {
+    return this.that(this.type(path) === type, path, type, this.type(path));
+  }
+
+  /** When the field is in the answer, it has this type. */
+  optional(path: string, type: Type): this {
+    return this.type(path) === "missing" ? this : this.is(path, type);
+  }
+
+  /** The value equals this one: numbers by value, everything else exactly. */
+  equals(path: string, expected: Json): this {
+    return this.that(sameJson(this.at(path), expected), path, writeJson(expected), this.shown(path));
+  }
+
+  /** The value equals the one the request was sent with, when it was sent with one. */
+  sent(path: string, place: string): this {
+    const value = read(this.answer.sent, place);
+    return value === undefined ? this : this.equals(path, value);
+  }
+
+  /** The same for a value from the address, a header or a form, which is text on its way out. */
+  sentText(path: string, value: string | undefined): this {
+    const actual = this.at(path);
+    const right = actual !== undefined && textOf(actual) === value;
+    return value === undefined ? this : this.that(right, path, value, this.shown(path));
+  }
+
+  oneOf(path: string, values: Json[]): this {
+    const right = values.some((value) => sameJson(this.at(path), value));
+    return this.that(right, path, `one of ${writeJson(values)}`, this.shown(path));
+  }
+
+  above(path: string, limit: string): this {
+    return this.that(compared(this.json(), path, limit) === "above", path, `above ${limit}`, this.shown(path));
+  }
+
+  below(path: string, limit: string): this {
+    return this.that(compared(this.json(), path, limit) === "below", path, `below ${limit}`, this.shown(path));
+  }
+
+  length(path: string, items: number): this {
+    const value = this.at(path);
+    return this.that(Array.isArray(value) && value.length === items, path, `a list of ${items}`, this.shown(path));
+  }
+
+  /** Every item of the list has `item` (a pointer inside the item) of this type. */
+  every(path: string, item: string, type: Type): this {
+    const wrong = itemsWithout(type, this.json(), path, item);
+    return this.that(!wrong.length, `every item of ${path || "the answer"}`, type, wrong.join(", "));
+  }
+
+  format(path: string, format: keyof typeof formats): this {
+    const value = this.at(path);
+    return this.that(typeof value === "string" && formats[format].test(value), path, `a ${format}`, this.shown(path));
+  }
+
+  /** GraphQL answers 200 for a failed query too, with the reasons under "errors". */
+  noErrors(): this {
+    const errors = this.at("/errors");
+    const none = errors === undefined || errors === null || (Array.isArray(errors) && !errors.length);
+    return this.that(none, "errors", "none", this.shown("/errors"));
+  }
+
+  contains(text: string): this {
+    return this.that(this.answer.text.includes(text), "the answer", `text with ${text}`, this.text());
+  }
+
+  empty(): this {
+    return this.that(!this.answer.text.trim(), "the answer", "nothing", this.text());
+  }
+
+  /** A header of the answer. A Content-Type is compared without its charset. */
+  header(name: string, expected: string): this {
+    const actual = this.answer.header(name);
+    const type = name.toLowerCase() === "content-type" && !expected.includes(";");
+    const right = (type ? actual?.split(";")[0]!.trim() : actual)?.toLowerCase() === expected.toLowerCase();
+    return this.that(right, `header ${name}`, expected, actual === undefined ? "missing" : shown(name, actual));
+  }
+
+  fasterThan(milliseconds: number): this {
+    const { milliseconds: actual } = this.answer;
+    return this.that(actual < milliseconds, "time", `less than ${milliseconds} ms`, `${actual} ms`);
+  }
+  //@if schema
+
+  /** The whole shape of the answer matches a JSON Schema file. */
+  schema(file: string): this {
+    const problems = schemaProblems(file, this.answer.text);
+    return this.that(!problems.length, "the whole answer", `as in ${file}`, problems.join("\n"));
+  }
+  //@end
+
+  private json(): Json {
+    if (!this.answer.text.trim()) throw new Error("The answer is empty");
+    return (this.parsed ??= { value: parseJson(this.answer.text) }).value;
+  }
+
+  private at(path: string): Json | undefined {
+    return read(this.json(), path);
+  }
+
+  private type(path: string): Type {
+    return typeAt(this.json(), path);
+  }
+
+  private shown(path: string): string {
+    const value = this.at(path);
+    return value === undefined ? "missing" : value instanceof Exact || value === null ? writeJson(value) : shown(path, writeJson(value));
+  }
+
+  private text(): string {
+    return shorten(maskAnswer(this.answer.text), 300) || "nothing";
+  }
+
+  private that(holds: boolean, label: string, expected: string, actual: string): this {
+    const wanted = maskAnswer(expected);
+    // Hiding a secret can make two different values look alike.
+    const found = holds ? wanted : actual === wanted ? `${actual} (another value)` : actual;
+    expect.soft(found, label || "the answer").toBe(wanted);
+    return this;
+  }
+}

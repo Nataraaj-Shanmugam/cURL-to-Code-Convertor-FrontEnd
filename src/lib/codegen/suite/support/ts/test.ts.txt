@@ -14,7 +14,7 @@ import { asCurl, repeat, shownAnswer, type Sent } from "./curl";
 //@if signed
 import { sign } from "./custom";
 //@end
-import { mask } from "./env";
+import { maskAnswer } from "./env";
 import { parseJson, textOf, writeJson, type Json } from "./json";
 
 //@if !own
@@ -52,7 +52,7 @@ export interface Request {
   body?: string | Buffer;
   /** In milliseconds. */
   timeout?: number;
-  /** Redirects to follow; none by default, as in curl. */
+  /** Redirects to follow (curl -L); none by default. */
   maxRedirects?: number;
   //@if signed
   /** Passes the finished request through sign() of custom.ts. */
@@ -107,23 +107,24 @@ export const test = playwrightTest.extend<Fixtures & { onFailure: void }>({
 
   //@end
   //@if !own
-  send: async ({ request, playwright, requests, baseURL, extraHTTPHeaders }, use) => {
-    const contexts = new Map<Connection, APIRequestContext>();
-    const contextOf = async ({ connection }: Request) => {
-      if (!connection) return request;
-      const { ignoreHTTPSErrors, proxy, clientCertificates } = connection;
-      const options = { ignoreHTTPSErrors, proxy, clientCertificates, extraHTTPHeaders: {} };
-      if (!contexts.has(connection)) contexts.set(connection, await playwright.request.newContext(options));
-      return contexts.get(connection)!;
-    };
+  send: async ({ playwright, requests, baseURL, extraHTTPHeaders, ignoreHTTPSErrors, proxy, clientCertificates }, use) => {
+    const shared = { ignoreHTTPSErrors, proxy, clientCertificates };
     //@if sharedQuery
     const base: Connection = { baseURL: baseURL ?? "", headers: extraHTTPHeaders, query: { SHARED_QUERY } };
     //@end
     //@if !sharedQuery
     const base: Connection = { baseURL: baseURL ?? "", headers: extraHTTPHeaders };
     //@end
-    await use(async (given, row) => sendWith(await contextOf(given), given.connection ?? base, given, row, requests));
-    for (const context of contexts.values()) await context.dispose();
+    await use(async (given, row) => {
+      const { ignoreHTTPSErrors, proxy, clientCertificates } = given.connection ?? shared;
+      // A context of its own, so a cookie of one answer doesn't go out with the next request, as in curl.
+      const context = await playwright.request.newContext({ ignoreHTTPSErrors, proxy, clientCertificates, extraHTTPHeaders: {} });
+      try {
+        return await sendWith(context, given.connection ?? base, given, row, requests);
+      } finally {
+        await context.dispose();
+      }
+    });
   },
   //@end
 
@@ -213,21 +214,16 @@ async function sendWith(
   const start = Date.now();
   let response: APIResponse;
   try {
-    response = await context.fetch(url, {
-      method: given.method,
-      headers,
-      //@if files
-      ...(multipart ? { multipart } : body !== undefined && { data: Buffer.from(body) }),
-      //@end
-      //@if !files
-      ...(body !== undefined && { data: Buffer.from(body) }),
-      //@end
-      maxRedirects: given.maxRedirects ?? 0,
-      timeout: given.timeout,
-    });
+    //@if files
+    const content = multipart ? { multipart } : body !== undefined ? { data: Buffer.from(body) } : {};
+    //@end
+    //@if !files
+    const content = body !== undefined ? { data: Buffer.from(body) } : {};
+    //@end
+    response = await followed(context, url, { method: given.method, headers, ...content, timeout: given.timeout }, given.maxRedirects ?? 0);
   } catch (error) {
     // Playwright's own error ends with a log of every header sent, secrets included.
-    throw new Error(`Request failed: ${mask(String(error).split("Call log:")[0]!.trim())}`);
+    throw new Error(`Request failed: ${maskAnswer(String(error).split("Call log:")[0]!.trim())}`);
   }
   const text = await response.text();
   const milliseconds = Date.now() - start;
@@ -248,6 +244,36 @@ async function sendWith(
     json: () => parseJson(text),
     sent,
   };
+}
+
+interface Fetch {
+  method: string;
+  headers: Record<string, string>;
+  data?: Buffer;
+  multipart?: FormData;
+  timeout?: number;
+}
+
+/**
+ * Follows up to `most` redirects as curl -L does: the request's own headers and cookies go along, but no sign-in to
+ * another host, and a POST becomes a GET unless the status is 307 or 308.
+ */
+async function followed(context: APIRequestContext, first: string, options: Fetch, most: number): Promise<APIResponse> {
+  let url = first;
+  for (let hops = 0; ; hops++) {
+    const response = await context.fetch(url, { ...options, maxRedirects: 0 });
+    const location = response.headers()["location"];
+    if (!most || !location || ![301, 302, 303, 307, 308].includes(response.status())) return response;
+    if (hops === most) throw new Error(`more than ${most} redirects`);
+    const next = new URL(location, url);
+    const without = (names: string[]) =>
+      Object.fromEntries(Object.entries(options.headers).filter(([name]) => !names.includes(name.toLowerCase())));
+    if (next.origin !== new URL(url).origin) options = { ...options, headers: without(["authorization", "cookie"]) };
+    const status = response.status();
+    if ((status === 303 && options.method !== "HEAD") || (status < 303 && options.method === "POST"))
+      options = { method: "GET", headers: without(["content-type", "content-length"]), timeout: options.timeout };
+    url = next.href;
+  }
 }
 
 /** The name without the #2 that tells a repeated one apart. */

@@ -26,7 +26,7 @@ import type { BatchItem } from "@/types/batch";
 import type { Flow, FlowLink, FlowStep, LinkSource, StepKind } from "@/types/design";
 import { forLinks, readAnswer } from "@/lib/design/answer";
 import { answerOf, rememberAnswer } from "@/lib/design/answers";
-import { findLinks, flowIssues, looksLikeSignIn, type LinkOffer } from "@/lib/design/flows";
+import { findLinks, flowIssues, linkIsSecret, looksLikeSignIn, type LinkOffer } from "@/lib/design/flows";
 import { linkName, newId } from "@/lib/design/importDesign";
 import { readPath, showPath } from "@/lib/design/paths";
 import { placeLabel, placePath } from "@/lib/design/places";
@@ -682,6 +682,8 @@ function LinkCard({
     const item = byId.get(flow.steps[at]?.item ?? "");
     return at < 0 ? "a step that is gone" : `${at + 1}. ${item?.name ?? "gone"}`;
   };
+  // What its name or its place says is a secret stays hidden, ticked or not.
+  const plainToSee = linkIsSecret(flow, { ...link, secret: undefined }, byId);
   const target = byId.get(flow.steps.find((s) => s.id === step)?.item ?? "");
   const places = target
     ? placesOf(target.parsed).filter((p) => p.type !== "object" && p.type !== "list")
@@ -841,7 +843,8 @@ function LinkCard({
       </ul>
       <label className="flex w-fit cursor-pointer items-center gap-2 text-muted-foreground">
         <Checkbox
-          checked={!!link.secret}
+          checked={!!link.secret || plainToSee}
+          disabled={plainToSee}
           onCheckedChange={(c) => onChange({ secret: c ? true : undefined })}
         />
         A secret: hide it in every report

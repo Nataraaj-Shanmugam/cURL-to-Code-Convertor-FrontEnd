@@ -1,4 +1,4 @@
-import { maskAnswer } from "./env";
+import { maskAnswer, shorten } from "./env";
 
 /** JSON with every digit kept: 10.00 stays 10.00, and a 20-digit ID stays whole. */
 export type Json = null | boolean | number | string | Exact | Json[] | { [key: string]: Json };
@@ -13,7 +13,7 @@ export const exact = (digits: string): Exact => new Exact(digits);
 export function parseJson(text: string): Json {
   let i = 0;
   const fail = (): never => {
-    throw new Error(`This is not JSON: ${maskAnswer(text.slice(0, 300)) || "the text is empty"}`);
+    throw new Error(`This is not JSON: ${shorten(maskAnswer(text), 300) || "the text is empty"}`);
   };
   const space = () => {
     while (" \t\n\r".includes(text[i] ?? "x")) i++;
@@ -65,6 +65,15 @@ export function parseJson(text: string): Json {
   return i < text.length ? fail() : out;
 }
 
+/** An answer that may not be JSON yet, while a test waits for one: undefined when it isn't. */
+export function maybeJson(text: string): Json | undefined {
+  try {
+    return parseJson(text);
+  } catch {
+    return undefined;
+  }
+}
+
 export function writeJson(value: Json): string {
   if (value instanceof Exact) return value.digits;
   if (Array.isArray(value)) return `[${value.map(writeJson).join(",")}]`;
@@ -93,26 +102,21 @@ export function read(root: Json | undefined, pointer: string): Json | undefined 
   return value;
 }
 
-/** The value at a pointer, ready for expect(): numbers compared by value (10.50 is 10.5), secrets hidden. */
-export const at = (root: Json | undefined, pointer: string): Json | undefined => {
-  const value = read(root, pointer);
-  return value === undefined ? undefined : comparable(value);
-};
-
 /** Whether two values are equal as JSON: numbers by value, everything else exactly. */
-export const sameJson = (a: Json | undefined, b: Json): boolean => a !== undefined && writeJson(comparable(a)) === writeJson(comparable(b));
+export function sameJson(a: Json | undefined, b: Json | undefined): boolean {
+  if (a === undefined || b === undefined) return false;
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => sameJson(item, b[i]));
+  const fields = (value: Json) => (typeof value === "object" && value !== null && !(value instanceof Exact) ? Object.entries(value) : null);
+  const [left, right] = [fields(a), fields(b)];
+  if (left && right) return left.length === right.length && left.every(([key, item]) => sameJson(item, read(b, `/${escaped(key)}`)));
+  return !left && !right && writeJson(comparable(a)) === writeJson(comparable(b));
+}
 
-/** Text that was sent, as a check compares it: with secrets hidden. */
-export const masked = (text: string | undefined): string | undefined => (text === undefined ? undefined : maskAnswer(text));
+const escaped = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
 
-/** The value at a pointer as text: 5 and "5" are both 5, as a value from the address or a header was sent. */
-export const textAt = (root: Json, pointer: string): string | undefined => {
-  const value = read(root, pointer);
-  return value === undefined ? undefined : maskAnswer(textOf(value));
-};
-
+/** The value with one way to write each number: 10.50 is 10.5. */
 export function comparable(value: Json): Json {
-  if (typeof value === "string") return maskAnswer(value);
   if (value instanceof Exact) return byValue(value.digits);
   if (Array.isArray(value)) return value.map(comparable);
   if (value && typeof value === "object")
@@ -152,13 +156,6 @@ export function compared(root: Json, pointer: string, number: string): "above" |
   const difference = a.digits * 10n ** BigInt(scale - a.scale) - b.digits * 10n ** BigInt(scale - b.scale);
   return difference > 0n ? "above" : difference < 0n ? "below" : "equal";
 }
-
-export const formats = {
-  uuid: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,
-  date: /^\d{4}-\d{2}-\d{2}$/,
-  "date-time": /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i,
-  email: /^[^@\s]+@[^@\s]+$/,
-};
 
 /** 12.50 as the digits 1250 with a scale of 2. */
 function scaled(number: string): { digits: bigint; scale: number } {

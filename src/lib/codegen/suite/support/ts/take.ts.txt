@@ -1,6 +1,6 @@
-import { maskAnswer } from "./env";
+import { maskAnswer, shorten } from "./env";
 //@if json
-import { comparable, parseJson, read, writeJson, type Json } from "./json";
+import { parseJson, read, sameJson, writeJson, type Json } from "./json";
 //@end
 import type { Answer } from "./test";
 
@@ -13,14 +13,8 @@ export function take(step: string, answer: Answer, pointer: string): Json {
 /** From the list at `list`: `then` of the first item whose `field` equals `value`. */
 export function takeWhere(step: string, answer: Answer, list: string, field: string, value: Json, then: string): Json {
   const items = read(parsed(step, answer), list);
-  const wanted = writeJson(comparable(value));
-  const item = Array.isArray(items)
-    ? items.find((one) => {
-        const given = read(one, field);
-        return given !== undefined && writeJson(comparable(given)) === wanted;
-      })
-    : undefined;
-  return found(step, answer, `item in ${list || "the list"} with ${field} ${wanted}`, item === undefined ? item : read(item, then));
+  const item = Array.isArray(items) ? items.find((one) => sameJson(read(one, field), value)) : undefined;
+  return found(step, answer, `item in ${list || "the list"} with ${field} ${writeJson(value)}`, item === undefined ? item : read(item, then));
 }
 
 function parsed(step: string, answer: Answer): Json {
@@ -43,4 +37,4 @@ function found<T>(step: string, answer: Answer, what: string, value: T | null | 
 }
 
 const shown = (answer: Answer) =>
-  `${answer.status} ${maskAnswer(answer.text.length > 300 ? `${answer.text.slice(0, 300)}…` : answer.text)}`;
+  `${answer.status} ${shorten(maskAnswer(answer.text), 300)}`;

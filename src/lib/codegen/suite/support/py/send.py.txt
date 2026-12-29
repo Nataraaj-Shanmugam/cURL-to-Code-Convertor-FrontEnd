@@ -10,7 +10,13 @@ import re
 #@if !own
 from http.cookiejar import DefaultCookiePolicy
 #@end
+#@if !own
+from datetime import timedelta
+from urllib.parse import quote, urljoin, urlsplit
+#@end
+#@if own
 from urllib.parse import quote
+#@end
 
 import pytest
 import requests
@@ -20,7 +26,7 @@ from requests.adapters import HTTPAdapter
 
 from . import curl
 from .cases import body as body_with, values
-from .env import form_text, mask
+from .env import form_text, mask_answer
 from .exact import text_of, write
 #@if signed
 from .custom import sign
@@ -32,24 +38,24 @@ class Connection(requests.Session):
     """One host and how to talk to it: a requests session, and what every request to it shares."""
 
 #@if certificate
-    def __init__(self, base_url, headers=None, query=None, max_redirects=30, certificate=None, **options):
+    def __init__(self, base_url, headers=None, query=None, redirects=0, certificate=None, **options):
 #@end
 #@if !certificate
-    def __init__(self, base_url, headers=None, query=None, max_redirects=30, **options):
+    def __init__(self, base_url, headers=None, query=None, redirects=0, **options):
 #@end
         super().__init__()
 #@if certificate
         if certificate:
             self.mount("https://", certificate)
 #@end
-        self.max_redirects = max_redirects
+        self.redirects = redirects
         # A cookie of one answer doesn't go out with the next request, as in curl.
         self.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
         self.base_url = base_url.rstrip("/")
         self.shared_headers = headers or {}
         self.query = query or {}
-        # verify, proxies, timeout, allow_redirects
-        self.options = {"timeout": 30, "allow_redirects": False, **options}
+        # verify, proxies, timeout
+        self.options = {"timeout": 30, **options}
 
 
 #@if certificate
@@ -87,13 +93,24 @@ class File:
 
 
 #@end
-def send(
-    connection, method, path, case=None, *, path_values=None, query=None, headers=None, cookies=None, json=None,
-    form=None, files=None, data=None, auth=None, signed=False
+def send(connection, method, path, case=None, **request):
+    """Sends a request with the changes of a row. It can have path_values, query, headers, cookies and one body: `json`
+    is any JSON value, `form` and `files` are the fields of a form, `data` is any other body, as it is sent. In a query
+    or a form, "tag#2" is the second value called tag. The answer's `sent` is the JSON body that was sent, the row's
+    changes included."""
+    reason = None
+    try:
+        return _send(connection, method, path, case, **request)
+    except Exception as error:
+        # A traceback would show the headers and the body, secrets included.
+        reason = f"{type(error).__name__}: {error}"
+    pytest.fail(mask_answer(f"The request could not be made: {reason}"), pytrace=False)
+
+
+def _send(
+    connection, method, path, case, path_values=None, query=None, headers=None, cookies=None, json=None, form=None,
+    files=None, data=None, auth=None, signed=False
 ):
-    """Sends a request with the changes of a row. `json` can be any JSON value; `data` is any other body, as it is
-    sent. In a query or a form, "tag#2" is the second value called tag. The answer's `sent` is the JSON body that was
-    sent, the row's changes included."""
     for name, value in values("path", path_values or {}, case).items():
         path = path.replace("{" + name + "}", quote(text_of(value), safe=""))
 #@if own
@@ -148,8 +165,8 @@ def send(
         )
 #@end
 #@if !own
-        response = connection.request(
-            method, url, headers=headers, data=data.encode() if isinstance(data, str) else data, files=parts,
+        response = _followed(
+            connection, method, url, headers=headers, data=data.encode() if isinstance(data, str) else data, files=parts,
             auth=auth or _no_netrc, **connection.options
         )
 #@end
@@ -162,13 +179,39 @@ def send(
                 reason = f"{type(error).__name__}: {cause.strerror}"
             cause = cause.__cause__ or cause.__context__
     if reason:
-        pytest.fail(f"Request failed: {mask(reason)}", pytrace=False)
+        pytest.fail(f"Request failed: {mask_answer(reason)}", pytrace=False)
     curl.answered(response.status_code, response.text)
     response.sent = sent
     return response
 
 
 #@if !own
+def _followed(connection, method, url, *, headers, data, files, auth, **options):
+    """Follows redirects as curl -L does, up to the connection's limit: the request's own headers and cookies go along,
+    but no sign-in to another host, and a POST becomes a GET unless the status is 307 or 308."""
+    took = timedelta()
+    for hops in range(connection.redirects + 1):
+        response = connection.request(
+            method, url, headers=headers, data=data, files=files, auth=auth, allow_redirects=False, **options
+        )
+        took += response.elapsed
+        response.elapsed = took
+        location = response.headers.get("Location")
+        if not connection.redirects or not location or response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        there = urljoin(url, location)
+        leave = set()
+        if urlsplit(there)[:2] != urlsplit(url)[:2]:
+            leave, auth = {"authorization", "cookie"}, _no_netrc
+        status = response.status_code
+        if (status == 303 and method != "HEAD") or (status < 303 and method == "POST"):
+            method, data, files = "GET", None, None
+            leave |= {"content-type", "content-length"}
+        headers = {name: value for name, value in headers.items() if name.lower() not in leave}
+        url = there
+    raise requests.TooManyRedirects(f"more than {connection.redirects} redirects")
+
+
 def _no_netrc(request):
     """Keeps requests from adding a login of its own from ~/.netrc."""
     return request

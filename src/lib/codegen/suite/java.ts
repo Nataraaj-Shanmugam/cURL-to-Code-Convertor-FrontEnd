@@ -3,7 +3,6 @@
  * checks and flows are written the same way; only how a request is sent and its answer read differs.
  */
 import type { CaseRow, CaseValue, Check } from "@/types/design";
-import { pointerParts } from "../bodyText";
 import { commentSafe, javaString, isJavaKeyword } from "../java";
 import type { SecretPart, Val } from "../model";
 import { plainName } from "../places";
@@ -24,8 +23,9 @@ import {
   type XmlPiece,
 } from "./plan";
 import { javaSupport } from "./javaSupport";
-import { javaBuildFiles } from "./javaProject";
+import { javaBuildFiles, javaTag } from "./javaProject";
 import { dataFile } from "./files";
+import { Models } from "./models";
 
 type Flavour = "restAssured" | "httpClient" | "playwright";
 
@@ -58,6 +58,10 @@ export function javaText(text: string): string {
     return `String.join("",\n${parts.map((p) => `${I}${I}${javaString(p)}`).join(",\n")})`;
   return parts.map((p) => javaString(p)).join(`\n${I}${I}+ `);
 }
+
+/** A literal, in pieces when it is longer than a Java constant may be. */
+const javaLiteral = (text: string): string =>
+  text.length > CHUNK ? javaText(text) : javaString(text);
 
 /** A Java package name from what the user typed. */
 export const javaPackage = (text: string): string =>
@@ -168,18 +172,19 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
   const val = (v: Val, as: "text" | "json" = "text"): string => {
     const parts = v
       .filter((p) => p !== "")
-      .map((p) => (typeof p === "string" ? javaString(p) : part(p, as)));
+      .map((p) => (typeof p === "string" ? javaLiteral(p) : part(p, as)));
     if (!parts.length) return '""';
     // A lone expression that isn't a String would not join: all of ours are.
     return parts.join(" + ");
   };
 
-  const pieces = (list: readonly XmlPiece[]): string =>
+  const pieces = (list: readonly XmlPiece[], row: boolean): string =>
     list
       .map((p) => {
         if (typeof p === "string") return javaText(p);
         if ("place" in p) {
-          const inner = p.inner.length ? pieces(p.inner) : '""';
+          const inner = p.inner.length ? pieces(p.inner, row) : '""';
+          if (!row) return `${javaText(p.before)} + ${inner} + ${javaText(p.after)}`;
           return `c.part(${javaString(p.place)}, ${javaString(p.before)}, ${inner}, ${javaString(p.after)})`;
         }
         if (p.encoding === "raw") return val(p.value, "json");
@@ -187,13 +192,18 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
       })
       .join(` + `) || '""';
 
+  const models =
+    ra && settings.pojos
+      ? new Models(`${pkg}.models`, { text: javaLiteral, hole: (value, as) => val(value, as) })
+      : null;
+
   /** A value of a row. Outside the body everything is text. */
   const caseValue = (value: CaseValue, place: string): string => {
     if ("repeat" in value) return `Case.repeat(${javaString(value.repeat)}, ${value.count})`;
     if ("file" in value) return javaString(value.file);
     if (!("json" in value)) return "null";
     if (!place.startsWith("/") && place !== "")
-      return javaString(
+      return javaLiteral(
         value.json.startsWith('"') ? (JSON.parse(value.json) as string) : value.json
       );
     return jsonValue(value.json);
@@ -202,8 +212,8 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
   const jsonValue = (text: string): string => {
     const value = parseJsonExact(text);
     if (value === null || typeof value === "boolean") return String(value);
-    if (typeof value === "string") return javaString(value);
-    if (!isNumber(value)) return `Json.parse(${javaString(text)})`;
+    if (typeof value === "string") return javaLiteral(value);
+    if (!isNumber(value)) return `Json.parse(${javaLiteral(text)})`;
     if (value.kind !== "int") return `new BigDecimal(${javaString(value.text)})`;
     const n = intValue(value);
     if (n >= -(2n ** 31n) && n < 2n ** 31n) return n.toString();
@@ -274,15 +284,20 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
         l?.rows.some((x) => x.set.some((s) => /^(\/|$)/.test(s.place)))
       );
     if (b.kind === "json") {
-      const text = pieces(b.pieces);
+      const model = models?.build(r, b);
+      const text = model ? "" : pieces(b.pieces, row);
       const comparesBody = r.checks.some((c) => c.kind === "sent" && /^(\/|$)/.test(c.place));
       if (json && (bodyRows || comparesBody)) {
         body = locals.take(prefix ? `${prefix}Body` : "requestBody");
-        const parsed = `Json.parse(${text})`;
+        const parsed = model ? `Json.node(${model})` : `Json.parse(${text})`;
         before.push(`JsonNode ${body} = ${bodyRows ? `c.body(${parsed})` : parsed};`);
         bodyLine = `.body(Json.write(${body}))`;
+      } else if (model) {
+        const name = locals.take(prefix ? `${prefix}Body` : "requestBody");
+        before.push(`${model.slice(0, model.indexOf("."))} ${name} = ${model};`);
+        bodyLine = `.body(Json.write(${name}))`;
       } else bodyLine = `.body(${text})`;
-    } else if (b.kind === "text" || b.kind === "xml") bodyLine = `.body(${pieces(b.pieces)})`;
+    } else if (b.kind === "text" || b.kind === "xml") bodyLine = `.body(${pieces(b.pieces, row)})`;
     else if (b.kind === "file") {
       const [first] = b.pieces;
       bodyLine =
@@ -424,60 +439,45 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     time: (r: string) => (ra ? `${r}.time()` : `${r}.milliseconds()`),
   };
 
-  /** Statements that check the answer in `response`: its status, then what the user ticked. */
-  function verify(
+  /** The answer has the status the request or its row expects. */
+  function verifyStatus(r: PlannedRequest, response: string, rows: Rows | null): string[] {
+    const rejected = !!rows && rows === r.rejected;
+    // Without its status a row that has to be rejected would check nothing.
+    if (!settings.assertStatus && !rejected) return [];
+    const statuses = rows?.expected ?? r.status;
+    const list = statuses.join(", ");
+    if (rows) return [`c.check(${read.status(response)}, ${list});`];
+    if (ra)
+      return [
+        `${response}.then().statusCode(${statuses.length > 1 ? `is(in(Arrays.asList(${list})))` : list});`,
+      ];
+    return [
+      statuses.length > 1
+        ? assertTrue(
+            `Arrays.asList(${list}).contains(${read.status(response)})`,
+            `"status " + ${read.status(response)}`
+          )
+        : assertEquals(read.status(response), list, "status"),
+    ];
+  }
+
+  /**
+   * What the user ticked. REST Assured's own matchers aren't used here: when one fails it prints the raw value, a
+   * token or all headers included.
+   */
+  function verifyBody(
     r: PlannedRequest,
     response: string,
     written: Written,
     rows: Rows | null
   ): string[] {
     const out: string[] = [];
-    const statuses = rows?.expected ?? r.status;
-    const list = statuses.join(", ");
-    const checks = rows === r.rejected && rows ? [] : r.checks;
-    if (ra) {
-      const chain: string[] = [];
-      if (settings.assertStatus)
-        chain.push(
-          rows
-            ? `.statusCode(is(in(c.expected(${list}))))`
-            : statuses.length > 1
-              ? `.statusCode(is(in(Arrays.asList(${list}))))`
-              : `.statusCode(${list})`
-        );
-      if (rows && rows === r.rejected && rows.rows.some((x) => x.contains))
-        chain.push(".body(containsString(c.answerText()))");
-      const matchers: string[] = [];
-      for (const check of checks) {
-        const line = raCheck(check, written);
-        if (line === null) continue;
-        if ("path" in line) matchers.push(`${javaString(line.path)}, ${line.matcher}`);
-        else chain.push(line.call);
-      }
-      if (matchers.length)
-        // One body() call reports every check that fails; a chain of them stops at the first.
-        chain.push(`.body(${matchers.map((m, i) => (i ? `${I}${I}${I}${m}` : m)).join(",\n")})`);
-      if (chain.length)
-        out.push(
-          `${response}.then()`,
-          ...chain.map((l, i) => `${I}${I}${l}${i === chain.length - 1 ? ";" : ""}`)
-        );
-    } else {
-      if (settings.assertStatus)
-        out.push(
-          rows
-            ? `c.check(${read.status(response)}, ${list});`
-            : statuses.length > 1
-              ? assertTrue(
-                  `Arrays.asList(${list}).contains(${read.status(response)})`,
-                  `"status " + ${read.status(response)}`
-                )
-              : assertEquals(read.status(response), list, "status")
-        );
-      if (rows && rows === r.rejected && rows.rows.some((x) => x.contains))
+    if (rows && rows === r.rejected) {
+      if (rows.rows.some((x) => x.contains))
         out.push(`new Checks(${read.text(response)}).contains(c.answerText()).verify();`);
+      return out;
     }
-    const chain = checks.flatMap((check) => {
+    const chain = r.checks.flatMap((check) => {
       const line = plainCheck(check, written, response);
       return line ? [line] : [];
     });
@@ -487,13 +487,18 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
         ...chain.map((l) => `${I}${I}${l}`),
         `${I}${I}.verify();`
       );
-    for (const check of checks)
+    for (const check of r.checks)
       if (check.kind === "schema")
         out.push(
           `Schema.check(${javaString(`/schemas/${r.schemas[check.status]}`)}, ${read.text(response)});`
         );
     return out;
   }
+
+  const verify = (r: PlannedRequest, response: string, written: Written, rows: Rows | null) => [
+    ...verifyStatus(r, response, rows),
+    ...verifyBody(r, response, written, rows),
+  ];
 
   const assertEquals = (actual: string, expected: string, message: string) =>
     junit
@@ -523,9 +528,8 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     list: "list",
   } as const;
 
-  /** A check as a call on Checks. For REST Assured only what its own matchers can't say. */
+  /** A check as a call on Checks. */
   function plainCheck(check: Check, written: Written, response: string): string | null {
-    if (ra && !["xmlThere", "xmlEquals"].includes(check.kind)) return null;
     const at = "path" in check ? javaString(check.path) : "";
     switch (check.kind) {
       case "there":
@@ -574,89 +578,11 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     }
   }
 
-  const CLASSES = {
-    text: "String.class",
-    number: "Number.class",
-    bool: "Boolean.class",
-    object: "Map.class",
-    list: "List.class",
-  } as const;
-
-  /** A check as a REST Assured matcher on a path, or a call of its own. */
-  function raCheck(
-    check: Check,
-    written: Written
-  ): { path: string; matcher: string } | { call: string } | null {
-    const on = (path: string, matcher: string) => ({ path: gpath(path), matcher });
-    const parent = (path: string, matcher: (key: string) => string) => {
-      const parts = pointerParts(path);
-      const key = parts.pop() ?? "";
-      const up = path.slice(0, path.lastIndexOf("/"));
-      return on(up, matcher(/^\d+$/.test(key) ? key : javaString(key)));
-    };
-    switch (check.kind) {
-      case "there":
-        return parent(check.path, (key) => `Same.has(${key})`);
-      case "absent":
-        return parent(check.path, (key) => `Same.without(${key})`);
-      case "type":
-        return check.optional
-          ? parent(check.path, (key) => `Same.optional(${key}, ${CLASSES[check.type]})`)
-          : on(check.path, `instanceOf(${CLASSES[check.type]})`);
-      case "sent": {
-        const sent = sentValue(check.place, written);
-        return (
-          sent &&
-          on(check.path, "node" in sent ? `Same.sent(${sent.node})` : `Same.sentText(${sent.text})`)
-        );
-      }
-      case "equals": {
-        const value = jsonValue(check.value);
-        return on(
-          check.path,
-          value === "null"
-            ? "nullValue()"
-            : /^("|true$|false$)/.test(value)
-              ? `equalTo(${value})`
-              : `Same.as(${value})`
-        );
-      }
-      case "oneOf":
-        return on(
-          check.path,
-          `anyOf(${check.values.map((v) => (v === "null" ? "nullValue()" : `Same.as(${jsonValue(v)})`)).join(", ")})`
-        );
-      case "format":
-        return on(check.path, `Same.format(${javaString(check.format)})`);
-      case "above":
-      case "below":
-        return on(check.path, `Same.${check.kind}(${javaString(check.value)})`);
-      case "length":
-        return on(check.path, `hasSize(${check.value})`);
-      case "every":
-        return on(check.path + check.item, `everyItem(instanceOf(${CLASSES[check.type]}))`);
-      case "contains":
-        return { call: `.body(containsString(${javaString(check.text)}))` };
-      case "header":
-        return {
-          call: /^content-type$/i.test(check.name)
-            ? `.contentType(startsWith(${javaString(check.value)}))`
-            : `.header(${javaString(check.name)}, equalToIgnoringCase(${javaString(check.value)}))`,
-        };
-      case "noErrors":
-        return on("/errors", "Same.nothing()");
-      case "empty":
-        return { call: ".body(emptyString())" };
-      case "time":
-        return { call: `.time(lessThan(${check.ms}L))` };
-      default:
-        return null;
-    }
-  }
-
   // ── a request as tests ──
 
-  const groups = (tags: readonly string[]): string[] => [...new Set(tags.filter(Boolean))];
+  const groups = (tags: readonly string[]): string[] => [
+    ...new Set(tags.filter(Boolean).map(javaTag)),
+  ];
 
   const testAnnotations = (
     tags: readonly string[],
@@ -671,7 +597,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
               `@MethodSource(${javaString(provider)})`,
             ]
           : ["@Test"]),
-        ...groups(tags).map((t) => `@Tag(${javaString(junitTag(t))})`),
+        ...groups(tags).map((t) => `@Tag(${javaString(t)})`),
       ];
     const named = groups(tags);
     const args = [
@@ -685,7 +611,6 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     return [args.length ? `@Test(${args.join(", ")})` : "@Test"];
   };
 
-  const junitTag = (tag: string) => tag.trim().replace(/[\s,()&|!]+/g, "-");
   const visibility = junit ? "" : "public ";
 
   const providerLines = (
@@ -841,6 +766,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     last?: PlannedStep
   ): string[] {
     const out: string[] = [];
+    let pending: string[] = [];
     const rejecting = !!last;
     const until = last ? flow.steps.indexOf(last) : flow.steps.length;
     flow.steps.forEach((step, i) => {
@@ -856,6 +782,10 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
           ...pad([...assign(variable, w), ...verify(step.request, variable, w, null)], I),
           "});"
         );
+        if (pending.length && flow.steps[i + 1]?.kind !== "cleanUp") {
+          out.push("", ...pending);
+          pending = [];
+        }
         return;
       }
       if (step.kind === "wait") {
@@ -867,15 +797,21 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
           `${I}${I}() -> ${w.expression[0]}`,
           ...pad(w.expression.slice(1, -1), `${I}${I}`),
           `${I}${I}${w.expression[w.expression.length - 1]},`,
-          `${I}${I}answer -> Json.same(Json.at(Json.parse(${read.text("answer")}), ${javaString(path)}), Json.node(${jsonValue(value)})));`
+          `${I}${I}answer -> Json.same(Json.at(Json.maybe(${read.text("answer")}), ${javaString(path)}), Json.node(${jsonValue(value)})));`
         );
       } else out.push(...assign(variable, w));
       if (rejecting && step === last) {
         out.push(...verify(step.request, variable, w, cased));
         return;
       }
-      out.push(...verify(step.request, variable, w, row ? cased : null));
-      out.push(...captureLines(step, variable, fields, locals));
+      const rowsHere = row ? cased : null;
+      out.push(...verifyStatus(step.request, variable, rowsHere));
+      const checks = verifyBody(step.request, variable, w, rowsHere);
+      if (flow.steps[i + 1]?.kind === "cleanUp") {
+        // What the step made is taken away again also when a check on it fails.
+        out.push(...captureLines(step, variable, fields, locals));
+        pending = checks;
+      } else out.push(...checks, ...captureLines(step, variable, fields, locals));
     });
     return out;
   }
@@ -987,7 +923,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
       content: [
         `package ${pkg};`,
         "",
-        ...importsOf(`${lines.join("\n")}\n${text}`, support, junit),
+        ...importsOf(`${lines.join("\n")}\n${text}`, support, junit, models?.imports ?? []),
         "",
         ...lines,
         "",
@@ -1027,22 +963,14 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
       hint: "The whole shape of an answer, from your API's own description (JSON Schema draft-07).",
     });
 
+  if (models) {
+    files.push(...models.files());
+    warnings.push(...models.notes);
+  }
   const tests = files.map((f) => f.content).join("\n");
   files.push(...javaSupport(plan, { flavour, pkg: support, junit, val, host, tests }));
   files.push(...javaBuildFiles(plan, `src/test/java/${support.replace(/\./g, "/")}`, !!framework));
   return { files, warnings: [...new Set(warnings)] };
-}
-
-/** /items/0/sku as REST Assured's items[0].sku; the top of the body is $. */
-export function gpath(pointer: string): string {
-  const out = pointerParts(pointer)
-    .map((part, i) =>
-      /^\d+$/.test(part)
-        ? `[${part}]`
-        : `${i ? "." : ""}${/^[A-Za-z_$][\w$]*$/.test(part) ? part : `'${part.replace(/'/g, "\\'")}'`}`
-    )
-    .join("");
-  return out || "$";
 }
 
 /** Imports by the names the code uses, strings and comments left out of the search. */
@@ -1075,7 +1003,6 @@ const SUPPORT = [
   "Json",
   "OnFailure",
   "Parts",
-  "Same",
   "Schema",
   "SignFilter",
   "Take",
@@ -1083,31 +1010,23 @@ const SUPPORT = [
   "Wait",
 ];
 
-const HAMCREST = [
-  "anyOf",
-  "containsString",
-  "emptyString",
-  "equalTo",
-  "equalToIgnoringCase",
-  "everyItem",
-  "hasSize",
-  "in",
-  "instanceOf",
-  "is",
-  "lessThan",
-  "nullValue",
-  "startsWith",
-];
-
-function importsOf(code: string, support: string, junit: boolean): string[] {
-  const text = code
-    .replace(/"(?:\\.|[^"\\])*"/g, '""')
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/.*$/gm, "");
+function importsOf(
+  code: string,
+  support: string,
+  junit: boolean,
+  models: readonly string[]
+): string[] {
+  // One pass, so that a quote inside a comment opens no string.
+  const text = code.replace(/"(?:\\.|[^"\\\n])*"|\/\*[\s\S]*?\*\/|\/\/.*$/gm, (m) =>
+    m.startsWith('"') ? '""' : ""
+  );
   const has = (name: string) => new RegExp(`(?<![.\\w])${name}\\(`).test(text);
   const plain = IMPORTS.filter(([used]) => used.test(text)).map(([, name]) => name);
   for (const name of SUPPORT)
     if (new RegExp(`(?<![.\\w])${name}\\b`).test(text)) plain.push(`${support}.${name}`);
+  for (const name of models)
+    if (new RegExp(`(?<![.\\w])${name.slice(name.lastIndexOf(".") + 1)}\\b`).test(text))
+      plain.push(name);
   const annotation = (name: string, from: string) => {
     if (new RegExp(`@${name}\\b`).test(text)) plain.push(`${from}.${name}`);
   };
@@ -1123,7 +1042,7 @@ function importsOf(code: string, support: string, junit: boolean): string[] {
   const statics = [
     ...(has("given") ? ["io.restassured.RestAssured.given"] : []),
     ...["env", "setting", "settingNumber"].filter(has).map((n) => `${support}.Env.${n}`),
-    ...HAMCREST.filter(has).map((n) => `org.hamcrest.Matchers.${n}`),
+    ...["in", "is"].filter(has).map((n) => `org.hamcrest.Matchers.${n}`),
     ...["assertEquals", "assertTrue"]
       .filter(has)
       .map((n) => `${junit ? "org.junit.jupiter.api.Assertions" : "org.testng.Assert"}.${n}`),
