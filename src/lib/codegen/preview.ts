@@ -11,9 +11,19 @@ import {
   generateForTarget,
   isNonBodyMethod,
   readGenerateResponse,
+  resultFromTarget,
   type CodeGenForm,
   type GeneratedResult,
 } from "@/lib/utils/codeGeneration";
+import type { SuiteDesign } from "@/types/design";
+import { itemTitle } from "@/lib/hooks/useWorkspace";
+import {
+  DEFAULT_SUITE_SETTINGS,
+  isDesigned,
+  methodNameOf,
+  suiteJob,
+} from "@/lib/design/generateSettings";
+import { runSuite } from "./suite/run";
 import type { PreviewSettings } from "./previewSettings";
 
 /** The dialog's form with the preview's choices. */
@@ -26,13 +36,39 @@ export const previewForm = (settings: PreviewSettings): CodeGenForm => ({
 
 export async function generatePreview(
   parsed: ParsedCurl,
-  settings: PreviewSettings
+  settings: PreviewSettings,
+  /** The suite around the request. */
+  of?: { id: string; suite: SuiteDesign }
 ): Promise<GeneratedResult> {
-  const form = previewForm(settings);
+  if (of && isDesigned(parsed)) return designedPreview(parsed, settings, of);
+  const { name, status } = parsed.test_design ?? {};
+  const form = {
+    ...previewForm(settings),
+    ...(name && { methodName: methodNameOf(parsed, 0) }),
+    ...(status?.length && { statusCode: String(status[0]) }),
+  };
   if (form.target !== "java-restassured") return generateForTarget(form, parsed);
   const config = buildGenerateConfig(form, {
     dataFormat: detectDataFormat(parsed),
     pojoDisabled: isNonBodyMethod(parsed.method),
   });
   return readGenerateResponse(generateResponse(parsed, config), config);
+}
+
+/** The request with its cases, checks and value sources, as one file that carries all it needs. */
+async function designedPreview(
+  parsed: ParsedCurl,
+  { target, secretsAsEnv }: PreviewSettings,
+  { id, suite }: { id: string; suite: SuiteDesign }
+): Promise<GeneratedResult> {
+  const item = { id, name: itemTitle(parsed, 0), originalCurl: "", parsed };
+  const settings = { ...DEFAULT_SUITE_SETTINGS, target, secretsAsEnv, setup: "single" as const };
+  const job = suiteJob(
+    [item],
+    { ...suite, flows: [], environments: suite.environments.slice(0, 1) },
+    settings
+  );
+  const { files, warnings, left } = await runSuite(job);
+  const { className } = settings;
+  return resultFromTarget({ files, warnings: [...left, ...warnings] }, className, className);
 }

@@ -14,7 +14,7 @@ import type { ParsedCurl } from "@/types/curl";
 import type { ParsedCurlEntry } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
 import { safeSuite } from "@/lib/design/safeSuite";
-import { isSuite, redactEntries } from "@/lib/utils/batchStorage";
+import { isPlain, isSuite, redactEntries } from "@/lib/utils/batchStorage";
 import {
   LIVE_REQUEST_TTL_MS,
   forgetLiveRequest,
@@ -39,6 +39,8 @@ export interface EditorSnapshot {
   more?: ParsedCurlEntry[];
   suite?: SuiteDesign;
   selectedId?: string;
+  /** The Generate choices of the suite. */
+  settings?: Record<string, unknown>;
 }
 
 interface StoredEditorState extends EditorSnapshot {
@@ -70,7 +72,15 @@ function isParsedShape(value: unknown): value is ParsedCurl {
  * The raw command is scrubbed by pattern AND by the secret values of its parsed request: the parser
  * understands shells (PowerShell cookie objects, cmd quoting, ...) that the text patterns may miss.
  */
-function redactSnapshot({ parsed, originalCurl, id, more, suite, selectedId }: EditorSnapshot): EditorSnapshot {
+function redactSnapshot({
+  parsed,
+  originalCurl,
+  id,
+  more,
+  suite,
+  selectedId,
+  settings,
+}: EditorSnapshot): EditorSnapshot {
   const [first, ...rest] = redactEntries([{ parsed, originalCurl: originalCurl ?? "" }, ...(more ?? [])]);
   return {
     parsed: first!.parsed,
@@ -79,6 +89,7 @@ function redactSnapshot({ parsed, originalCurl, id, more, suite, selectedId }: E
     ...(rest.length && { more: rest }),
     ...(suite && { suite: safeSuite(suite) }),
     ...(selectedId !== undefined && { selectedId }),
+    ...(settings && { settings }),
   };
 }
 
@@ -93,6 +104,7 @@ function readSnapshot(value: EditorSnapshotLike & { parsed: ParsedCurl }): Edito
     }),
     ...(isSuite(value.suite) && { suite: value.suite }),
     ...(typeof value.selectedId === "string" && { selectedId: value.selectedId }),
+    ...(isPlain(value.settings) && { settings: value.settings }),
   };
 }
 
@@ -102,6 +114,7 @@ interface EditorSnapshotLike {
   more?: unknown;
   suite?: unknown;
   selectedId?: unknown;
+  settings?: unknown;
 }
 
 /** Writes a redacted copy of the request to sessionStorage. Returns false when it could not be saved. */
@@ -254,7 +267,7 @@ function stripHistoryState(): void {
   const usr = current?.usr;
   if (!current || !usr || typeof usr !== "object" || !("parsed" in usr)) return;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { parsed, originalCurl, id, more, suite, selectedId, redacted, savedAt, ...rest } = usr;
+  const { parsed, originalCurl, id, more, suite, selectedId, settings, redacted, savedAt, ...rest } = usr;
   replaceHistoryEntry({ ...current, usr: rest });
 }
 

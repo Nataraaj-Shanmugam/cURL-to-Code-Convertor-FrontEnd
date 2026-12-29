@@ -9,6 +9,7 @@ export type Panel =
   | { kind: "environments" }
   | { kind: "flows"; flow?: string; make?: string[] }
   | { kind: "compare" }
+  | { kind: "spec" }
   | { kind: "ready" }
   | { kind: "save" }
   | { kind: "headers" }

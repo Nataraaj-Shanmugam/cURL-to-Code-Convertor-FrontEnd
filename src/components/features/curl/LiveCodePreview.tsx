@@ -10,6 +10,8 @@ import {
   savePreviewSettings,
   type PreviewSettings,
 } from "@/lib/codegen/previewSettings";
+import { useWorkspaceApi } from "@/components/features/workspace/WorkspaceContext";
+import { chosenSecretValues } from "@/lib/design/setValue";
 import { collectSecretValues } from "@/lib/utils/redaction";
 import { isHugeBody } from "@/lib/utils/bodySize";
 import type { GeneratedResult } from "@/lib/utils/codeGeneration";
@@ -24,6 +26,10 @@ interface LiveCodePreviewProps {
   parsed: ParsedCurl;
   /** Set when code cannot be generated yet (redacted values to re-enter); shown in place of code. */
   blockedReason?: string;
+  /** The request's id in the suite, whose settings and names the code uses. */
+  itemId?: string;
+  /** Inside a panel that scrolls by itself, where the page's header takes no room. */
+  inPanel?: boolean;
   onHide: () => void;
   /** Opens the Generate Code dialog, which has every option. */
   onMoreOptions: () => void;
@@ -36,6 +42,8 @@ interface LiveCodePreviewProps {
 export default function LiveCodePreview({
   parsed,
   blockedReason,
+  itemId,
+  inPanel = false,
   onHide,
   onMoreOptions,
 }: LiveCodePreviewProps) {
@@ -52,7 +60,11 @@ export default function LiveCodePreview({
   const [pressed, setPressed] = useState<{ parsed: ParsedCurl } | null>(null);
   const requestUpdate = () => setPressed({ parsed });
   const runRef = useRef(0);
-  const secretValues = useMemo(() => collectSecretValues(parsed), [parsed]);
+  const secretValues = useMemo(
+    () => [...collectSecretValues(parsed), ...chosenSecretValues(parsed)],
+    [parsed]
+  );
+  const suite = useWorkspaceApi()?.workspace.suite;
 
   const update = (patch: Partial<PreviewSettings>) =>
     setSettings((prev) => {
@@ -69,7 +81,7 @@ export default function LiveCodePreview({
     }
     setBusy(true);
     const timer = setTimeout(() => {
-      generatePreview(parsed, settings).then(
+      generatePreview(parsed, settings, suite && itemId ? { id: itemId, suite } : undefined).then(
         (next) => {
           if (run !== runRef.current) return;
           setResult(next);
@@ -84,7 +96,7 @@ export default function LiveCodePreview({
       );
     }, PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [parsed, settings, blockedReason, manual, pressed]);
+  }, [parsed, settings, blockedReason, manual, pressed, suite, itemId]);
 
   // A new request body that is huge waits for a press again.
   useEffect(() => setPressed(null), [manual]);
@@ -92,7 +104,9 @@ export default function LiveCodePreview({
   return (
     <section
       aria-labelledby={headingId}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-sm lg:sticky lg:top-20 lg:h-[calc(100vh-7rem)]"
+      className={`flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-sm lg:sticky ${
+        inPanel ? "lg:top-0 lg:h-[calc(100vh-14rem)]" : "lg:top-20 lg:h-[calc(100vh-7rem)]"
+      }`}
     >
       <div className="flex items-center justify-between gap-2">
         <Heading id={headingId} className="text-base font-semibold">

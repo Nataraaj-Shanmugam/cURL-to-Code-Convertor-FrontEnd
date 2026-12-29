@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import {
+  BookOpenCheck,
   Code,
   FileUp,
   GitCompare,
@@ -68,6 +69,12 @@ export default function SuiteBar({
       run: () => open({ kind: "flows" }),
       count: flows || null,
       title: "Pass a token or an ID from one answer to the next request",
+    },
+    {
+      label: "API spec",
+      icon: BookOpenCheck,
+      run: () => open({ kind: "spec" }),
+      title: "Attach an OpenAPI file: limits, statuses and what is covered",
     },
     {
       label: "Compare",

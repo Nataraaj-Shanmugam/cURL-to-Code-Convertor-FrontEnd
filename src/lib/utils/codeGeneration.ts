@@ -457,6 +457,8 @@ export interface ResultFile {
   content: string;
   /** Tab label; the file name when absent. */
   label?: string;
+  /** Where the file goes in the project; worked out from its name when absent. */
+  path?: string;
   language?: FileLanguage;
   /** Where to save the file or how to use it. */
   hint?: string;
@@ -504,6 +506,7 @@ const GRADLE_HINT =
 
 /** `files` with a build.gradle after a full pom.xml, so the project builds with Gradle as well as Maven. */
 function withGradle(files: ResultFile[]): ResultFile[] {
+  if (files.some((f) => f.path)) return files;
   const at = files.findIndex((f) => f.name === "pom.xml");
   if (at < 0 || files.some((f) => f.name === "build.gradle")) return files;
   const gradle = gradleFromPom(files[at]!.content);
@@ -555,7 +558,7 @@ export function projectKind(files: readonly ResultFile[]): ProjectKind | null {
 
 /** Where a file goes in a downloaded Java project: Java sources under src/test/java, where Maven and Gradle look. */
 export const projectPath = (file: ResultFile): string =>
-  file.name.endsWith(".java") ? `src/test/java/${file.name}` : file.name;
+  file.path ?? (file.name.endsWith(".java") ? `src/test/java/${file.name}` : file.name);
 
 /** What each kind of project writes when it is installed and run. */
 const BUILD_OUTPUT: Record<ProjectKind, string[]> = {
@@ -579,6 +582,12 @@ export function downloadPlan(
   const files = downloadAllFiles(result);
   const kind = projectKind(files);
   const base = (result.serviceName ?? "").trim().replace(/[^\w.-]+/g, "") || "api-tests";
+  // A suite's files know their places, and its .gitignore is one of them.
+  if (files.some((f) => f.path))
+    return {
+      zip: zipName ?? `${base}.zip`,
+      files: files.map((f) => ({ path: projectPath(f), content: f.content })),
+    };
   // Without a pom.xml the .zip is no project, but its .env.example still asks for a .env file.
   const ignores = kind ?? (zipName && files.some((f) => f.name.startsWith(".env")) ? "java" : null);
   return {

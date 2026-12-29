@@ -2,6 +2,7 @@
 import type { CaseRow, CaseValue } from "@/types/design";
 import { canonicalJson, isNumber, isObject, parseJsonExact } from "../values";
 import type { TargetFile } from "../targets/info";
+import { suiteFileName } from "./fileName";
 import { allRequests, type PlannedRequest, type Rows, type SuitePlan, type XmlPiece } from "./plan";
 
 // ── data files ───────────────────────────────────────────────────────────────
@@ -293,14 +294,6 @@ export function readme(plan: SuitePlan, parts: ReadmeParts): TargetFile {
     content: lines.join("\n").replace(/\n{3,}/g, "\n\n"),
   };
 }
-
-export const suiteFileName = (name: string): string =>
-  `${
-    (name || "api-tests")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "api-tests"
-  }.curlcraft.json`;
 
 // ── CI ───────────────────────────────────────────────────────────────────────
 

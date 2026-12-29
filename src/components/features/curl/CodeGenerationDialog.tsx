@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo, memo } from "react";
+import { useState, useRef, useEffect, useMemo, memo, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,6 +39,10 @@ interface CodeGenerationDialogProps {
   parsedData: ParsedCurl;
   /** Overrides the default rule (no POJOs for GET/DELETE/HEAD/OPTIONS). */
   isPojoDisabled?: boolean;
+  /** Test name and expected status, when the request says them. */
+  initial?: Partial<Pick<CodeGenForm, "methodName" | "statusCode">>;
+  /** Shown above the settings. */
+  lead?: ReactNode;
 }
 
 /** DOM id of each field, so a failed submit can move focus to the first one that needs fixing. */
@@ -68,11 +72,14 @@ function CodeGenerationDialogInner({
   onOpenChange,
   parsedData,
   isPojoDisabled,
+  initial,
+  lead,
 }: CodeGenerationDialogProps) {
   // Opens on the last generation type and language picked (a full REST Assured class the first time).
   const [form, setForm] = useState<CodeGenForm>(() => ({
     ...DEFAULT_FORM,
     ...loadCodegenChoices(),
+    ...initial,
   }));
   const [touched, setTouched] = useState<ReadonlySet<FormField>>(new Set());
   const [attempted, setAttempted] = useState(false);
@@ -245,6 +252,7 @@ function CodeGenerationDialogInner({
         {currentStep === "config" ? (
           <>
             <div className="space-y-6 overflow-y-auto flex-1 min-h-0 pr-2">
+              {lead}
               {/* Language and framework */}
               <div className="space-y-2">
                 <label htmlFor="target" className="text-sm font-medium block">

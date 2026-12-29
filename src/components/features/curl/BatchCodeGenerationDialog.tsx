@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +36,10 @@ interface BatchCodeGenerationDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   items: BatchItem[];
+  /** The test names to start with; made from the method and path when absent. */
+  names?: Record<string, string>;
+  /** Shown above the settings. */
+  lead?: ReactNode;
 }
 
 interface GenerationFailure {
@@ -56,12 +60,22 @@ function FailureList({ failures }: { failures: GenerationFailure[] }) {
   );
 }
 
-function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGenerationDialogProps) {
+/** The status a request says it expects, or else its method's usual one. */
+const usualStatus = ({ parsed }: BatchItem): string =>
+  String(parsed.test_design?.status?.[0] ?? defaultStatusForMethod(parsed.method));
+
+function BatchCodeGenerationDialog({
+  open,
+  onOpenChange,
+  items,
+  names,
+  lead,
+}: BatchCodeGenerationDialogProps) {
   const [step, setStep] = useState<"config" | "result">("config");
   const [className, setClassName] = useState("BatchApiTest");
-  const [methodNames, setMethodNames] = useState<Record<string, string>>(() =>
-    suggestMethodNames(items)
-  );
+  const [typedNames, setMethodNames] = useState<Record<string, string>>({});
+  const suggested = useMemo(() => names ?? suggestMethodNames(items), [names, items]);
+  const methodNames = useMemo(() => ({ ...suggested, ...typedNames }), [suggested, typedNames]);
   // Only statuses the user typed are stored; the rest follow each request's (possibly edited) method.
   const [statusOverrides, setStatusOverrides] = useState<Record<string, string>>({});
   const [failures, setFailures] = useState<GenerationFailure[]>([]);
@@ -106,8 +120,7 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
         ? "One spec file per request"
         : "One class per request";
 
-  const statusFor = (item: BatchItem) =>
-    statusOverrides[item.id] ?? defaultStatusForMethod(item.parsed.method);
+  const statusFor = (item: BatchItem) => statusOverrides[item.id] ?? usualStatus(item);
 
   // Every name must compile: a Java identifier, and no two methods in the class may share one.
   const classNameError = javaIdentifierError(className);
@@ -121,7 +134,7 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
         if (!method) seen.add(name);
         // The expected status is only used when the status is checked.
         const status = settings.assertionRequired
-          ? statusCodeError(statusOverrides[item.id] ?? defaultStatusForMethod(item.parsed.method))
+          ? statusCodeError(statusOverrides[item.id] ?? usualStatus(item))
           : null;
         return [item.id, { method, status }] as const;
       })
@@ -242,6 +255,7 @@ function BatchCodeGenerationDialog({ open, onOpenChange, items }: BatchCodeGener
 
         {step === "config" ? (
           <div className="flex-1 overflow-y-auto space-y-4">
+            {lead}
             {error && (
               <div
                 role="alert"

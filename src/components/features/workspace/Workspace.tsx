@@ -24,7 +24,9 @@ import { loadPreviewOpen, savePreviewOpen } from "@/lib/codegen/previewSettings"
 import { readCommands, withEnvironment, type Incoming } from "@/lib/design/incoming";
 import { readyList } from "@/lib/design/ready";
 import { toRetype } from "@/lib/design/secretNames";
+import type { SpecOperation } from "@/lib/design/spec";
 import type { SuiteFileContent } from "@/lib/design/suiteFile";
+import type { ParsedCurl } from "@/types/curl";
 import AddRequestsDialog from "./AddRequestsDialog";
 import BulkActions from "./BulkActions";
 import RequestList from "./RequestList";
@@ -41,6 +43,7 @@ const ImportDialog = lazy(() => import("@/components/features/import/ImportDialo
 const EnvironmentsDialog = lazy(() => import("./EnvironmentsDialog"));
 const FlowsDialog = lazy(() => import("./FlowsDialog"));
 const CompareDialog = lazy(() => import("./CompareDialog"));
+const SpecDialog = lazy(() => import("./SpecDialog"));
 const ReadyDialog = lazy(() => import("./ReadyDialog"));
 const SaveSuiteDialog = lazy(() => import("./SaveSuiteDialog"));
 const BrowserHeadersDialog = lazy(() => import("./BrowserHeadersDialog"));
@@ -52,8 +55,9 @@ const SUITE_SPLIT_QUERY = "(min-width: 1280px)";
 
 export interface WorkspaceProps {
   workspace: WorkspaceState;
-  /** Generate settings that came with an opened file. */
-  settings?: Record<string, unknown> | null;
+  /** The Generate settings, as a file or the last run left them. */
+  settings: Record<string, unknown> | null;
+  onSettings: (settings: Record<string, unknown> | null) => void;
   /** The suite came from a file of a newer version of the app. */
   newer?: boolean;
   persistence?: PersistenceNote;
@@ -70,7 +74,8 @@ export interface WorkspaceProps {
 /** One page for a suite of any size: a single request looks like the plain editor, with the suite's strip above it. */
 export default function Workspace({
   workspace,
-  settings: openedSettings = null,
+  settings,
+  onSettings: setSettings,
   newer = false,
   persistence,
   banner,
@@ -80,13 +85,13 @@ export default function Workspace({
   onPendingChange,
   onSaved,
 }: WorkspaceProps) {
-  const { items, suite, selectedId, selected } = workspace;
+  const { items, selectedId, selected } = workspace;
   const many = items.length > 1;
   const [panel, setPanel] = useState<Panel | null>(null);
   const [importing, setImporting] = useState<{ text?: string } | null>(null);
   const [tab, setTab] = useState<EditorTab>("request");
   const [note, setNote] = useState({ text: "", n: 0 });
-  const [settings, setSettings] = useState<Record<string, unknown> | null>(openedSettings);
+  const [operations, setOperations] = useState<SpecOperation[] | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const lastTicked = useRef<string | null>(null);
 
@@ -384,6 +389,9 @@ export default function Workspace({
           <FlowsDialog onOpenChange={close} flow={panel.flow} make={panel.make} />
         )}
         {shown("compare") && <CompareDialog onOpenChange={close} />}
+        {shown("spec") && (
+          <SpecDialog onOpenChange={close} operations={operations} onOperations={setOperations} />
+        )}
         {shown("ready") && <ReadyDialog onOpenChange={close} settings={settings} />}
         {shown("save") && (
           <SaveSuiteDialog
@@ -448,7 +456,7 @@ function SuiteEditor({
 }: SuiteEditorProps) {
   const item = workspace.items.find((i) => i.id === id)!;
   const { setRequest, undo, redo, canUndo, canRedo } = workspace;
-  const set = useCallback((next: typeof item.parsed) => setRequest(id, next), [setRequest, id]);
+  const set = useCallback((next: ParsedCurl) => setRequest(id, next), [setRequest, id]);
   const control = useMemo(
     () => ({ value: item.parsed, set, undo, redo, canUndo, canRedo }),
     [item.parsed, set, undo, redo, canUndo, canRedo]

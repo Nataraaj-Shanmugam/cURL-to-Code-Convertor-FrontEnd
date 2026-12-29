@@ -67,7 +67,7 @@ function snapshotOf(state: BatchRouteState | null): BatchSnapshot {
   };
 }
 
-const isPlain = (value: unknown): value is Record<string, unknown> =>
+export const isPlain = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const isSuite = (value: unknown): value is SuiteDesign =>
