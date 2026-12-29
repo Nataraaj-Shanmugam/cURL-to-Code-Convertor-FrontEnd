@@ -134,7 +134,7 @@ test.describe("Secrets are not persisted", () => {
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: "Generate Code" }).click();
     const code = dialog.getByRole("tabpanel");
-    await expect(code).toContainText('env("API_TOKEN")');
+    await expect(code).toContainText("ApiSpec.credentials()");
     await expect(code).not.toContainText("[REDACTED]");
   });
 

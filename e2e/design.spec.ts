@@ -160,6 +160,7 @@ const STATES: Record<string, (page: Page) => Promise<void>> = {
   },
   "suite-cases": async (page) => {
     await openBatch(page);
+    await page.getByRole("list", { name: "Requests" }).getByRole("button", { name: /^POST/ }).first().click();
     await page.getByRole("tab", { name: /^Data cases/ }).click();
     await page.getByRole("button", { name: "Vary all" }).click();
     await page.getByRole("button", { name: "Required: all", exact: true }).click();
@@ -272,7 +273,8 @@ test.describe("D-12 / D-13 / D-14 desktop layout and focus", () => {
     const top = await page
       .getByRole("heading", { level: 1, name: "Edit Parsed Request" })
       .evaluate((el) => el.getBoundingClientRect().top);
-    expect(top).toBeLessThan(300); // was ~420 with a banner, a card and a toolbar above it
+    // The suite's bar and the tabs (Request, Data cases, Checks) stand above it since the workspace.
+    expect(top).toBeLessThan(385); // was ~420 with a banner, a card and a toolbar above it
     await expect(page.getByRole("region", { name: "Original request" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Clear saved request" })).toBeVisible();
   });

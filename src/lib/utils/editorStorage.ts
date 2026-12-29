@@ -139,6 +139,21 @@ export function saveEditorState(
   }
 }
 
+/** Keeps what the old entry holds, redacted, when there is nothing newer. */
+export function carryOver(legacy: string, now: number): void {
+  try {
+    const session = sessionStore();
+    if (session && session.getItem(EDITOR_STORAGE_KEY) === null) {
+      const old = JSON.parse(legacy) as { parsed?: unknown; originalCurl?: unknown };
+      if (isParsedShape(old.parsed)) {
+        saveEditorState(old.parsed, typeof old.originalCurl === "string" ? old.originalCurl : undefined, now);
+      }
+    }
+  } catch {
+    // unreadable legacy data: just drop it
+  }
+}
+
 /** Removes the legacy localStorage entry, carrying it over (redacted) when there is nothing newer. */
 export function migrateLegacyEditorState(now: number = Date.now()): void {
   const local = localStore();
@@ -151,17 +166,7 @@ export function migrateLegacyEditorState(now: number = Date.now()): void {
   }
   if (legacy === null) return;
 
-  try {
-    const session = sessionStore();
-    if (session && session.getItem(EDITOR_STORAGE_KEY) === null) {
-      const old = JSON.parse(legacy) as { parsed?: unknown; originalCurl?: unknown };
-      if (isParsedShape(old.parsed)) {
-        saveEditorState(old.parsed, typeof old.originalCurl === "string" ? old.originalCurl : undefined, now);
-      }
-    }
-  } catch {
-    // unreadable legacy data: just drop it
-  }
+  carryOver(legacy, now);
   try {
     local.removeItem(EDITOR_STORAGE_KEY);
   } catch {

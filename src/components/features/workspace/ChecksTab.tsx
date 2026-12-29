@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useSectionHeadingLevel } from "@/components/layout/PageHeading";
+import { usePageHeadingLevel } from "@/components/layout/PageHeading";
 import type { ParsedCurl } from "@/types/curl";
 import type { Check, JsonType, TestDesign } from "@/types/design";
 import {
@@ -169,7 +169,7 @@ export default function ChecksTab({ parsed, itemId, onChange }: ChecksTabProps) 
     <Card className="overflow-hidden sm:shadow-md">
       <CardHeader className="border-b bg-gradient-to-r from-primary/10 to-transparent pb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle as={useSectionHeadingLevel()} className="flex items-center gap-2 text-lg">
+          <CardTitle as={usePageHeadingLevel()} className="flex items-center gap-2 text-lg">
             <ListChecks className="h-5 w-5 text-primary" aria-hidden="true" />
             Response checks
           </CardTitle>

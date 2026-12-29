@@ -164,14 +164,15 @@ export default function Workspace({
   const retype = useMemo(() => items.reduce((n, i) => n + toRetype(i.parsed), 0), [items]);
   const retypeNoteId = useId();
 
-  const { undo, remove, add, setSuite } = workspace;
+  const { undoTo, bringBack, remove, add, setSuite } = workspace;
   const handleRemove = (id: string) => {
     const item = items.find((i) => i.id === id);
     if (!item) return;
+    const before = workspace.doc;
     remove(new Set([id]));
     toast(`Removed ${item.name}`, {
       duration: 8000,
-      action: { label: "Undo", onClick: undo },
+      action: { label: "Undo", onClick: () => bringBack(new Set([id]), before) },
     });
   };
 
@@ -195,12 +196,13 @@ export default function Workspace({
     suite: nextSuite,
     settings: nextSettings,
   }: SuiteFileContent) => {
+    const before = workspace.doc;
     workspace.open({ items: next, suite: nextSuite });
     setSettings(nextSettings);
     // The Generate dialog keeps what it was last given, so it starts again with the file's settings.
     setFiles((n) => n + 1);
     toast.success(`Opened ${nextSuite.name || "the suite"}`, {
-      action: { label: "Undo", onClick: undo },
+      action: { label: "Undo", onClick: () => undoTo(before) },
     });
   };
 

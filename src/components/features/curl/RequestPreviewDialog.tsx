@@ -10,7 +10,8 @@ import { Copy, CheckCircle2 } from "lucide-react";
 import type { ParsedCurl } from "@/types/curl";
 import { buildFullUrl } from "@/lib/utils/urlBuilder";
 import { bodyToString, formFields, reconstructCurl } from "@/lib/utils/curlReconstructor";
-import { MASK, redactFieldValue, redactParsedCurl, redactText } from "@/lib/utils/redaction";
+import { chosenSecretValues, maskValues, safeRequest } from "@/lib/design/setValue";
+import { MASK, redactFieldValue, redactText } from "@/lib/utils/redaction";
 import { MaskedText, RevealToggle } from "./editor/SecretValue";
 
 interface RequestPreviewDialogProps {
@@ -20,9 +21,10 @@ interface RequestPreviewDialogProps {
 }
 
 /** One `name: value` row whose value is masked until its own reveal toggle is pressed. */
-function SecretRow({ name, separator, path, value }: { name: string; separator: string; path: string; value: unknown }) {
+function SecretRow({ name, separator, path, value, chosen }: { name: string; separator: string; path: string; value: unknown; chosen: unknown }) {
   const [revealed, setRevealed] = useState(false);
-  const masked = String(redactFieldValue(path, value, { placeholder: MASK }));
+  const known = String(redactFieldValue(path, value, { placeholder: MASK }));
+  const masked = known === String(value) ? String(chosen) : known;
   const text = String(value);
   const hasSecret = masked !== text;
   return (
@@ -67,8 +69,8 @@ function RequestPreviewDialog({ open, onOpenChange, parsedData }: RequestPreview
   const bodyStr = bodyToString(parsedData.data) || (hasForm ? JSON.stringify(formFields(parsedData), null, 2) : "");
 
   // On screen, secrets are masked (each block has its own reveal toggle). Copy is unchanged unless asked.
-  const maskedParsed = redactParsedCurl(parsedData, { placeholder: MASK });
-  const maskedUrl = redactText(fullUrl, { placeholder: MASK });
+  const maskedParsed = safeRequest(parsedData, MASK);
+  const maskedUrl = maskValues(redactText(fullUrl, { placeholder: MASK }), chosenSecretValues(parsedData), MASK);
   const maskedReconstructed = reconstructCurl(maskedParsed);
   const maskedBodyStr =
     bodyToString(maskedParsed.data) || (hasForm ? JSON.stringify(formFields(maskedParsed), null, 2) : "");
@@ -76,7 +78,7 @@ function RequestPreviewDialog({ open, onOpenChange, parsedData }: RequestPreview
   const handleCopyCurl = async () => {
     try {
       await navigator.clipboard.writeText(
-        redactCopy ? reconstructCurl(redactParsedCurl(parsedData)) : reconstructed,
+        redactCopy ? reconstructCurl(safeRequest(parsedData)) : reconstructed,
       );
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -132,7 +134,7 @@ function RequestPreviewDialog({ open, onOpenChange, parsedData }: RequestPreview
                 <AccordionContent>
                   <div className="px-3 pb-3 space-y-1.5">
                     {Object.entries(parsedData.headers!).map(([k, v]) => (
-                      <SecretRow key={k} name={k} separator=":" path={`headers.${k}`} value={v} />
+                      <SecretRow key={k} name={k} separator=":" path={`headers.${k}`} value={v} chosen={maskedParsed.headers?.[k]} />
                     ))}
                   </div>
                 </AccordionContent>
@@ -153,7 +155,7 @@ function RequestPreviewDialog({ open, onOpenChange, parsedData }: RequestPreview
                 <AccordionContent>
                   <div className="px-3 pb-3 space-y-1.5">
                     {Object.entries(parsedData.cookies!).map(([k, v]) => (
-                      <SecretRow key={k} name={k} separator="=" path={`cookies.${k}`} value={v} />
+                      <SecretRow key={k} name={k} separator="=" path={`cookies.${k}`} value={v} chosen={maskedParsed.cookies?.[k]} />
                     ))}
                   </div>
                 </AccordionContent>

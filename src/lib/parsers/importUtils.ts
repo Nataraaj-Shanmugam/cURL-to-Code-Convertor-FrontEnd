@@ -1,3 +1,4 @@
+import { badLine } from "@/lib/utils/jsonLine";
 import { isHar, type Har } from "./harParser";
 import type { ImportFormat, PostmanCollection, PostmanEnvironment, OpenApiSpec } from "@/types/import";
 
@@ -58,7 +59,7 @@ export async function parseInput(
       return {
         format: "unknown",
         data: null,
-        error: "Invalid JSON: " + (e instanceof Error ? e.message : String(e)),
+        error: `Invalid JSON on line ${badLine(trimmed)}: ${e instanceof Error ? e.message : String(e)}`,
       };
     }
   } else {

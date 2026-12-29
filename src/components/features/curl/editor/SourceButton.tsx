@@ -40,7 +40,7 @@ export function SourceChip({ path }: { path: string }) {
     <button
       type="button"
       onClick={() => openSource?.(path)}
-      className="max-w-full truncate rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs text-primary hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="max-w-full truncate rounded border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-xs text-primary hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {text}
     </button>
@@ -50,7 +50,7 @@ export function SourceChip({ path }: { path: string }) {
 /** On a value that was left out of a saved copy: the variable that holds it, or that it has to be typed again. */
 export function RedactedBadge({ heldBy }: { heldBy: string | null | undefined }) {
   return heldBy ? (
-    <span className="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
+    <span className="rounded border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-xs text-primary">
       Read from {heldBy}
     </span>
   ) : (

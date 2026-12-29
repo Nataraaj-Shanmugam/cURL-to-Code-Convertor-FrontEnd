@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Edit2, Trash2, Save, ChevronDown, ChevronRight } from "lucide-react";
-import { useEditorContext, useFieldState, useValueSource } from "./EditorContext";
+import { maskValues } from "@/lib/design/setValue";
+import { useChosenValues, useEditorContext, useFieldState, useValueSource } from "./EditorContext";
 import { ROW_ACTIONS_VISIBILITY } from "./rowActions";
 import { RevealToggle, MaskedString } from "./SecretValue";
 import SourceButton, { CHOSEN_REASON, RedactedBadge, SourceChip } from "./SourceButton";
@@ -113,6 +114,7 @@ function JsonEditor({ errorId, label, keyPath, text, problem, onChange }: JsonEd
   } catch {
     masked = redactText(text, { placeholder: MASK });
   }
+  masked = maskValues(masked, useChosenValues(true), MASK);
   // Decided when the editor opens: typing a password into it must not turn the box read-only half way.
   const [hadSecrets] = useState(masked !== text);
   const hidden = hadSecrets && !revealed;

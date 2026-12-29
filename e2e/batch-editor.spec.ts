@@ -57,7 +57,7 @@ async function openGenerateAll(page: Page): Promise<Locator> {
 /** Edit the endpoint of the request currently shown in the editor. */
 async function editEndpoint(page: Page, value: string, { commit = true } = {}) {
   await page.getByRole("button", { name: "Edit Endpoint" }).click();
-  await page.getByRole("textbox").fill(value);
+  await page.getByLabel("Value of Endpoint").fill(value);
   if (commit) await page.getByRole("button", { name: "Save Endpoint" }).click();
 }
 
@@ -181,8 +181,8 @@ test.describe("Batch Editor Page", () => {
     await page.getByRole("button", { name: /Import Selected \(2\)/ }).click();
 
     await expect(page).toHaveURL(/\/batch-editor/);
-    await expect(sidebarRow(page, "GET /users")).toBeVisible();
-    await expect(sidebarRow(page, "POST /orders")).toBeVisible();
+    await expect(sidebarRow(page, "GET List users")).toBeVisible();
+    await expect(sidebarRow(page, "POST Create order")).toBeVisible();
   });
 
   // ── Working in the editor ─────────────────────────────────────────────────

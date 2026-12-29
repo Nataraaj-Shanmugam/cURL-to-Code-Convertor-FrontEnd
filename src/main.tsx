@@ -20,8 +20,11 @@ installChunkLoadRecovery();
 // Earlier versions kept the editor state, secrets included, in localStorage with no expiry.
 // Only a browser that still holds that copy loads the code that cleans it up.
 try {
-  if (window.localStorage.getItem("curlcraft_editor_state") !== null)
-    void import("@/lib/utils/editorStorage").then((m) => m.migrateLegacyEditorState());
+  const legacy = window.localStorage.getItem("curlcraft_editor_state");
+  if (legacy !== null) {
+    window.localStorage.removeItem("curlcraft_editor_state");
+    void import("@/lib/utils/editorStorage").then((m) => m.carryOver(legacy, Date.now()));
+  }
 } catch {
   // Storage is blocked: there is nothing to clean up.
 }

@@ -5,7 +5,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useSectionHeadingLevel } from "@/components/layout/PageHeading";
+import { usePageHeadingLevel } from "@/components/layout/PageHeading";
 import type { ParsedCurl } from "@/types/curl";
 import type { CaseTable, Combine } from "@/types/design";
 import { MANY_ROWS, showValue } from "@/lib/design/cases";
@@ -78,7 +78,7 @@ export default function CasesTab({ parsed, onChange }: CasesTabProps) {
         <CardHeader className="border-b bg-gradient-to-r from-primary/10 to-transparent pb-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle
-              as={useSectionHeadingLevel()}
+              as={usePageHeadingLevel()}
               id={headingId}
               className="flex items-center gap-2 text-lg"
             >

@@ -4,7 +4,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Edit2, Trash2, Save } from "lucide-react";
-import { useEditorContext, useFieldState, useValueSource } from "./EditorContext";
+import { maskValues } from "@/lib/design/setValue";
+import { useChosenValues, useEditorContext, useFieldState, useValueSource } from "./EditorContext";
 import { ROW_ACTIONS_VISIBILITY } from "./rowActions";
 import { MaskedString, RevealToggle } from "./SecretValue";
 import SourceButton, { CHOSEN_REASON, RedactedBadge, SourceChip } from "./SourceButton";
@@ -47,15 +48,20 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
   const keyPath = toDisplayPath(decodePath(path));
   const source = useValueSource(path);
   const chosen = source?.secret ?? false;
-  const isSecret = chosen || isSecretField(keyPath, value);
+  const repeated = useChosenValues(["url", "endpoint"].includes(name));
+  const holdsChosen =
+    typeof value === "string" && repeated.length > 0 && maskValues(value, repeated) !== value;
+  const isSecret = chosen || holdsChosen || isSecretField(keyPath, value);
   const needsReentry = countRedactions(value) > 0;
   const hidden = isSecret && !revealed;
   const displayValue = !hidden
     ? value
     : chosen
       ? MASK
-      : redactFieldValue(keyPath, value, { placeholder: MASK });
-  const reason = chosen ? CHOSEN_REASON : isSecret ? secretReason(keyPath, value) : "";
+      : holdsChosen
+        ? maskValues(String(redactFieldValue(keyPath, value, { placeholder: MASK })), repeated, MASK)
+        : redactFieldValue(keyPath, value, { placeholder: MASK });
+  const reason = chosen || holdsChosen ? CHOSEN_REASON : isSecret ? secretReason(keyPath, value) : "";
 
   return (
     // A grid so that below 640px the value box takes the full row under the label (checkbox, label and

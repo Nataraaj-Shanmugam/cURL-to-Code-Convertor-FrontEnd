@@ -54,6 +54,12 @@ async function project(page: Page, target: string, set?: (dialog: Locator) => Pr
   const download = await downloadFrom(page, dialog.getByRole("button", { name: /Download All/ }));
   return { dialog, files: await filesInZip(download) };
 }
+/** The code of a project, without the suite file that comes with it. */
+const codeOf = (files: Map<string, string>) =>
+  [...files]
+    .filter(([name]) => !name.endsWith(".curlcraft.json"))
+    .map(([, text]) => text)
+    .join("\n");
 const fileOf = (files: Map<string, string>, end: string) =>
   [...files].find(([name]) => name.endsWith(end))?.[1] ?? "";
 
@@ -64,7 +70,10 @@ test.describe("The workspace", () => {
     await openBatch(page, [CREATE, READ]);
     const rows = requests(page).getByRole("listitem");
     const act = async (name: string, item: string) => {
-      await requests(page).getByRole("button", { name, exact: true }).hover();
+      const row = rows.filter({
+        has: page.getByRole("button", { name: `Actions for ${name}`, exact: true }),
+      });
+      await row.hover();
       await page.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
       await page.getByRole("menuitem", { name: item }).click();
     };
@@ -120,7 +129,7 @@ test.describe("The workspace", () => {
     await page
       .getByRole("textbox", { name: "cURL command" })
       .fill(`curl https://bank.example.com/a --next https://bank.example.com/b`);
-    await page.getByRole("button", { name: "Parse cURL" }).click();
+    await page.getByRole("button", { name: /^Parse/ }).click();
     await expect(requests(page).getByRole("listitem")).toHaveCount(2);
   });
 
@@ -135,7 +144,7 @@ test.describe("The workspace", () => {
       "Example orders API"
     );
     const { files } = await project(page, "playwright-ts");
-    const all = [...files.values()].join("\n");
+    const all = codeOf(files);
     expect(all).toContain('test.describe("Order from start to end"');
     expect(all).toContain("signInToken");
     expect(all).not.toContain("[REDACTED]");
@@ -158,13 +167,14 @@ test.describe("The workspace", () => {
     expect(await rows.count()).toBeLessThan(60);
     const started = Date.now();
     await rows.nth(5).getByRole("button").first().click();
+    await expect(rows.nth(5).getByRole("button").first()).toHaveAttribute("aria-current", "true");
     await expect(page.locator("main")).toContainText("/items/5");
     // Generous for a busy build machine; the performance check measures it properly.
     expect(Date.now() - started).toBeLessThan(3000);
     await requests(page).evaluate((list) => (list.scrollTop = list.scrollHeight));
     await expect(requests(page).getByText("/items/199")).toBeVisible();
     const { files } = await project(page, "python-pytest");
-    expect([...files.values()].join("\n")).toContain("/items/199");
+    expect(codeOf(files)).toContain("/items/199");
   });
 });
 
@@ -181,8 +191,9 @@ test.describe("Where values come from", () => {
     await dialog.getByRole("radio", { name: /^Setting/ }).click();
     await dialog.getByRole("button", { name: "Use in 2 places" }).click();
     const { files } = await project(page, "python-pytest");
-    const code = fileOf(files, "test_api.py") || [...files.values()].join("\n");
-    expect(code.match(/setting\("REGION"/g)!.length).toBeGreaterThan(1);
+    // Both requests send it, so it stands once, in what every request has in common.
+    expect(fileOf(files, "support/api.py")).toContain('setting("REGION", "south-1")');
+    expect(fileOf(files, "test_api.py")).not.toContain("south-1");
   });
 
   test("SRC-02 an ID in the address becomes a variable; an email is new on each run", async ({
@@ -201,7 +212,7 @@ test.describe("Where values come from", () => {
     await dialog.getByRole("radio", { name: /^New each run/ }).click();
     await dialog.getByRole("button", { name: "Use", exact: true }).click();
     const { files } = await project(page, "java-restassured");
-    const code = [...files.values()].join("\n");
+    const code = codeOf(files);
     expect(code).toContain("Unique.email(");
     expect(code).toContain('.pathParam("userId"');
     expect(code).not.toContain("asha@example.com");
@@ -225,7 +236,7 @@ test.describe("Where values come from", () => {
     await expect(page.locator("body")).not.toContainText("P-77");
     const { files } = await project(page, "playwright-ts");
     expect(fileOf(files, "custom.ts")).toContain("sign");
-    const code = [...files.values()].join("\n");
+    const code = codeOf(files);
     expect(code).toContain('env("PARTNER_CODE")');
     expect(code).not.toContain("P-77");
     expect(code).not.toContain("old-signature");
@@ -272,7 +283,7 @@ test.describe("Data cases and checks", () => {
     await page.getByRole("checkbox", { name: "No credentials" }).click();
     await expect(page.getByText(/^2 rows should work, 3 should be rejected\./)).toBeVisible();
     const { files } = await project(page, "java-restassured");
-    const code = [...files.values()].join("\n");
+    const code = codeOf(files);
     expect(code).toContain("@DataProvider");
     expect(code).toContain('Case.named("country=US")');
     expect(code).toMatch(/not sent/);
@@ -364,7 +375,7 @@ test.describe("Data cases and checks", () => {
     await page.getByRole("button", { name: "Row by hand" }).click();
     await page.getByLabel("Kind of row").selectOption("bad");
     await page.getByLabel("Field to change").selectOption({ label: "amount" });
-    await page.getByLabel("Value of amount in the new row").fill("-5");
+    await page.getByRole("textbox", { name: "Value of amount in the new row" }).fill("-5");
     await page.getByRole("button", { name: "Set", exact: true }).click();
     await page.getByRole("button", { name: "Add row" }).click();
     await page.getByRole("checkbox", { name: "Another user" }).click();
@@ -379,7 +390,7 @@ test.describe("Data cases and checks", () => {
     await page.getByRole("button", { name: "Bring back 1 deleted row" }).click();
     await expect(rejected.getByRole("listitem")).toHaveCount(3);
     const { files } = await project(page, "python-pytest");
-    expect([...files.values()].join("\n")).toContain("SECOND_TOKEN");
+    expect(codeOf(files)).toContain("SECOND_TOKEN");
   });
 
   test("CHK-01 a pasted answer gives checks; the answer itself is not kept", async ({
@@ -394,7 +405,7 @@ test.describe("Data cases and checks", () => {
     await expect(page.getByRole("checkbox", { name: /country equals/ })).toBeChecked();
     await expect(page.locator("body")).not.toContainText("fake-answer-token");
     const { files } = await project(page, "playwright-ts");
-    const code = [...files.values()].join("\n");
+    const code = codeOf(files);
     expect(code).toContain('"/id"');
     expect(code).not.toContain("fake-answer-token");
     await page.keyboard.press("Escape");
@@ -439,7 +450,7 @@ test.describe("Flows, spec and versions", () => {
     await expect(dialog.getByRole("article")).toHaveCount(2);
     await page.keyboard.press("Escape");
     const { files } = await project(page, "python-pytest");
-    const code = [...files.values()].join("\n");
+    const code = codeOf(files);
     expect(code).toContain('@pytest.fixture(scope="module")');
     expect(code).toMatch(/account_id/);
     expect(code).not.toContain("fake-suite-token-9");
@@ -466,7 +477,7 @@ test.describe("Flows, spec and versions", () => {
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     await page.keyboard.press("Escape");
     const { files } = await project(page, "playwright-ts");
-    const code = [...files.values()].join("\n");
+    const code = codeOf(files);
     expect(code).toContain("upToSeconds: 30");
     expect(code).toContain('"ACTIVE"');
     expect(code).toContain('header("X-Account-Token")');
@@ -568,7 +579,7 @@ test.describe("Files", () => {
     await expect(requests(page).getByRole("listitem")).toHaveCount(2);
     await expect(page.getByRole("textbox", { name: "Suite name" })).toHaveValue("Bank API");
     const { files } = await project(page, "playwright-ts");
-    expect([...files.values()].join("\n")).not.toContain("[REDACTED]");
+    expect(codeOf(files)).not.toContain("[REDACTED]");
   });
 
   test("SVF-02 a file dropped on the page opens in the import dialog", async ({
@@ -696,7 +707,7 @@ test.describe("Generated projects", () => {
       await expect(config.getByText(/Java has no JSON reader of its own/)).toBeVisible();
     });
     await expect(dialog.getByText(/JSON/).first()).toBeVisible();
-    expect([...files.values()].join("\n")).not.toMatch(/jackson|gson/i);
+    expect(codeOf(files)).not.toMatch(/jackson|gson/i);
   });
 
   test("PRJ-02 My framework: the tests extend the user's class and are saved with the suite", async ({
@@ -713,8 +724,8 @@ test.describe("Generated projects", () => {
     const files = await filesInZip(
       await downloadFrom(page, dialog.getByRole("button", { name: /Download All/ }))
     );
-    const code = [...files.values()].join("\n");
-    expect(code).toContain("extends BaseApiTest");
+    const code = codeOf(files);
+    expect(code).toContain("extends com.bank.BaseApiTest");
     expect(code).toContain("void it_");
     expect([...files.keys()].some((name) => name.endsWith("pom.xml"))).toBe(false);
   });
@@ -730,7 +741,7 @@ test.describe("Generated projects", () => {
     expect(names).toContain("README.md");
     expect(names.some((name) => name.startsWith(".github/workflows/"))).toBe(true);
     expect(files.get("README.md")).toContain("API_TOKEN");
-    expect([...files.values()].join("\n")).toContain("Repeat this request");
+    expect(codeOf(files)).toContain("Repeat this request");
   });
 
   test("PRJ-04 the same suite is a project in each language, one file per request when asked", async ({
@@ -757,6 +768,8 @@ test.describe("Generated projects", () => {
       ).toHaveLength(2);
       expect([...files.values()].join("\n"), target).toContain("nightly");
       expect([...files.values()].join("\n"), target).not.toContain("fake-suite-token-9");
+      // The next language starts from the same choices.
+      await dialog.getByRole("button", { name: /Back to Config/ }).click();
       await dialog.getByRole("button", { name: "Close" }).first().click();
     }
   });
@@ -793,7 +806,7 @@ test.describe("Generated projects", () => {
     await page.getByLabel("Private key").fill("certs/client.key");
     await page.getByLabel("Private key").press("Tab");
     const { files } = await project(page, "python-pytest");
-    const code = [...files.values()].join("\n");
+    const code = codeOf(files);
     expect(code).not.toContain("sec-ch-ua");
     expect(code).toContain("Origin");
     expect(code).toContain("certs/client.pem");

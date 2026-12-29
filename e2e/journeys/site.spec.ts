@@ -43,9 +43,9 @@ test.describe("Getting around", () => {
     await expect(page).toHaveURL(/#main-content$/);
     // The next Tab lands inside the page, not on the menu.
     await page.keyboard.press("Tab");
-    expect(
-      await page.evaluate(() => !!document.activeElement?.closest("#main-content"))
-    ).toBe(true);
+    expect(await page.evaluate(() => !!document.activeElement?.closest("#main-content"))).toBe(
+      true
+    );
   });
 
   test("NAV-07 a page that fails to load says so, and Reload brings it back", async ({
@@ -55,7 +55,9 @@ test.describe("Getting around", () => {
     // As after a new release: the file this page needs is gone.
     await page.route(/pages\/Docs/, (route) => route.abort());
     await page.getByRole("banner").getByRole("link", { name: "Docs" }).click();
-    await expect(page.getByRole("heading", { name: "This page could not be loaded" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "This page could not be loaded" })
+    ).toBeVisible();
     await page.unroute(/pages\/Docs/);
     await page.getByRole("button", { name: "Reload page" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Documentation" })).toBeVisible();
@@ -136,7 +138,9 @@ test.describe("Feedback", () => {
     await expect(page.getByText("Please provide feedback details")).toBeVisible();
     await page.getByLabel(/Details/).fill("short");
     await review(page).click();
-    await expect(page.getByText(/Please provide at least \d+ characters of feedback/)).toBeVisible();
+    await expect(
+      page.getByText(/Please provide at least \d+ characters of feedback/)
+    ).toBeVisible();
     await page.getByLabel(/Details/).fill("Long enough to be useful feedback.");
     await review(page).click();
     await expect(page.getByRole("heading", { name: "Check what will be sent" })).toBeVisible();

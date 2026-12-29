@@ -1,5 +1,13 @@
 import { test, expect } from "../fixtures";
-import { FAKE_TOKEN, openEditor, sectionButton } from "./helpers";
+import {
+  FAKE_TOKEN,
+  downloadFrom,
+  filesInZip,
+  generate,
+  openEditor,
+  openGenerate,
+  sectionButton,
+} from "./helpers";
 
 /** What a user can paste (PLY-xx and CMD-xx in docs/testing/e2e-journeys.md). */
 
@@ -167,8 +175,8 @@ test.describe("Commands the editor understands", () => {
   test("CMD-10 options the app does not support are named in the editor", async ({
     mockPage: page,
   }) => {
-    await openEditor(page, "curl -T file.bin https://api.example.com/up");
-    await expect(page.getByText(/Unsupported\/unknown flags ignored: -T/)).toBeVisible();
+    await openEditor(page, "curl --hsts cache.txt https://api.example.com/up");
+    await expect(page.getByText(/Unsupported\/unknown flags ignored: --hsts/)).toBeVisible();
   });
 
   test("CMD-11 a number with more digits than JavaScript keeps reaches the code unchanged", async ({
@@ -210,9 +218,19 @@ test.describe("Commands the editor understands", () => {
   test("CMD-14 a client certificate reaches the code, or the user is told it was left out", async ({
     mockPage: page,
   }) => {
-    await openEditor(page, "curl --cert client.pem --key client.key https://api.example.com/secure");
-    const live = page.getByRole("region", { name: "Live code" });
-    await expect(live.getByRole("tabpanel")).toContainText("public class ApiTest");
-    await expect(live).toContainText(/client\.pem|--cert|certificate/i, { timeout: 3_000 });
+    await openEditor(
+      page,
+      "curl --cert client.pem --key client.key https://api.example.com/secure"
+    );
+    await expect(page.getByLabel("Certificate", { exact: true })).toHaveValue("client.pem");
+    await expect(page.getByLabel("Private key")).toHaveValue("client.key");
+    const dialog = await openGenerate(page);
+    await generate(dialog);
+    const zip = await downloadFrom(
+      page,
+      dialog.getByRole("button", { name: "Download All (.zip)" })
+    );
+    const files = await filesInZip(zip);
+    expect([...files.values()].join("\n")).toContain('setting("CLIENT_CERT", "client.p12")');
   });
 });

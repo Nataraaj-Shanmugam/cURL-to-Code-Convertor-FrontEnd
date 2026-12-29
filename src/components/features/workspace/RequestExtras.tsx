@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { Eraser, FileKey2, KeyRound, Pencil, PenLine, Server, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -57,7 +57,7 @@ export default function RequestExtras({
   const index = workspace.items.findIndex((i) => i.id === itemId);
 
   return (
-    <div className="mb-3 space-y-3 rounded-lg border bg-gradient-to-b from-muted/60 to-card p-3 shadow-sm">
+    <div className="mb-3 space-y-2.5 rounded-lg border bg-gradient-to-b from-muted/60 to-card p-3 shadow-sm">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-[12rem] flex-1">
           <label htmlFor={`${id}name`} className="mb-1 block text-xs text-muted-foreground">
@@ -135,6 +135,20 @@ export default function RequestExtras({
         onHost={() => open({ kind: "environments" })}
         onChange={onChange}
         onSource={(name) => open({ kind: "source", item: itemId, place: `path ${name}` })}
+        beside={
+          !hasCertificate &&
+          !certificate && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-my-1 h-6 gap-1.5 px-2 text-xs text-muted-foreground"
+              onClick={() => setCertificate(true)}
+            >
+              <FileKey2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Add client certificate
+            </Button>
+          )
+        }
       />
 
       {(hasCertificate || certificate) && (
@@ -142,17 +156,6 @@ export default function RequestExtras({
       )}
 
       <div className="flex flex-wrap gap-2 empty:hidden">
-        {!hasCertificate && !certificate && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1.5 text-xs text-muted-foreground"
-            onClick={() => setCertificate(true)}
-          >
-            <FileKey2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Add client certificate
-          </Button>
-        )}
         {extraHeaders > 0 && (
           <Button
             variant="outline"
@@ -197,8 +200,11 @@ function Address({
   onHost,
   onChange,
   onSource,
+  beside,
 }: {
   parsed: ParsedCurl;
+  /** What stands on the line above the address. */
+  beside: ReactNode;
   setting: string | undefined;
   onHost: () => void;
   onChange: (parsed: ParsedCurl) => void;
@@ -210,9 +216,12 @@ function Address({
   const part = parts.find((p) => p.index === editing);
   return (
     <div>
-      <p className="mb-1 text-xs text-muted-foreground" id={labelId}>
-        Address: choose a part to make it a variable
-      </p>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground" id={labelId}>
+          Address: choose a part to make it a variable
+        </p>
+        {beside}
+      </div>
       <div
         role="group"
         aria-labelledby={labelId}
@@ -222,7 +231,7 @@ function Address({
           type="button"
           onClick={onHost}
           title={`${parsed.base_url || "No host"}: change its name and its value per environment`}
-          className="inline-flex items-center gap-1.5 rounded border border-primary/30 bg-primary/10 px-2 py-1 text-primary shadow-sm transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex items-center gap-1.5 rounded border border-primary/30 bg-primary/5 px-2 py-1 text-primary shadow-sm transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Server className="h-3 w-3" aria-hidden="true" />
           {setting ?? "BASE_URL"}

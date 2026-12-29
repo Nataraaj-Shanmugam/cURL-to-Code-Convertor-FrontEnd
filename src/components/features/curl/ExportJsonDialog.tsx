@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { CodeBlock } from "@/components/ui/code-block";
 import { notifyDownloaded } from "@/lib/utils/notify";
 import type { ParsedCurl } from "@/types/curl";
-import { listSecretFields, maskParsedCurl, redactParsedCurl } from "@/lib/utils/redaction";
+import { safeRequest } from "@/lib/design/setValue";
+import { MASK, listSecretFields, maskParsedCurl } from "@/lib/utils/redaction";
 import { MaskedString, RevealToggle } from "./editor/SecretValue";
 
 interface ExportJsonDialogProps {
@@ -34,8 +35,12 @@ function ExportJsonDialog({ open, onOpenChange, parsedData }: ExportJsonDialogPr
   }, [open]);
   const fileName = exportFileName(stamp, redactDownload);
 
-  const secretFields = useMemo(() => listSecretFields(parsedData), [parsedData]);
-  const shown = useMemo(() => maskParsedCurl(parsedData, revealed), [parsedData, revealed]);
+  const masked = useMemo(() => safeRequest(parsedData, MASK), [parsedData]);
+  const secretFields = useMemo(() => listSecretFields(parsedData, masked), [parsedData, masked]);
+  const shown = useMemo(
+    () => maskParsedCurl(parsedData, revealed, masked),
+    [parsedData, revealed, masked]
+  );
 
   const toggle = (id: string) =>
     setRevealed((prev) => {
@@ -54,7 +59,7 @@ function ExportJsonDialog({ open, onOpenChange, parsedData }: ExportJsonDialogPr
   };
 
   const handleDownload = () => {
-    const data = redactDownload ? redactParsedCurl(parsedData) : parsedData;
+    const data = redactDownload ? safeRequest(parsedData) : parsedData;
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");

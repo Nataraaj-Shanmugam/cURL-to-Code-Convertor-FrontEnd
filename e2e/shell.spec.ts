@@ -285,7 +285,7 @@ test.describe("Titles, toolbar and small details (T68)", () => {
     // Measure both positions from the top of the page, so only a layout change can move the button.
     await page.evaluate(() => window.scrollTo(0, 0));
     const before = await generate.boundingBox();
-    await page.locator('button[role="checkbox"]:not([disabled])').first().click();
+    await page.getByRole("checkbox", { name: /^Select / }).first().click();
     // Clear/Delete appear only once something is selected (D-12), so the toolbar may grow sideways.
     await expect(page.getByRole("button", { name: "Delete (1)" })).toBeEnabled();
     await page.evaluate(() => window.scrollTo(0, 0)); // the click scrolled the checkbox into view

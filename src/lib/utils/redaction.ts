@@ -1549,23 +1549,27 @@ function walkDiff(original: unknown, masked: unknown, path: string[], found: Sec
 }
 
 /** Every leaf of the request whose value is secret. */
-export function listSecretFields(parsed: ParsedCurl): SecretField[] {
+export function listSecretFields(
+  parsed: ParsedCurl,
+  masked: ParsedCurl = redactParsedCurl(parsed, { placeholder: MASK })
+): SecretField[] {
   const found: SecretField[] = [];
-  walkDiff(parsed, redactParsedCurl(parsed, { placeholder: MASK }), [], found);
+  walkDiff(parsed, masked, [], found);
   return found;
 }
 
-/** The request with secrets masked, except the fields whose ids are in `revealed`. */
+/**
+ * The request with secrets masked, except the fields whose ids are in `revealed`. `hidden` is the masked request where
+ * more than the usual rules hide something.
+ */
 export function maskParsedCurl(
   parsed: ParsedCurl,
-  revealed: ReadonlySet<string> = new Set()
+  revealed: ReadonlySet<string> = new Set(),
+  hidden: ParsedCurl = redactParsedCurl(parsed, { placeholder: MASK })
 ): ParsedCurl {
-  const masked = redactParsedCurl(parsed, { placeholder: MASK }) as unknown as Record<
-    string,
-    unknown
-  >;
+  const masked = structuredClone(hidden) as unknown as Record<string, unknown>;
   if (revealed.size === 0) return masked as unknown as ParsedCurl;
-  for (const field of listSecretFields(parsed)) {
+  for (const field of listSecretFields(parsed, hidden)) {
     if (!revealed.has(field.id)) continue;
     let from: unknown = parsed;
     let to: unknown = masked;

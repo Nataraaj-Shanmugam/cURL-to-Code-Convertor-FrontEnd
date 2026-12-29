@@ -99,10 +99,10 @@ export default function RequestList({
     <ul
       ref={boxRef}
       id="request-list"
-      className={`${unfolded ? "max-h-[45vh] border-t shadow-inner" : "hidden"} min-h-0 flex-1 overflow-y-auto py-1 md:block md:max-h-none md:border-t-0 md:shadow-none`}
+      className={`${unfolded ? "flex max-h-[45vh] border-t shadow-inner" : "hidden"} min-h-0 flex-1 flex-col overflow-y-auto py-1 md:flex md:max-h-none md:border-t-0 md:shadow-none`}
       aria-label="Requests"
     >
-      {from > 0 && <li aria-hidden="true" style={{ height: from * ROW }} />}
+      {from > 0 && <li aria-hidden="true" className="shrink-0" style={{ height: from * ROW }} />}
       {shown.map((item, n) => {
         const index = from + n;
         const selected = item.id === selectedId;
@@ -148,7 +148,7 @@ export default function RequestList({
               setOver(null);
             }}
             style={{ height: ROW - 4 }}
-            className={`group relative mx-1 my-0.5 flex items-center gap-1 rounded-md pr-1 transition-shadow ${
+            className={`group relative mx-1 my-0.5 flex shrink-0 items-center gap-1 rounded-md pr-1 transition-shadow ${
               selected
                 ? "border border-primary/30 bg-primary/10 shadow-sm"
                 : "border border-transparent hover:bg-muted/60"
@@ -309,7 +309,9 @@ export default function RequestList({
           </li>
         );
       })}
-      {to < items.length && <li aria-hidden="true" style={{ height: (items.length - to) * ROW }} />}
+      {to < items.length && (
+        <li aria-hidden="true" className="shrink-0" style={{ height: (items.length - to) * ROW }} />
+      )}
     </ul>
   );
 }

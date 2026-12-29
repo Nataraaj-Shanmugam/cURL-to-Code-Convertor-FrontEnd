@@ -116,7 +116,7 @@ test.describe("Import journeys", () => {
   }) => {
     const dialog = await openImport(page);
     await dialog.getByRole("tab", { name: "Upload File" }).click();
-    await dialog.locator('input[type="file"][accept=".json,.yaml,.yml"]').setInputFiles({
+    await dialog.locator('input[type="file"][accept=".json,.yaml,.yml,.har"]').setInputFiles({
       name: "status.json",
       mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify(SWAGGER_NO_HOST)),
@@ -223,7 +223,7 @@ test.describe("Import journeys", () => {
   test("IMP-10 a file over 5 MB is refused", async ({ mockPage: page }) => {
     const dialog = await openImport(page);
     await dialog.getByRole("tab", { name: "Upload File" }).click();
-    await dialog.locator('input[type="file"][accept=".json,.yaml,.yml"]').setInputFiles({
+    await dialog.locator('input[type="file"][accept=".json,.yaml,.yml,.har"]').setInputFiles({
       name: "big.json",
       mimeType: "application/json",
       buffer: Buffer.alloc(5 * 1024 * 1024 + 1, " "),
@@ -318,7 +318,11 @@ test.describe("Import journeys", () => {
       item: [
         {
           name: "Health",
-          request: { method: "GET", auth: { type: "noauth" }, url: "https://shop.example.com/health" },
+          request: {
+            method: "GET",
+            auth: { type: "noauth" },
+            url: "https://shop.example.com/health",
+          },
           event: [
             {
               listen: "test",
@@ -360,8 +364,6 @@ test.describe("Import journeys", () => {
     }
     await page.getByRole("button", { name: "Parse All (2)" }).click();
     await expect(page).toHaveURL(/\/batch-editor$/);
-    await expect(
-      page.getByRole("list", { name: "Requests" }).getByRole("listitem")
-    ).toHaveCount(2);
+    await expect(page.getByRole("list", { name: "Requests" }).getByRole("listitem")).toHaveCount(2);
   });
 });

@@ -5,7 +5,12 @@ import { formPairs, locateJson, locateXml } from "@/lib/codegen/bodyText";
 import { numbered } from "@/lib/codegen/places";
 import { jsonLosesDigits } from "@/lib/codegen/values";
 import { bodyText } from "@/lib/codegen/model";
-import { REDACTED_PLACEHOLDER, collectSecretValues, redactText } from "@/lib/utils/redaction";
+import {
+  REDACTED_PLACEHOLDER,
+  collectSecretValues,
+  redactParsedCurl,
+  redactText,
+} from "@/lib/utils/redaction";
 import { listPlaces } from "./places";
 import { plainText } from "./sources";
 
@@ -99,6 +104,24 @@ export function chosenSecretValues(parsed: ParsedCurl): string[] {
     .filter((v) => v !== "" && v !== REDACTED_PLACEHOLDER);
 }
 
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A text (an address, a command) without these values, however short they are: only whole words are taken out. */
+export function maskValues(
+  text: string,
+  values: readonly string[],
+  mark: string = REDACTED_PLACEHOLDER
+): string {
+  const forms = [...new Set(values.flatMap((v) => [v, encodeURIComponent(v)]))]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  if (!forms.length) return text;
+  return text.replace(
+    new RegExp(`(?<![\\w-])(?:${forms.map(escaped).join("|")})(?![\\w-])`, "g"),
+    () => mark
+  );
+}
+
 /** The request's name without its secrets: one made from the address repeats a part that is kept in a variable. */
 export function safeName(item: { name: string; parsed: ParsedCurl }): string {
   const known = [...collectSecretValues(item.parsed), ...chosenSecretValues(item.parsed)];
@@ -139,7 +162,7 @@ export function hideChosen(
   const chosen = chosenSecrets(redacted);
   if (!chosen.length) return redacted;
   const values = new Map(listPlaces(redacted).map((p) => [p.place, plainText(p.json)]));
-  return chosen.reduce((out, { place, name }) => {
+  const hidden = chosen.reduce((out, { place, name }) => {
     const value = values.get(place);
     if (!value) return out;
     const next = value.includes(REDACTED_PLACEHOLDER)
@@ -147,4 +170,14 @@ export function hideChosen(
       : mark(name);
     return next === value ? out : setValue(out, place, JSON.stringify(next));
   }, redacted);
+  // The whole address repeats what the request's own fields say.
+  const url = chosen.reduce((text, { place, name }) => {
+    const value = values.get(place);
+    return value && place.startsWith("query ") ? maskValues(text, [value], mark(name)) : text;
+  }, hidden.url ?? "");
+  return url === (hidden.url ?? "") ? hidden : { ...hidden, url };
 }
+
+/** The request as it may be shown, copied or saved: without secrets, the ones the user chose included. */
+export const safeRequest = (parsed: ParsedCurl, placeholder: string = REDACTED_PLACEHOLDER) =>
+  hideChosen(redactParsedCurl(parsed, { placeholder }), () => placeholder);

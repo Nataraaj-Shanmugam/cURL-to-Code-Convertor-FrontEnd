@@ -172,9 +172,7 @@ test.describe("Batch journeys", () => {
     await openBatch(page, [USERS, ORDERS]);
     const dialog = await openGenerateAll(page);
     await dialog.getByRole("textbox", { name: "Method name for POST /orders" }).fill("placesOrder");
-    await dialog
-      .getByRole("spinbutton", { name: "Expected status for POST /orders" })
-      .fill("202");
+    await dialog.getByRole("spinbutton", { name: "Expected status for POST /orders" }).fill("202");
     await generateAll(dialog);
     const code = dialog.getByRole("tabpanel");
     await expect(code).toContainText("public void placesOrder()");

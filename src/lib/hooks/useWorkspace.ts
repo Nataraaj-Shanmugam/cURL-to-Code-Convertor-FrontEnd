@@ -140,6 +140,62 @@ export function useWorkspace(initial: {
     []
   );
 
+  /** Takes back the change made to `before`, and what came after it: a file that was opened by mistake. */
+  const undoTo = useCallback(
+    (before: WorkspaceDoc) =>
+      setState((prev) => {
+        const n = prev.past.findIndex((s) => s.doc === before);
+        if (n < 0) return prev;
+        const undone = prev.past.slice(n);
+        // Redo walks through the same steps again.
+        const docs = [...undone.slice(1).map((s) => s.doc), prev.doc];
+        return {
+          doc: before,
+          selectedId: stillThere(undone[0]!.at ?? prev.selectedId, prev.doc.items, before.items),
+          past: prev.past.slice(0, n),
+          future: [...undone.map((s, i) => ({ doc: docs[i]!, at: s.at })), ...prev.future],
+        };
+      }),
+    []
+  );
+
+  /** Puts removed requests back where they were; what was done since stays. */
+  const bringBack = useCallback(
+    (ids: ReadonlySet<string>, before: WorkspaceDoc) =>
+      setState((prev) => {
+        const last = prev.past[prev.past.length - 1];
+        const here = new Set(prev.doc.items.map((i) => i.id));
+        const gone = before.items.filter((i) => ids.has(i.id) && !here.has(i.id));
+        if (!gone.length) return prev;
+        let doc = before;
+        if (last?.doc !== before) {
+          const items = [...prev.doc.items];
+          for (const item of gone) {
+            const above = before.items.slice(0, before.items.indexOf(item)).reverse();
+            const at = above.map((a) => items.findIndex((i) => i.id === a.id)).find((i) => i >= 0);
+            items.splice((at ?? -1) + 1, 0, item);
+          }
+          // The flows get their steps back only when nobody changed them in the meantime.
+          const flows =
+            JSON.stringify(prev.doc.suite.flows) ===
+            JSON.stringify(dropFromFlows(before.suite, ids).flows)
+              ? before.suite.flows
+              : prev.doc.suite.flows;
+          doc = { items, suite: { ...prev.doc.suite, flows } };
+        }
+        const undone = last?.doc === before;
+        return {
+          doc,
+          selectedId: gone[0]!.id,
+          past: undone
+            ? prev.past.slice(0, -1)
+            : [...prev.past, { doc: prev.doc, at: prev.selectedId }].slice(-MAX_STEPS),
+          future: undone ? [{ doc: prev.doc, at: last.at }, ...prev.future] : [],
+        };
+      }),
+    []
+  );
+
   const redo = useCallback(
     () =>
       setState((prev) => {
@@ -276,10 +332,13 @@ export function useWorkspace(initial: {
 
   const remove = useCallback(
     (ids: ReadonlySet<string>) =>
-      change((doc) => ({
-        items: doc.items.filter((i) => !ids.has(i.id)),
-        suite: dropFromFlows(doc.suite, ids),
-      })),
+      change(
+        (doc) => ({
+          items: doc.items.filter((i) => !ids.has(i.id)),
+          suite: dropFromFlows(doc.suite, ids),
+        }),
+        { at: [...ids][0] }
+      ),
     [change]
   );
 
@@ -323,6 +382,8 @@ export function useWorkspace(initial: {
       canRedo: future.length > 0,
       change,
       undo,
+      undoTo,
+      bringBack,
       redo,
       select,
       setRequest,
@@ -343,6 +404,8 @@ export function useWorkspace(initial: {
       future.length,
       change,
       undo,
+      undoTo,
+      bringBack,
       redo,
       select,
       setRequest,

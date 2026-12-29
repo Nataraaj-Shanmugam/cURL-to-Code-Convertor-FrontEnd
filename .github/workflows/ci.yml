@@ -48,9 +48,13 @@ jobs:
         run: npm run build
 
   e2e:
-    name: Playwright e2e
+    name: Playwright e2e (${{ matrix.shard }} of 4)
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
 
@@ -68,13 +72,13 @@ jobs:
       # playwright.config.ts starts `npm run dev` itself; the app has no back end,
       # so no env vars or services are needed.
       - name: Run e2e tests
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/

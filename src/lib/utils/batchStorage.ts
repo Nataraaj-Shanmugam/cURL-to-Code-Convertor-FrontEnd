@@ -9,7 +9,7 @@
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
 import { safeSuite } from "@/lib/design/safeSuite";
-import { chosenSecretValues, hideChosen, safeName } from "@/lib/design/setValue";
+import { chosenSecretValues, hideChosen, maskValues, safeName } from "@/lib/design/setValue";
 import { nameSecrets } from "@/lib/design/secretNames";
 import { redactCurlString, redactParsedCurlWithSecrets, redactText } from "@/lib/utils/redaction";
 import { recallLiveRequest, rememberLiveRequest } from "@/lib/utils/liveRequestStore";
@@ -84,9 +84,10 @@ export function redactEntries<T extends ParsedCurlEntry>(entries: readonly T[]):
       parsed: hideChosen(redacted),
       originalCurl:
         typeof entry.originalCurl === "string"
-          ? redactCurlString(entry.originalCurl, {
-              knownSecrets: [...secrets, ...chosenSecretValues(entry.parsed)],
-            })
+          ? maskValues(
+              redactCurlString(entry.originalCurl, { knownSecrets: secrets }),
+              chosenSecretValues(entry.parsed)
+            )
           : entry.originalCurl,
     };
   });

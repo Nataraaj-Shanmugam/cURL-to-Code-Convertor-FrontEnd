@@ -15,10 +15,11 @@ suites="accounts wide framework session certificates"
 
 case $project in
   playwright-ts)
-    (cd "$out/accounts/$project" && npm install --no-audit --no-fund && npm install --no-save --no-audit --no-fund typescript@5)
     for suite in $suites options; do
       dir=$out/$suite/$project
-      [ -e "$dir/node_modules" ] || ln -s "$out/accounts/$project/node_modules" "$dir/node_modules"
+      # Each suite lists the packages it needs, and an own framework brings its own package.json.
+      [ -e "$dir/package.json" ] || cp "$out/accounts/$project/package.json" "$dir/package.json"
+      (cd "$dir" && npm install --prefer-offline --no-audit --no-fund && npm install --no-save --prefer-offline --no-audit --no-fund typescript@5)
       # An own framework brings a tsconfig of its own.
       [ -e "$dir/tsconfig.json" ] || echo '{"compilerOptions":{"strict":true,"target":"ES2022","module":"ESNext","moduleResolution":"bundler","noEmit":true,"noUnusedLocals":true,"skipLibCheck":true,"types":["node"]},"include":["**/*.ts"],"exclude":["node_modules"]}' > "$dir/tsconfig.json"
       (cd "$dir" && npx tsc -p .)
@@ -26,8 +27,12 @@ case $project in
     run=(npx playwright test)
     ;;
   python-pytest)
-    python -m pip install -q -r "$out/accounts/$project/requirements.txt" pyflakes
-    for suite in $suites options; do (cd "$out/$suite/$project" && python -m pyflakes .); done
+    python -m pip install -q pyflakes
+    for suite in $suites options; do
+      # An own framework has its requirements already.
+      [ ! -e "$out/$suite/$project/requirements.txt" ] || python -m pip install -q -r "$out/$suite/$project/requirements.txt"
+      (cd "$out/$suite/$project" && python -m pyflakes .)
+    done
     run=(python -m pytest -q)
     ;;
   *)

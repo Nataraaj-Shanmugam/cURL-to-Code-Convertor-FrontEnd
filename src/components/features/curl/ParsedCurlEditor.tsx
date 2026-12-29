@@ -91,6 +91,7 @@ import { BodyChildList } from "./editor/BodyFieldNode";
 import RawBodyView from "./editor/RawBodyView";
 import OriginalRequestHeader, { type PersistenceNote } from "./editor/OriginalRequestHeader";
 import { isHugeBody } from "@/lib/utils/bodySize";
+import { chosenSecretValues, maskValues } from "@/lib/design/setValue";
 import { toRetype } from "@/lib/design/secretNames";
 import { placeOfPath } from "@/lib/design/sources";
 import type { EditorControl } from "@/lib/hooks/useEditorState";
@@ -501,12 +502,19 @@ function ParsedCurlEditor({
 
   // What the Original cURL card shows while masked; Copy puts the redacted form on the clipboard
   // (never the secrets, whether or not the card is currently revealed).
+  const chosenValues = useMemo(() => chosenSecretValues(parsed), [parsed]);
   // Masked by pattern and by the secret values of the request it was parsed into, which also covers
   // shell shapes the patterns miss (PowerShell cookie objects, cmd `^"` quoting).
   const maskedOriginal = useMemo(
     () =>
-      originalCurl ? redactCurlForRequest(originalCurl, initialData, { placeholder: MASK }) : "",
-    [originalCurl, initialData]
+      originalCurl
+        ? maskValues(
+            redactCurlForRequest(originalCurl, initialData, { placeholder: MASK }),
+            chosenValues,
+            MASK
+          )
+        : "",
+    [originalCurl, initialData, chosenValues]
   );
   const originalHasSecret = Boolean(originalCurl) && maskedOriginal !== originalCurl;
 
@@ -532,7 +540,7 @@ function ParsedCurlEditor({
 
   return (
     <EditorContext.Provider value={editorCtx}>
-      <div className="space-y-4 bg-grid min-h-[calc(100vh-12rem)]">
+      <div className="space-y-3 bg-grid min-h-[calc(100vh-12rem)]">
         <OriginalRequestHeader
           originalCurl={originalCurl}
           originalCurlRedacted={originalCurlRedacted}
@@ -575,7 +583,7 @@ function ParsedCurlEditor({
         )}
 
         {/* Toolbar */}
-        <div className="flex items-center justify-between flex-wrap gap-3 p-3 rounded-lg border bg-muted/30">
+        <div className="flex items-center justify-between flex-wrap gap-3 px-3 py-2 rounded-lg border bg-muted/30">
           {/* Left: Navigation + Undo/Redo */}
           <div className="flex gap-2 items-center">
             {onBack && (
@@ -985,7 +993,7 @@ function ParsedCurlEditor({
             onChange={setParsed}
           >
             <Card className="max-sm:rounded-none max-sm:border-x-0 max-sm:bg-transparent max-sm:shadow-none sm:shadow-md">
-              <CardHeader className="max-sm:px-0">
+              <CardHeader className="flex-row flex-wrap items-baseline gap-x-3 space-y-0 pb-3 pt-4 max-sm:px-0">
                 {/* The page title: an <h1> (the batch route renders its own, so there it is an <h2>). */}
                 <CardTitle as={headingLevel} className="text-xl sm:text-2xl text-primary">
                   Edit Parsed Request

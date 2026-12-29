@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useSyncExternalStore } from "react";
 import type { ParsedCurl } from "@/types/curl";
+import { chosenSecretValues } from "@/lib/design/setValue";
 import { valueSource } from "@/lib/design/sources";
 import type { FieldPath } from "@/lib/utils/fieldPath";
 
@@ -101,6 +102,26 @@ export function useFieldState(path: string) {
     useCallback(s => s.bodyCollapsed[path] ?? s.bodyCollapsedDefault, [path]),
   );
   return { isEditing, editedValue, isSelected, isCollapsed };
+}
+
+const NONE: readonly string[] = [];
+
+/** The values the user keeps in a variable, for a row that repeats them: the address holds the query and the path. */
+export function useChosenValues(wanted: boolean): readonly string[] {
+  const last = useRef<{ parsed?: ParsedCurl; value: readonly string[] }>();
+  return useEditorSelector(
+    useCallback(
+      ({ parsed }) => {
+        if (!wanted || !parsed) return NONE;
+        if (last.current?.parsed === parsed) return last.current.value;
+        const next = chosenSecretValues(parsed);
+        const same = last.current && last.current.value.join("\n") === next.join("\n");
+        last.current = { parsed, value: same ? last.current!.value : next.length ? next : NONE };
+        return last.current.value;
+      },
+      [wanted]
+    )
+  );
 }
 
 /**

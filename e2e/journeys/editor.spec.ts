@@ -49,7 +49,9 @@ test.describe("Editing a request", () => {
   }) => {
     await openEditor(page, USERS_GET);
     await editValue(page, "URL", "https://other.example.com/things?x=5");
-    await expect(page.getByText("https://other.example.com", { exact: true }).first()).toBeVisible();
+    await expect(
+      page.getByText("https://other.example.com", { exact: true }).first()
+    ).toBeVisible();
     await expect(page.getByText("/things", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Edit x", exact: true })).toBeAttached();
     await expect(page.getByRole("button", { name: "Edit limit", exact: true })).toHaveCount(0);
@@ -87,7 +89,12 @@ test.describe("Editing a request", () => {
       'curl -X POST https://api.example.com/notes -H "Content-Type: text/plain" -d "hello world"'
     );
     await page.getByRole("button", { name: "Edit body", exact: true }).click();
-    await page.getByRole("textbox").fill("good bye");
+    await page
+      .getByTestId("batch-editor-panel")
+      .or(page.locator("main"))
+      .first()
+      .locator("textarea")
+      .fill("good bye");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(liveCode(page).getByRole("tabpanel")).toContainText(
       'String requestBody = "good bye";'
@@ -215,7 +222,9 @@ test.describe("Editing a request", () => {
     await expect(undo(page)).toBeDisabled();
     await editValue(page, "page", "2");
     await editValue(page, "page", "3");
-    const value = page.getByRole("button", { name: "Edit page", exact: true }).locator("xpath=../..");
+    const value = page
+      .getByRole("button", { name: "Edit page", exact: true })
+      .locator("xpath=../..");
 
     await undo(page).click();
     await expect(value.locator("pre")).toHaveText("2");
@@ -312,7 +321,7 @@ test.describe("Editing a request", () => {
   test("EDT-21 a whole object of the body is edited as JSON", async ({ mockPage: page }) => {
     await openEditor(page);
     await page.getByRole("button", { name: "Edit address", exact: true }).click();
-    const box = page.getByRole("textbox").filter({ visible: true }).first();
+    const box = page.getByLabel("Value of address", { exact: true });
     await expect(box).toHaveValue(/"city": "Chennai"/, { timeout: 5_000 });
     await box.fill('{"city":"Mysuru"}');
     await page.getByRole("button", { name: "Save address", exact: true }).click();
@@ -509,7 +518,7 @@ test.describe("Coming back to a request", () => {
     const generate = page.getByRole("button", { name: "Generate Code", exact: true });
     await expect(generate).toBeEnabled();
     await expect(page.getByText("Read from API_TOKEN").first()).toBeVisible();
-    await expect(liveCode(page)).toContainText('env("API_TOKEN")');
+    await expect(liveCode(page)).toContainText("ApiSpec.credentials()");
 
     await editValue(page, "Authorization", "Bearer fake-token-second");
     await expect(page.getByText(/were left out when this was saved/)).toHaveCount(0);
@@ -583,17 +592,13 @@ test.describe("Live code", () => {
   test("EDT-43 More options opens the full Generate dialog", async ({ mockPage: page }) => {
     await openEditor(page, USERS_POST);
     await liveCode(page).getByRole("button", { name: "More options" }).click();
-    await expect(
-      page.getByRole("dialog").getByText("Code Generation Configuration")
-    ).toBeVisible();
+    await expect(page.getByRole("dialog").getByText("Code Generation Configuration")).toBeVisible();
   });
 
   test("EDT-44 Ctrl+G opens the Generate dialog", async ({ mockPage: page }) => {
     await openEditor(page);
     await page.keyboard.press("Control+g");
-    await expect(
-      page.getByRole("dialog").getByText("Code Generation Configuration")
-    ).toBeVisible();
+    await expect(page.getByRole("dialog").getByText("Code Generation Configuration")).toBeVisible();
   });
 });
 

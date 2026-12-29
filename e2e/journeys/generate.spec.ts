@@ -52,7 +52,9 @@ test.describe("One request, each language", () => {
       ].sort()
     );
     const code = files.get("src/test/java/UsersApiTest.java")!;
-    expect(code).toContain('String url = "https://api.example.com/users";');
+    expect(code).toContain(
+      'String url = setting("BASE_URL", "https://api.example.com") + "/users";'
+    );
     expect(code).toContain('.header("Authorization", headerValue("Bearer " + env("API_TOKEN")))');
     expect(code).toContain("Assert.assertEquals(response.statusCode(), 200");
     expect(files.get(".env.example")).toContain("API_TOKEN=");
@@ -89,7 +91,7 @@ test.describe("One request, each language", () => {
       ].sort()
     );
     const spec = files.get("api-test.spec.ts")!;
-    expect(spec).toContain('await send(request, "https://api.example.com/users", {');
+    expect(spec).toContain('setting("BASE_URL", "https://api.example.com")');
     expect(spec).toContain('expect(response.status(), "Unexpected status code").toBe(200);');
     expect(files.get("package.json")).toContain('"@playwright/test"');
     // Secrets stay out of the reports and out of version control.
@@ -125,9 +127,7 @@ test.describe("One request, each language", () => {
     await dialog.getByLabel(/Test Name/).fill("createUser");
     await generate(dialog);
     await expect(dialog.getByRole("tabpanel")).toContainText("def test_create_user():");
-    await expect(dialog.getByRole("tabpanel")).toContainText(
-      "assert response.status_code == 200"
-    );
+    await expect(dialog.getByRole("tabpanel")).toContainText("assert response.status_code == 200");
     await expect(await openTab(dialog, "requirements.txt")).toContainText("requests");
     const file = await downloadFrom(
       page,
@@ -421,7 +421,7 @@ test.describe("Checks, secrets and files", () => {
     expect(file.suggestedFilename()).toBe("createsUser.java");
   });
 
-  test("GEN-28 a password inside the JSON body stays in the code, and a warning says so", async ({
+  test("GEN-28 a password inside the JSON body is read from an environment variable", async ({
     mockPage: page,
   }) => {
     await openEditor(
@@ -430,8 +430,7 @@ test.describe("Checks, secrets and files", () => {
     );
     const dialog = await openGenerate(page);
     await generate(dialog);
-    await expect(dialog.getByText("Warnings:")).toBeVisible();
-    await expect(dialog.getByRole("listitem").filter({ hasText: /password/i })).toBeVisible();
-    await expect(dialog).not.toContainText("fake-pass-77"); // masked on screen all the same
+    await expect(dialog.getByRole("tabpanel")).toContainText('env("PASSWORD")');
+    await expect(dialog).not.toContainText("fake-pass-77");
   });
 });

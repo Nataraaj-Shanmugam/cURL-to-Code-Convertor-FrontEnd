@@ -3,6 +3,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert } from "@/components/ui/alert";
 import { Edit2, ListTree, Save } from "lucide-react";
+import { maskValues } from "@/lib/design/setValue";
+import { useChosenValues } from "./EditorContext";
 import { MaskedString } from "./SecretValue";
 import { MASK, redactFieldValue } from "@/lib/utils/redaction";
 import { countBodyNodes } from "@/lib/utils/bodySize";
@@ -43,9 +45,15 @@ function RawBodyView({ data, onApply, onShowTree }: RawBodyViewProps) {
   const [error, setError] = useState<string | null>(null);
   const nodeCount = useMemo(() => countBodyNodes(data), [data]);
   // Secret values stay masked in the preview, as in the tree (redacted on the shortened copy).
+  const chosen = useChosenValues(true);
   const preview = useMemo(
-    () => JSON.stringify(redactFieldValue("data", previewOf(data), { placeholder: MASK }), null, 2),
-    [data],
+    () =>
+      maskValues(
+        JSON.stringify(redactFieldValue("data", previewOf(data), { placeholder: MASK }), null, 2),
+        chosen,
+        MASK
+      ),
+    [data, chosen],
   );
 
   const startEdit = () => {

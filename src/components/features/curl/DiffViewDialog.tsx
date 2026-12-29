@@ -8,7 +8,8 @@ import { computeDiff } from "@/lib/utils/diffEngine";
 import type { DiffEntry } from "@/types/diff";
 import { RotateCcw } from "lucide-react";
 import { CHIP_COLORS } from "@/constants/curl";
-import { MASK, maskParsedCurl, redactFieldValue } from "@/lib/utils/redaction";
+import { chosenSecretValues, maskValues, safeRequest } from "@/lib/design/setValue";
+import { MASK, redactFieldValue } from "@/lib/utils/redaction";
 import { MaskedString, MaskedText, RevealToggle } from "./editor/SecretValue";
 
 interface DiffViewDialogProps {
@@ -63,13 +64,13 @@ function typeBadge(type: DiffEntry["type"]) {
 }
 
 /** One changed field. Secret values (old and new) stay masked until the row's toggle is pressed. */
-function DiffRow({ entry, onRevert }: { entry: DiffEntry; onRevert: (path: string) => void }) {
+function DiffRow({ entry, onRevert, chosen }: { entry: DiffEntry; onRevert: (path: string) => void; chosen: readonly string[] }) {
   const [revealed, setRevealed] = useState(false);
   const valuesId = useId();
   const oldText = formatValue(entry.oldValue);
   const newText = formatValue(entry.newValue);
-  const maskedOld = entry.oldValue === undefined ? oldText : formatValue(redactFieldValue(entry.path, entry.oldValue, { placeholder: MASK }));
-  const maskedNew = entry.newValue === undefined ? newText : formatValue(redactFieldValue(entry.path, entry.newValue, { placeholder: MASK }));
+  const maskedOld = entry.oldValue === undefined ? oldText : maskValues(formatValue(redactFieldValue(entry.path, entry.oldValue, { placeholder: MASK })), chosen, MASK);
+  const maskedNew = entry.newValue === undefined ? newText : maskValues(formatValue(redactFieldValue(entry.path, entry.newValue, { placeholder: MASK })), chosen, MASK);
   const hasSecret = maskedOld !== oldText || maskedNew !== newText;
   const hidden = hasSecret && !revealed;
 
@@ -123,8 +124,8 @@ const DIFF_ROW_PAGE = 200;
 function RawJsonPanes({ originalParsed, currentParsed }: { originalParsed: ParsedCurl; currentParsed: ParsedCurl }) {
   const originalJson = useMemo(() => JSON.stringify(originalParsed, null, 2), [originalParsed]);
   const currentJson = useMemo(() => JSON.stringify(currentParsed, null, 2), [currentParsed]);
-  const maskedOriginalJson = useMemo(() => JSON.stringify(maskParsedCurl(originalParsed), null, 2), [originalParsed]);
-  const maskedCurrentJson = useMemo(() => JSON.stringify(maskParsedCurl(currentParsed), null, 2), [currentParsed]);
+  const maskedOriginalJson = useMemo(() => JSON.stringify(safeRequest(originalParsed, MASK), null, 2), [originalParsed]);
+  const maskedCurrentJson = useMemo(() => JSON.stringify(safeRequest(currentParsed, MASK), null, 2), [currentParsed]);
   return (
     <div className="grid grid-cols-2 gap-3 h-full">
       <div className="space-y-1">
@@ -156,6 +157,12 @@ function DiffViewDialog({
   // structural sharing its cost follows the size of the change, not of the request.
   const diffs = useMemo(
     () => (open ? computeDiff(originalParsed as unknown, currentParsed as unknown) : []),
+    [open, originalParsed, currentParsed]
+  );
+
+  // A value the user keeps in a variable is hidden in every row, whichever version of the request it stood in.
+  const chosen = useMemo(
+    () => (open ? [...chosenSecretValues(originalParsed), ...chosenSecretValues(currentParsed)] : []),
     [open, originalParsed, currentParsed]
   );
 
@@ -223,7 +230,7 @@ function DiffViewDialog({
                   </thead>
                   <tbody>
                     {diffs.slice(0, rowLimit).map((entry) => (
-                      <DiffRow key={entry.path} entry={entry} onRevert={onRevert} />
+                      <DiffRow key={entry.path} entry={entry} onRevert={onRevert} chosen={chosen} />
                     ))}
                   </tbody>
                 </table>
