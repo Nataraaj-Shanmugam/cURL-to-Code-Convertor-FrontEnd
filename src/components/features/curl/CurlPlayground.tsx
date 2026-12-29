@@ -18,7 +18,13 @@ import {
   BookOpen,
 } from "lucide-react";
 import ImportDialog from "@/components/features/import/ImportDialog";
-import { readCommands, splitCommands, withEnvironment, type Incoming, type SourceCommand } from "@/lib/design/incoming";
+import {
+  readCommands,
+  splitCommands,
+  withEnvironment,
+  type Incoming,
+  type SourceCommand,
+} from "@/lib/design/incoming";
 import { isTargetId } from "@/lib/codegen/targets/info";
 import { setTargetChoice } from "@/lib/codegen/targetChoice";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
@@ -39,27 +45,50 @@ type Entry = {
   value: string;
   /** What the imported file knows about this command; typing in the box keeps it, clearing the box drops it. */
   from?: SourceCommand["from"];
+  /** The same, kept for when its text comes back: as imported, and as it was last. */
+  origin?: { from: SourceCommand["from"]; texts: string[] };
 };
 function createEntry(value = "", from?: Entry["from"]): Entry {
   return { id: nextId++, value, ...(from && { from }) };
 }
 
+/** The same request, also on another host or with another body: what its file knows still holds. */
+function isSameRequest(a: string, b: string): boolean {
+  const [one, two] = [parseCurlCommand(a), parseCurlCommand(b)] as const;
+  return (
+    one.ok &&
+    two.ok &&
+    one.parsed.method === two.parsed.method &&
+    one.parsed.endpoint === two.parsed.endpoint
+  );
+}
+
+const isImported = (e: Entry) => !!e.from && (!e.origin || e.from === e.origin.from);
+
+/** What is left for another command: which values the file calls secret, should one of them be in it too. */
+const secretsOf = (from: Entry["from"]): Entry["from"] =>
+  from?.design?.secrets?.length
+    ? { name: "", design: { marked: from.design.marked, secrets: from.design.secrets } }
+    : undefined;
+
 /**
- * Another command pasted over an imported one: its name, cases and checks belong to the request that is gone. A change
- * of a part, or a new body for the same address, keeps them.
+ * An imported box with other text in it. Typing keeps what the file knows. A box emptied, or filled whole with a
+ * command for another address, is no longer that request; the old text put back (undo, paste) is again.
  */
-function isOtherCommand({ value: before, from }: Entry, now: string): boolean {
-  if (!from) return false;
-  const most = Math.min(before.length, now.length);
-  let same = 0;
-  while (same < most && before[same] === now[same]) same++;
-  let tail = 0;
-  while (tail < most - same && before[before.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
-  if ((same + tail) * 2 >= before.length) return false;
-  const a = parseCurlCommand(before);
-  const b = parseCurlCommand(now);
-  if (!a.ok || !b.ok) return true;
-  return a.parsed.base_url !== b.parsed.base_url || a.parsed.endpoint !== b.parsed.endpoint;
+function withText(entry: Entry, value: string, pastedWhole: boolean): Entry {
+  const { id } = entry;
+  const held = isImported(entry);
+  const origin = held
+    ? { from: entry.from, texts: [entry.origin?.texts[0] ?? entry.value, entry.value] }
+    : entry.origin;
+  if (!origin) return { ...entry, value };
+  const text = value.trim();
+  if (text.length < "curl ".length) return { id, value, origin };
+  const back =
+    origin.texts.some((t) => t.trim() === text) ||
+    (pastedWhole ? origin.texts.some((t) => isSameRequest(t, text)) : held);
+  const from = back ? origin.from : secretsOf(origin.from);
+  return { id, value, origin, ...(from && { from }) };
 }
 
 const lineCount = (text: string) => text.split("\n").length;
@@ -164,11 +193,17 @@ function CurlPlayground() {
   );
   // An imported environment fills the suite's own table of settings.
   const environmentRef = useRef<ImportedEnvironment | null>(draft.environment ?? null);
-  useEffect(() => {
-    // The environment belongs to the imported commands and goes with the last of them.
-    if (!entries.some((e) => e.from)) environmentRef.current = null;
-    savePlaygroundDraft({ boxes: entries, environment: environmentRef.current });
-  }, [entries]);
+  // It belongs to the imported commands and goes with the last of them.
+  const environmentOf = useCallback(
+    (boxes: Entry[]) => (boxes.some(isImported) ? environmentRef.current : null),
+    []
+  );
+  useEffect(
+    () => savePlaygroundDraft({ boxes: entries, environment: environmentOf(entries) }),
+    [entries, environmentOf]
+  );
+  /** The text of a paste, until the box changes. */
+  const pastedRef = useRef<string | null>(null);
   const [showExamples, setShowExamples] = useState(false);
   // The box being worked in: last clicked, typed in, added, or filled by a pick. Examples go there.
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -238,7 +273,7 @@ function CurlPlayground() {
         return;
       }
 
-      const environment = environmentRef.current;
+      const environment = environmentOf(batch);
       const suite =
         flows.length || environment
           ? {
@@ -261,7 +296,7 @@ function CurlPlayground() {
         state: { items, failures: located, ...(suite && { suite }) },
       });
     },
-    [navigate]
+    [navigate, environmentOf]
   );
 
   // Smart parse: one filled command → editor, several → batch editor
@@ -286,11 +321,9 @@ function CurlPlayground() {
   };
 
   const updateEntry = (id: number, value: string) => {
-    setEntries((prev) =>
-      prev.map((e) =>
-        e.id !== id ? e : value.trim() && !isOtherCommand(e, value) ? { ...e, value } : { id, value }
-      )
-    );
+    const pastedWhole = pastedRef.current?.replace(/\r\n?/g, "\n").trim() === value.trim();
+    pastedRef.current = null;
+    setEntries((prev) => prev.map((e) => (e.id === id ? withText(e, value, pastedWhole) : e)));
     setError("");
     setEntryErrors((prev) => {
       if (!(id in prev)) return prev;
@@ -464,6 +497,9 @@ function CurlPlayground() {
               id={`curl-input-${entry.id}`}
               ref={idx === 0 ? firstInputRef : undefined}
               value={entry.value}
+              onPaste={(e) => {
+                pastedRef.current = e.clipboardData.getData("text");
+              }}
               onChange={(e) => {
                 updateEntry(entry.id, e.target.value);
                 setActiveId(entry.id);

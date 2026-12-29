@@ -319,7 +319,10 @@ export function syncPath(before: ParsedCurl, after: ParsedCurl): ParsedCurl {
       .split("/");
     const fits =
       own.length === typed.length &&
-      own.every((part, i) => nameOf(part) !== null || part === typed[i]);
+      // Another name typed over a variable is another variable.
+      own.every((part, i) =>
+        nameOf(part) === null || nameOf(typed[i]!) !== null ? part === typed[i] : true
+      );
     if (!fits) {
       const names = typed.flatMap((part) => nameOf(part) ?? []);
       return {
@@ -339,9 +342,11 @@ export function syncPath(before: ParsedCurl, after: ParsedCurl): ParsedCurl {
     const next: Record<string, string> = { ...values };
     own.forEach((part, i) => {
       const name = nameOf(part);
-      if (name && nameOf(typed[i]!) === null) next[name] = decode(typed[i]!);
+      if (!name) return;
+      if (nameOf(typed[i]!) === null) next[name] = decode(typed[i]!);
+      else delete next[name];
     });
-    return Object.keys(next).length
+    return values || Object.keys(next).length
       ? { ...after, test_design: { ...after.test_design, pathValues: next } }
       : after;
   }

@@ -278,16 +278,17 @@ export function useWorkspace(initial: {
   );
 
   const duplicate = useCallback(
-    (id: string, shown?: ParsedCurl) => {
+    (id: string, shown?: Pick<WorkspaceDoc["items"][number], "name" | "parsed">) => {
       const copyId = newId("r");
       change(
         (doc) => {
           const index = doc.items.findIndex((i) => i.id === id);
           const item = doc.items[index];
           if (!item) return doc;
-          const name = freeName(item.name, new Set(doc.items.map((i) => i.name)));
+          const title = (shown ?? item).name;
+          const name = freeName(title, new Set([title, ...doc.items.map((i) => i.name)]));
           // The copy gets what the original shows, a value still being typed included.
-          const from = shown ?? item.parsed;
+          const from = (shown ?? item).parsed;
           const parsed = {
             ...from,
             test_design: { ...from.test_design, name },

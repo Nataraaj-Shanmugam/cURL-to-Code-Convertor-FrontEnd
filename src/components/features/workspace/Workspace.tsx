@@ -183,9 +183,10 @@ export default function Workspace({
 
   const { undoTo, bringBack, remove, add } = workspace;
   const handleRemove = (id: string) => {
-    const item = items.find((i) => i.id === id);
+    const item = drafted.items.find((i) => i.id === id);
     if (!item) return;
-    const before = workspace.doc;
+    // With what was typed in it and not saved yet.
+    const before = drafted;
     remove(new Set([id]));
     toast(`Removed ${item.name}`, {
       duration: 8000,
@@ -271,13 +272,19 @@ export default function Workspace({
     const page = pageRef.current;
     const bar = barRef.current;
     if (!page || !bar || !many || typeof ResizeObserver === "undefined") return;
-    const measure = () => page.style.setProperty("--suite-bar", `${bar.offsetHeight + 4}px`);
+    // What the keyboard moves to stops below the bar too.
+    const root = document.documentElement.style;
+    const measure = () => {
+      page.style.setProperty("--suite-bar", `${bar.offsetHeight + 4}px`);
+      root.scrollPaddingTop = `calc(5.5rem + ${bar.offsetHeight}px)`;
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
     measure();
     return () => {
       observer.disconnect();
       page.style.removeProperty("--suite-bar");
+      root.scrollPaddingTop = "";
     };
   }, [many]);
 

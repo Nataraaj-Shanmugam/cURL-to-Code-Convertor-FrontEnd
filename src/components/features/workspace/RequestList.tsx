@@ -261,7 +261,7 @@ export default function RequestList({
                   <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
                   Rename
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => duplicate(item.id, item.parsed)}>
+                <DropdownMenuItem onClick={() => duplicate(item.id, item)}>
                   <Copy className="mr-2 h-4 w-4" aria-hidden="true" />
                   Duplicate
                 </DropdownMenuItem>
