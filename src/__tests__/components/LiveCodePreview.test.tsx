@@ -24,6 +24,7 @@ vi.mock("@/lib/codegen/targets/load", async (importOriginal) => {
 
 import LiveCodePreview from "@/components/features/curl/LiveCodePreview";
 import ParsedCurlEditor from "@/components/features/curl/ParsedCurlEditor";
+import { setTargetChoice } from "@/lib/codegen/targetChoice";
 import { generatePreview, previewForm } from "@/lib/codegen/preview";
 import {
   DEFAULT_PREVIEW_SETTINGS,
@@ -95,13 +96,12 @@ describe("preview settings", () => {
   });
 
   it("are remembered, and a bad stored value falls back to the default", () => {
-    savePreviewSettings({ target: "python-pytest", secretsAsEnv: false });
+    savePreviewSettings({ target: "java-restassured", secretsAsEnv: false });
+    setTargetChoice("python-pytest");
     expect(loadPreviewSettings()).toEqual({ target: "python-pytest", secretsAsEnv: false });
 
-    localStorage.setItem(
-      "curlcraft.preview",
-      JSON.stringify({ target: "cobol", secretsAsEnv: "yes" })
-    );
+    localStorage.setItem("curlcraft.codegen", JSON.stringify({ target: "cobol" }));
+    localStorage.setItem("curlcraft.preview", JSON.stringify({ secretsAsEnv: "yes" }));
     expect(loadPreviewSettings()).toEqual(DEFAULT_PREVIEW_SETTINGS);
 
     localStorage.setItem("curlcraft.preview", "{not json");
@@ -235,10 +235,7 @@ describe("LiveCodePreview", () => {
   it("keeps only the newest result when edits overlap", async () => {
     let open: () => void = () => {};
     control.gate = new Promise<void>((resolve) => (open = resolve));
-    localStorage.setItem(
-      "curlcraft.preview",
-      JSON.stringify({ target: "python-pytest", secretsAsEnv: true })
-    );
+    setTargetChoice("python-pytest");
     const { rerender, onHide, onMoreOptions } = renderPreview();
     // Let the first run start and wait at the gate, then edit and let both finish.
     await new Promise((r) => setTimeout(r, 300));
@@ -258,10 +255,7 @@ describe("LiveCodePreview", () => {
 
   it("shows why code cannot be made", async () => {
     control.fail = new Error("the generator broke");
-    localStorage.setItem(
-      "curlcraft.preview",
-      JSON.stringify({ target: "python-pytest", secretsAsEnv: true })
-    );
+    setTargetChoice("python-pytest");
     renderPreview();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Code could not be generated: the generator broke"
@@ -271,10 +265,7 @@ describe("LiveCodePreview", () => {
 
   it("ends the error with a full stop when there is no message", async () => {
     control.fail = "nothing";
-    localStorage.setItem(
-      "curlcraft.preview",
-      JSON.stringify({ target: "python-pytest", secretsAsEnv: true })
-    );
+    setTargetChoice("python-pytest");
     renderPreview();
     expect(await screen.findByRole("alert")).toHaveTextContent("Code could not be generated.");
   });

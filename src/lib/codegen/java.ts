@@ -81,6 +81,23 @@ const isAlpha = (ch: string | undefined) => !!ch && /\p{L}/u.test(ch);
 const capitalize = (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
 const lstripPrefix = (text: string) => text.replace(/^[@_]+/, "");
 
+const isUpperCase = (w: string) => w === w.toUpperCase();
+
+/**
+ * The first word of a field name: userId stays userId, UserId -> userId, URLPath -> urlPath, ID -> id. A capital
+ * right after the first letter is lowered too (xAxis -> xaxis): Jackson reads the getter getXAxis as "xaxis", so a
+ * field xAxis would be written twice.
+ */
+const firstWord = (word: string): string => {
+  if (isUpperCase(word)) return word.toLowerCase();
+  return word
+    .replace(/^\p{Lu}+(?=\p{Lu}\p{Ll})/u, (caps) => caps.toLowerCase())
+    .replace(/^\p{L}\p{Lu}*/u, (start) => start.toLowerCase());
+};
+/** A later word: user_firstName -> userFirstName, USER_ID -> userId. */
+const laterWord = (word: string): string =>
+  isUpperCase(word) ? capitalize(word) : word.charAt(0).toUpperCase() + word.slice(1);
+
 /** first_name -> firstName; any character that cannot be in an identifier separates words. */
 export function toCamelCase(text: string): string {
   const words = lstripPrefix(text)
@@ -90,8 +107,8 @@ export function toCamelCase(text: string): string {
   return (
     words
       .map((word, idx) => {
-        if (idx === 0) return isDigit(word[0]) ? `n${word.toLowerCase()}` : word.toLowerCase();
-        return isDigit(word[0]) ? `N${capitalize(word)}` : capitalize(word);
+        if (idx === 0) return isDigit(word[0]) ? `n${word}` : firstWord(word);
+        return isDigit(word[0]) ? `N${laterWord(word)}` : laterWord(word);
       })
       .join("") || "field"
   );

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useSectionHeadingLevel } from "@/components/layout/PageHeading";
 import { TARGETS, targetInfo, type TargetId } from "@/lib/codegen/targets/info";
+import { setTargetChoice, useTargetChoice } from "@/lib/codegen/targetChoice";
 import { generatePreview } from "@/lib/codegen/preview";
 import {
   loadPreviewSettings,
@@ -41,7 +42,12 @@ export default function LiveCodePreview({
 }: LiveCodePreviewProps) {
   const Heading = useSectionHeadingLevel();
   const headingId = useId();
-  const [settings, setSettings] = useState<PreviewSettings>(loadPreviewSettings);
+  const [ownSettings, setSettings] = useState<PreviewSettings>(loadPreviewSettings);
+  const target = useTargetChoice();
+  const settings = useMemo<PreviewSettings>(
+    () => ({ ...ownSettings, target }),
+    [ownSettings, target]
+  );
   const [result, setResult] = useState<GeneratedResult | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -139,7 +145,7 @@ export default function LiveCodePreview({
             className={SELECT_CLASS}
             value={settings.target}
             title={targetInfo(settings.target).description}
-            onChange={(e) => update({ target: e.target.value as TargetId })}
+            onChange={(e) => setTargetChoice(e.target.value as TargetId)}
           >
             {TARGETS.map((t) => (
               <option key={t.id} value={t.id}>

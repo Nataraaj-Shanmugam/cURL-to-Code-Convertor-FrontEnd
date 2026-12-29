@@ -86,7 +86,9 @@ describe("form helpers for targets", () => {
   });
 
   it("renames the REST Assured default artifact and falls back on bad numbers", () => {
-    const opts = targetOptions(form({ maxResponseTimeMs: "abc", className: "  " }));
+    const opts = targetOptions(
+      form({ target: "java-httpclient", maxResponseTimeMs: "abc", className: "  " })
+    );
     expect(opts.project.artifactId).toBe("api-tests");
     expect(opts.maxResponseTimeMs).toBe(2000);
     expect(opts.className).toBeTruthy();
