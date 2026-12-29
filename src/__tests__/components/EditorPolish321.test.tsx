@@ -197,7 +197,14 @@ describe("a list or an object in a section", () => {
     await user.keyboard("{Control>}{Enter}{/Control}");
     expect(screen.getByRole("alert")).toHaveTextContent("not valid JSON");
     expect(button("Save tag")).toBeDisabled();
+    expect(box("tag")).toHaveAccessibleDescription(/not valid JSON/);
     expect(onChange).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(button("Edit tag")).toHaveFocus();
+    await user.click(button("Edit tag"));
+    await user.clear(box("tag"));
+    await user.click(box("tag"));
+    await user.paste('["a",');
     await user.paste('"c"]');
     await user.keyboard("{Control>}{Enter}{/Control}");
     expect(onChange).toHaveBeenLastCalledWith(

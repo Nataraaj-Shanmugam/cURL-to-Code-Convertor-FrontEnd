@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateResponse } from "@/lib/codegen";
-import { fieldIdentifier, toCamelCase } from "@/lib/codegen/java";
+import { fieldIdentifier, envVarLocal } from "@/lib/codegen/java";
 import { parseCurl } from "@/lib/curl/parser";
 import { DEFAULT_FORM, buildGenerateConfig } from "@/lib/utils/codeGeneration";
 
@@ -27,7 +27,11 @@ describe("Java field names", () => {
     ["SKUs", "skus"],
     ["", "field"],
     ["名前Kana", "名前Kana"],
-  ])("%s -> %s", (key, name) => expect(toCamelCase(key)).toBe(name));
+  ])("%s -> %s", (key, name) => expect(fieldIdentifier(key, new Set())).toBe(name));
+
+  it("leaves the variables of a test as they were", () => {
+    expect(envVarLocal("X_API_KEY")).toBe("xApiKey");
+  });
 
   it("stay unique when two keys come to the same name", () => {
     const used = new Set<string>();

@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -54,6 +54,7 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
 
   // An object or a list is saved as JSON or not at all; as text it would not be the same request any more.
   const notJson = isEditing && isComplex && typeof currentValue === "string";
+  const errorId = useId();
   const { rowRef, buttonRef, onKeyDown } = useEditKeys({
     isEditing,
     canSave: !notJson,
@@ -117,6 +118,7 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
             <>
               <Textarea
                 aria-invalid={notJson}
+                aria-describedby={notJson ? errorId : undefined}
                 value={
                   typeof currentValue === "string"
                     ? currentValue
@@ -124,7 +126,11 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
                 }
                 onChange={(e) => {
                   try {
-                    handleEditChange(path, JSON.parse(e.target.value) as unknown);
+                    const parsed = JSON.parse(e.target.value) as unknown;
+                    handleEditChange(
+                      path,
+                      typeof parsed === "object" && parsed !== null ? parsed : e.target.value
+                    );
                   } catch {
                     handleEditChange(path, e.target.value);
                   }
@@ -133,8 +139,8 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
                 className="font-mono text-xs min-h-[100px] resize-y"
               />
               {notJson && (
-                <p role="alert" className="mt-1 text-xs text-destructive">
-                  This is not valid JSON. Correct it to save.
+                <p id={errorId} role="alert" className="mt-1 text-xs text-destructive">
+                  This is not valid JSON for a list or an object. Correct it to save.
                 </p>
               )}
             </>

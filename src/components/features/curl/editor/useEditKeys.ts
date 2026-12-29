@@ -30,6 +30,9 @@ export function useEditKeys<Row extends HTMLElement = HTMLDivElement>({
       rowRef.current
         ?.querySelector<HTMLElement>("input:not([type=checkbox]):not([role=checkbox]), textarea")
         ?.focus();
+    // The button can be disabled when the key is pressed (JSON that doesn't parse), so it takes the focus here.
+    if (!isEditing && wasEditing.current && document.activeElement === document.body)
+      buttonRef.current?.focus();
     wasEditing.current = isEditing;
   }, [isEditing]);
 

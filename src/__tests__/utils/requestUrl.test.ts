@@ -160,6 +160,23 @@ describe('a whole address typed as one of its parts (3.2.1)', () => {
     });
   });
 
+  it('keeps credentials in Base URL as the sign-in, and its path as the base', async () => {
+    const next = syncRequestUrl(from, { ...from, base_url: 'https://bob:fake-pass@b.example.com/v1' });
+    expect(next).toMatchObject({ base_url: 'https://b.example.com/v1', auth_config: { user: 'bob', password: 'fake-pass' } });
+    expect(next.url).not.toContain('fake-pass');
+    const { testCode } = await generatePreview(next, { target: 'python-pytest', secretsAsEnv: true });
+    expect(testCode).not.toContain('fake-pass');
+  });
+
+  it('keeps the brackets of a path parameter when the url itself is put back', () => {
+    const moved = syncRequestUrl(from, { ...from, endpoint: '/things' });
+    expect(syncRequestUrl(moved, { ...moved, url: from.url })).toMatchObject({
+      endpoint: '/users/{id}/orders',
+      path_template: '/users/{id}/orders',
+      path_parameters: ['id'],
+    });
+  });
+
   it('is read in Base URL too when it has a query; a path alone stays a base', () => {
     expect(syncRequestUrl(from, { ...from, base_url: 'https://b.example.com/things/7?z=1' })).toMatchObject({
       base_url: 'https://b.example.com',

@@ -105,6 +105,20 @@ export const normalizeParsedCurl = (raw: ParsedCurl): ParsedCurl => {
   return out;
 };
 
+/** Credentials written in an address (https://user:pass@host) are the request's sign-in, as the parser reads them. */
+const withCredentials = (request: ParsedCurl, userinfo: string | null | undefined): ParsedCurl => {
+  if (!userinfo) return request;
+  const { user, password } = splitUserinfo(userinfo);
+  return {
+    ...request,
+    auth_config: {
+      ...request.auth_config,
+      user: unquote(user),
+      ...(password === null ? {} : { password: unquote(password) }),
+    },
+  };
+};
+
 /** The request sent to a whole address: read as the parser reads one, credentials included. */
 const withAddress = (request: ParsedCurl, address: string): ParsedCurl => {
   const parts = splitAddress(address)!;
@@ -115,15 +129,7 @@ const withAddress = (request: ParsedCurl, address: string): ParsedCurl => {
     endpoint: parts.path || "/",
     query_params: parseQuery(parts.query),
   };
-  if (parts.userinfo) {
-    const { user, password } = splitUserinfo(parts.userinfo);
-    out.auth_config = {
-      ...out.auth_config,
-      user: unquote(user),
-      ...(password === null ? {} : { password: unquote(password) }),
-    };
-  }
-  return out;
+  return withCredentials(out, parts.userinfo);
 };
 
 /**
@@ -161,6 +167,11 @@ export const syncRequestUrl = (prev: ParsedCurl, next: ParsedCurl): ParsedCurl =
   if (next.base_url !== prev.base_url && /^https?:\/\/[^/?#\s][^?]*\?/i.test(typedBase))
     return withPathParameters(prev, withAddress(out, typedBase));
 
+  // https://user:pass@host/v1 as the base: the credentials are the sign-in, the rest stays the base.
+  const userinfo = /^(https?:\/\/)([^/?#\s]*)@/i.exec(typedBase);
+  if (next.base_url !== prev.base_url && userinfo)
+    out = withCredentials({ ...out, base_url: userinfo[1]! + typedBase.slice(userinfo[0].length) }, userinfo[2]);
+
   const urlChanged = next.url !== prev.url;
   const baseOrEndpointChanged = next.base_url !== prev.base_url || next.endpoint !== prev.endpoint;
   const queryChanged = !deepEqual(next.query_params, prev.query_params);
@@ -168,6 +179,10 @@ export const syncRequestUrl = (prev: ParsedCurl, next: ParsedCurl): ParsedCurl =
   if (urlChanged && !baseOrEndpointChanged && !queryChanged) {
     const parts = splitUrl(next.url, prev.base_url);
     if (!parts) return out;
+    // URL escapes the brackets of /users/{id}, which are the template's.
+    const path = String(next.url).trim().split(/[?#]/)[0]!;
+    if (/[{}<>]/.test(path) && !/[{}<>]/.test(parts.endpoint))
+      parts.endpoint = path.replace(/^https?:\/\/[^/]*/i, "") || "/";
     out = withPathParameters(prev, { ...out, endpoint: parts.endpoint });
     const hadQuery = next.query_params !== undefined || Object.keys(parts.query_params).length > 0;
     return {

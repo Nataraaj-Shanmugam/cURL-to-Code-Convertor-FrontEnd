@@ -104,16 +104,12 @@ export function toCamelCase(text: string): string {
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
   if (!words.length) return "field";
-  return (
-    lowerStart(
-      words
-        .map((word, idx) => {
-          if (idx === 0) return isDigit(word[0]) ? `n${word}` : firstWord(word);
-          return isDigit(word[0]) ? `N${laterWord(word)}` : laterWord(word);
-        })
-        .join("")
-    ) || "field"
-  );
+  return words
+    .map((word, idx) => {
+      if (idx === 0) return isDigit(word[0]) ? `n${word}` : firstWord(word);
+      return isDigit(word[0]) ? `N${laterWord(word)}` : laterWord(word);
+    })
+    .join("");
 }
 
 /** user_profile -> UserProfile; inner capitals are kept (userInfo -> UserInfo). */
@@ -136,7 +132,7 @@ export function sanitizeClassName(name: string): string {
 
 /** A valid, non-keyword field name for `key`, unique within `used` (which it updates). */
 export function fieldIdentifier(key: string, used: Set<string>): string {
-  let name = toCamelCase(key);
+  let name = lowerStart(toCamelCase(key));
   if (!(isAlpha(name[0]) || name[0] === "_" || name[0] === "$")) name = `n${name}`;
   if (isJavaKeyword(name)) name += "_";
   let candidate = name;
