@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router-dom";
+import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster, toast } from "sonner";
 import { renderWithProviders } from "../test-utils";
 import CurlPlayground from "@/components/features/curl/CurlPlayground";
@@ -105,7 +105,10 @@ describe("a value typed and not saved yet", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
     const note = (await screen.findByText("Removed POST /v1/typed")).closest("li")!;
     await user.click(within(note).getByRole("button", { name: "Undo" }));
+    // That was the undo of the delete: the next one in the suite takes the copy away.
     expect(await menu("POST /v1/typed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo in the suite" }));
+    expect(screen.queryByRole("button", { name: "Actions for POST /v1/typed (2)" })).toBeNull();
   });
 
   it("still asks before leaving when another request is open", async () => {
@@ -138,84 +141,170 @@ describe("the live code", () => {
 });
 
 describe("an imported box of the Playground", () => {
+  const SECRET = "acme-tenant-9f8e7d6c";
+  const LOGIN = ORDER.replace("t1", SECRET);
   const from = {
     name: "Log in",
     design: {
       status: [202],
-      marked: { curl: ORDER.replace("t1", "MARK0"), of: ORDER },
-      secrets: [{ name: "tenantRef", value: "t1", mark: "MARK0" }],
+      marked: { curl: LOGIN.replace(SECRET, "curlcraftmark0x"), of: LOGIN },
+      secrets: [{ name: "tenantRef", value: SECRET, mark: "curlcraftmark0x" }],
     },
   };
-  const environment = { name: "QA", values: { tenant: "acme" } } as never;
+  const environment = { name: "QA", variables: [{ name: "tenant", value: "acme" }] } as never;
   const OTHER = "curl -X DELETE 'https://api.shop.com/v1/things/9' -H 'accept: text/plain'";
-  const box = () => screen.getAllByRole("textbox")[0] as HTMLTextAreaElement;
-  const change = (value: string) => fireEvent.change(box(), { target: { value } });
-  const paste = (text: string) => {
-    fireEvent.paste(box(), { clipboardData: { getData: () => text } });
-    change(text);
+  const Editor = () => {
+    const { state } = useLocation();
+    seen = state as typeof seen;
+    return <Link to="/playground">Back</Link>;
   };
-  const kept = () => loadPlaygroundDraft();
-  const expectKept = () => {
-    expect(kept().boxes[0]!.from).toEqual(from);
-    expect(kept().environment).toEqual(environment);
+  let seen: {
+    curlCommand?: string;
+    suite?: unknown;
+    parsed?: ParsedCurl;
+    items?: Array<{ parsed: ParsedCurl; originalCurl: string }>;
   };
-  const expectDropped = () => {
-    expect(kept().boxes[0]?.from?.name ?? "").toBe("");
-    expect(kept().boxes[0]?.from?.design?.status).toBeUndefined();
-    expect(kept().environment ?? null).toBeNull();
+
+  const boxes = () => screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+  const change = (value: string, at = 0) => fireEvent.change(boxes()[at]!, { target: { value } });
+  const paste = (text: string, at = 0) => {
+    fireEvent.paste(boxes()[at]!, { clipboardData: { getData: () => text } });
+    change(text, at);
+  };
+  const add = () => fireEvent.click(screen.getByRole("button", { name: /Add another cURL/ }));
+  const box = (at = 0) => loadPlaygroundDraft().boxes[at]!;
+  const parse = () => fireEvent.click(screen.getByRole("button", { name: /^Parse/ }));
+  const back = () => fireEvent.click(screen.getByText("Back"));
+  const parsedNow = () => (seen.items ? seen.items.map((i) => i.parsed) : [seen.parsed!]);
+
+  const leaks = () => {
+    const kept = parsedNow().map((p) => JSON.stringify(p.test_design?.sources ?? {}));
+    return { sources: kept.join(), marks: /curlcraftmark/.test(JSON.stringify(seen)) };
   };
 
   beforeEach(() => {
-    savePlaygroundDraft({ boxes: [{ value: ORDER, from }], environment });
-    renderWithProviders(<CurlPlayground />);
+    savePlaygroundDraft({
+      boxes: [{ value: LOGIN, from }],
+      environment,
+      imports: [{ from, texts: [LOGIN] }],
+    });
+    renderWithProviders(
+      <Routes>
+        <Route path="/playground" element={<CurlPlayground />} />
+        <Route path="*" element={<Editor />} />
+      </Routes>,
+      { routerProps: { initialEntries: ["/playground"] } }
+    );
   });
 
-  it("keeps its name, checks and environment through edits, also half-typed ones", () => {
+  it("keeps its name and checks through edits, also half-typed ones", () => {
     for (const text of [
-      ORDER.replace("A-1", "B-2"),
-      ORDER.replace("https://api.shop.com", "http://localhost:3000"),
-      ORDER.slice(0, 30),
-      ORDER,
+      LOGIN.replace("A-1", "B-2"),
+      LOGIN.replace("https://api.shop.com", "http://localhost:3000"),
+      LOGIN.slice(0, 30),
+      LOGIN,
     ]) {
       change(text);
-      expectKept();
+      expect(box().from).toEqual(from);
     }
+    parse();
+    expect(seen.suite).toBeDefined();
   });
 
-  it("keeps them when the same request is pasted with another body or host", () => {
-    paste(`curl -X POST 'http://localhost:3000/v1/orders' -d '{"a":"${"x".repeat(200)}"}'`);
-    expectKept();
+  it("keeps them when the same request is pasted with another body or host, also with a typo", () => {
+    const same = `curl -X POST 'http://localhost:3000/v1/orders' -d '{"a":"${"x".repeat(200)}"}'`;
+    paste(same);
+    expect(box().from).toEqual(from);
+    paste(same.replace("orders'", "orders"));
+    expect(box().from).toBeUndefined();
+    change(same.replace("orders'", "orders'"));
+    expect(box().from).toEqual(from);
   });
 
   it.each([
     ["another address", OTHER],
-    ["the same address with another method", ORDER.replace("POST", "PUT")],
-    ["the same headers and body for another address", ORDER.replace("orders", "refunds")],
-  ])("drops them when a command is pasted over it: %s", (_what, text) => {
+    ["the same address with another method", LOGIN.replace("POST", "PUT")],
+    ["the same headers and body for another address", LOGIN.replace("orders", "refunds")],
+  ])("drops them, and the environment, when a command is pasted over it: %s", (_what, text) => {
     paste(text);
-    expectDropped();
-    // What the file calls a secret stays one, wherever it is.
-    expect(kept().boxes[0]!.from?.design?.secrets).toHaveLength(1);
+    expect(box().from).toBeUndefined();
+    parse();
+    expect(parsedNow()[0]!.test_design?.status).toBeUndefined();
+    expect(JSON.stringify(seen.suite ?? "")).not.toContain("acme");
   });
 
-  it("gets them back with its text, after a paste or an empty box", () => {
+  it("drops them when another command replaces it without a paste", () => {
+    change("curl -X DELETE 'https://other.example.com/things/9' -H 'accept: text/plain'");
+    expect(box().from).toBeUndefined();
+  });
+
+  it("gets them back with its text: after a paste, an empty box, and a visit to the editor", () => {
     paste(OTHER);
-    change(ORDER);
-    expectKept();
+    change(LOGIN);
+    expect(box().from).toEqual(from);
     change("");
-    expectDropped();
-    paste(ORDER);
-    expectKept();
+    paste(LOGIN);
+    expect(box().from).toEqual(from);
+    paste(OTHER);
+    parse();
+    back();
+    paste(LOGIN);
+    expect(box().from).toEqual(from);
   });
 
   it("does not take them for a command typed into the emptied box", () => {
     change("");
     change("curl https://api.shop.com/v1/ord");
-    expectDropped();
+    expect(box().from).toBeUndefined();
+  });
+
+  it("moves them with its text into another box", () => {
+    add();
+    change("");
+    paste(LOGIN, 1);
+    expect(box(1).from).toEqual(from);
+  });
+
+  it("keeps the file's secret a secret in every command it is pasted into", () => {
+    const more = `curl 'https://api.shop.com/v1/more' -H 'X-Other: ${SECRET}' -d '{"href":"dark-theme"}'`;
+    paste(`${OTHER}\n${more}`);
+    parse();
+    expect(parsedNow()).toHaveLength(2);
+    expect(leaks().marks).toBe(false);
+    expect(JSON.parse(leaks().sources.slice(3))).toEqual({
+      "header X-Other": { kind: "secret", name: "TENANT_REF" },
+    });
+    expect(seen.items![1]!.originalCurl).not.toContain(SECRET);
+  });
+
+  it("knows a value typed over the secret as one too", () => {
+    const typed = "umbrella-corp-554433";
+    change(LOGIN.replace(SECRET, typed));
+    paste(OTHER.replace("text/plain", typed));
+    parse();
+    expect(leaks().sources).toContain('"kind":"secret"');
+  });
+
+  it("hides them in a report of a command that can't be read", () => {
+    change(LOGIN.replace("orders'", "orders"));
+    parse();
+    fireEvent.click(screen.getByRole("link", { name: "Report this cURL" }));
+    expect(seen.curlCommand).toContain("X-Trace");
+    expect(JSON.stringify(seen)).not.toContain(SECRET);
   });
 });
 
 describe("addresses and notes", () => {
+  it("leave a host alone that has a known secret's value in its name", () => {
+    const known = [{ name: "tenant", value: "acme-prod" }];
+    const curl = "curl 'https://acme-prod.shop.com/v1' -H 'X-Tenant: acme-prod'";
+    const { parsed } = readCommands([{ curl }], known).items[0]!;
+    expect(parsed.base_url).toBe("https://acme-prod.shop.com");
+    expect(parsed.test_design?.sources).toEqual({
+      "header X-Tenant": { kind: "secret", name: "TENANT" },
+    });
+  });
+
   const withValue: ParsedCurl = {
     method: "GET",
     url: "https://a.com/users/5",
@@ -229,6 +318,23 @@ describe("addresses and notes", () => {
   it("read {{id}} as the parameter it is", () => {
     const next = syncPath(withValue, { ...withValue, endpoint: "/members/{{id}}" });
     expect(next.path_template).toBe("/members/{id}");
+  });
+
+  it("keep the other variables when one gets another name", () => {
+    const two = {
+      ...withValue,
+      endpoint: "/users/5/orders/7",
+      path_template: "/users/{id}/orders/{oid}",
+      path_parameters: ["id", "oid"],
+      test_design: { pathValues: { id: "5", oid: "7" } },
+    } as ParsedCurl;
+    const next = settleEdit(two, two, { ...two, endpoint: "/users/{user}/orders/7" });
+    expect(next.path_template).toBe("/users/{user}/orders/{oid}");
+    expect(next.path_parameters).toEqual(["user", "oid"]);
+    expect(next.test_design?.pathValues).toEqual({ oid: "7" });
+    const colon = settleEdit(two, two, { ...two, endpoint: "/users/:id/orders/7" });
+    expect(colon.path_template).toBe("/users/{id}/orders/{oid}");
+    expect(colon.test_design?.pathValues).toEqual({ oid: "7" });
   });
 
   it("take another name over a variable as another variable, without the old value", () => {

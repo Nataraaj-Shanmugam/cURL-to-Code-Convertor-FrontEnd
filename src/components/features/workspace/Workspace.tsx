@@ -186,11 +186,12 @@ export default function Workspace({
     const item = drafted.items.find((i) => i.id === id);
     if (!item) return;
     // With what was typed in it and not saved yet.
-    const before = drafted;
+    const { items: shown } = drafted;
+    const before = workspace.doc;
     remove(new Set([id]));
     toast(`Removed ${item.name}`, {
       duration: 8000,
-      action: { label: "Undo", onClick: () => bringBack(new Set([id]), before) },
+      action: { label: "Undo", onClick: () => bringBack(new Set([id]), before, shown) },
     });
   };
 

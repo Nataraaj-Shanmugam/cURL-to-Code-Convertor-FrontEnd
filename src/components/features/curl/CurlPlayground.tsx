@@ -18,16 +18,10 @@ import {
   BookOpen,
 } from "lucide-react";
 import ImportDialog from "@/components/features/import/ImportDialog";
-import {
-  readCommands,
-  splitCommands,
-  withEnvironment,
-  type Incoming,
-  type SourceCommand,
-} from "@/lib/design/incoming";
+import { readCommands, splitCommands, withEnvironment, type Incoming } from "@/lib/design/incoming";
 import { isTargetId } from "@/lib/codegen/targets/info";
 import { setTargetChoice } from "@/lib/codegen/targetChoice";
-import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
+import { originOf, secretsOf, withText, type Box, type Origin } from "@/lib/design/boxes";
 import { emptySuite } from "@/lib/design/defaults";
 import type { ImportedEnvironment } from "@/types/import";
 import { splitCurlCommands } from "@/lib/curl/commands";
@@ -40,55 +34,9 @@ import { modifierKey } from "@/lib/utils/platform";
 import type { FeedbackLocationState } from "@/constants/feedback";
 
 let nextId = 1;
-type Entry = {
-  id: number;
-  value: string;
-  /** What the imported file knows about this command; typing in the box keeps it, clearing the box drops it. */
-  from?: SourceCommand["from"];
-  /** The same, kept for when its text comes back: as imported, and as it was last. */
-  origin?: { from: SourceCommand["from"]; texts: string[] };
-};
+type Entry = Box & { id: number };
 function createEntry(value = "", from?: Entry["from"]): Entry {
   return { id: nextId++, value, ...(from && { from }) };
-}
-
-/** The same request, also on another host or with another body: what its file knows still holds. */
-function isSameRequest(a: string, b: string): boolean {
-  const [one, two] = [parseCurlCommand(a), parseCurlCommand(b)] as const;
-  return (
-    one.ok &&
-    two.ok &&
-    one.parsed.method === two.parsed.method &&
-    one.parsed.endpoint === two.parsed.endpoint
-  );
-}
-
-const isImported = (e: Entry) => !!e.from && (!e.origin || e.from === e.origin.from);
-
-/** What is left for another command: which values the file calls secret, should one of them be in it too. */
-const secretsOf = (from: Entry["from"]): Entry["from"] =>
-  from?.design?.secrets?.length
-    ? { name: "", design: { marked: from.design.marked, secrets: from.design.secrets } }
-    : undefined;
-
-/**
- * An imported box with other text in it. Typing keeps what the file knows. A box emptied, or filled whole with a
- * command for another address, is no longer that request; the old text put back (undo, paste) is again.
- */
-function withText(entry: Entry, value: string, pastedWhole: boolean): Entry {
-  const { id } = entry;
-  const held = isImported(entry);
-  const origin = held
-    ? { from: entry.from, texts: [entry.origin?.texts[0] ?? entry.value, entry.value] }
-    : entry.origin;
-  if (!origin) return { ...entry, value };
-  const text = value.trim();
-  if (text.length < "curl ".length) return { id, value, origin };
-  const back =
-    origin.texts.some((t) => t.trim() === text) ||
-    (pastedWhole ? origin.texts.some((t) => isSameRequest(t, text)) : held);
-  const from = back ? origin.from : secretsOf(origin.from);
-  return { id, value, origin, ...(from && { from }) };
 }
 
 const lineCount = (text: string) => text.split("\n").length;
@@ -170,8 +118,11 @@ const withOptionalEnvironment = (
  * to attach. Only the redacted text goes into the route state (history.state outlives a reload),
  * and the form still asks before attaching it.
  */
-function ReportCurlLink({ curl }: { curl: string }) {
-  const state: FeedbackLocationState = { category: "bug", curlCommand: redactCurlString(curl) };
+function ReportCurlLink({ curl, secrets }: { curl: string; secrets: string[] }) {
+  const state: FeedbackLocationState = {
+    category: "bug",
+    curlCommand: redactCurlString(curl, { knownSecrets: secrets }),
+  };
   return (
     <Link
       to="/feedback"
@@ -187,20 +138,20 @@ function CurlPlayground() {
   // What was in the boxes when the user left for the editor (or another page) is there again when they come back.
   const [draft] = useState(loadPlaygroundDraft);
   const [entries, setEntries] = useState<Entry[]>(() =>
-    draft.boxes.length
-      ? draft.boxes.map(({ value, from }) => createEntry(value, from))
-      : [createEntry()]
+    draft.boxes.length ? draft.boxes.map((box) => ({ ...box, id: nextId++ })) : [createEntry()]
   );
   // An imported environment fills the suite's own table of settings.
   const environmentRef = useRef<ImportedEnvironment | null>(draft.environment ?? null);
-  // It belongs to the imported commands and goes with the last of them.
-  const environmentOf = useCallback(
-    (boxes: Entry[]) => (boxes.some(isImported) ? environmentRef.current : null),
-    []
-  );
+  // Everything imported here: its secrets stay secret in whatever box they end up.
+  const importsRef = useRef<readonly Origin[]>(draft.imports ?? []);
   useEffect(
-    () => savePlaygroundDraft({ boxes: entries, environment: environmentOf(entries) }),
-    [entries, environmentOf]
+    () =>
+      savePlaygroundDraft({
+        boxes: entries,
+        environment: environmentRef.current,
+        imports: importsRef.current,
+      }),
+    [entries]
   );
   /** The text of a paste, until the box changes. */
   const pastedRef = useRef<string | null>(null);
@@ -225,6 +176,8 @@ function CurlPlayground() {
     const desktop = window.matchMedia?.("(min-width: 768px) and (pointer: fine)").matches;
     if (desktop) firstInputRef.current?.focus({ preventScroll: true });
   }, []);
+
+  const secretValues = () => secretsOf(entries, importsRef.current).map((s) => s.value);
 
   const isMulti = entries.length > 1;
   const filledEntries = entries.filter((e) => e.value.trim());
@@ -254,7 +207,8 @@ function CurlPlayground() {
       setEntryErrors({});
 
       const { items, failures, flows, hosts } = readCommands(
-        sources.map((s) => ({ curl: s.curl, from: s.entry.from }))
+        sources.map((s) => ({ curl: s.curl, from: s.entry.from })),
+        secretsOf(batch, importsRef.current)
       );
 
       if (items.length === 0) {
@@ -273,7 +227,8 @@ function CurlPlayground() {
         return;
       }
 
-      const environment = environmentOf(batch);
+      // It belongs to the imported commands and goes with the last of them.
+      const environment = batch.some((e) => e.from) ? environmentRef.current : null;
       const suite =
         flows.length || environment
           ? {
@@ -296,7 +251,7 @@ function CurlPlayground() {
         state: { items, failures: located, ...(suite && { suite }) },
       });
     },
-    [navigate, environmentOf]
+    [navigate]
   );
 
   // Smart parse: one filled command → editor, several → batch editor
@@ -323,7 +278,12 @@ function CurlPlayground() {
   const updateEntry = (id: number, value: string) => {
     const pastedWhole = pastedRef.current?.replace(/\r\n?/g, "\n").trim() === value.trim();
     pastedRef.current = null;
-    setEntries((prev) => prev.map((e) => (e.id === id ? withText(e, value, pastedWhole) : e)));
+    setEntries((prev) => {
+      const origins = [...prev.flatMap((e) => originOf(e) ?? []), ...importsRef.current];
+      return prev.map((e) =>
+        e.id === id ? { id, ...withText(e, value, pastedWhole, origins) } : e
+      );
+    });
     setError("");
     setEntryErrors((prev) => {
       if (!(id in prev)) return prev;
@@ -331,6 +291,12 @@ function CurlPlayground() {
       delete next[id];
       return next;
     });
+  };
+
+  const imported = (curls: string[], requests: ReadonlyArray<Origin["from"] | undefined>) => {
+    const boxes = curls.map((curl, i) => createEntry(curl, requests[i]));
+    importsRef.current = [...boxes.flatMap((b) => originOf(b) ?? []), ...importsRef.current];
+    return boxes;
   };
 
   const addEntry = () => {
@@ -531,7 +497,9 @@ function CurlPlayground() {
                     {isMulti ? `${commandLabel(idx)}: ` : ""}
                     {entryErrors[entry.id]}
                   </span>
-                  {entry.value.trim() && <ReportCurlLink curl={entry.value} />}
+                  {entry.value.trim() && (
+                    <ReportCurlLink curl={entry.value} secrets={secretValues()} />
+                  )}
                 </div>
               </Alert>
             )}
@@ -612,7 +580,7 @@ function CurlPlayground() {
         <Alert variant="destructive">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{error}</span>
-            {errorCurl && <ReportCurlLink curl={errorCurl} />}
+            {errorCurl && <ReportCurlLink curl={errorCurl} secrets={secretValues()} />}
           </div>
         </Alert>
       )}
@@ -623,7 +591,7 @@ function CurlPlayground() {
         onOpenChange={setShowImportDialog}
         onImportSingle={(c, { requests, environment }) => {
           environmentRef.current = environment;
-          setEntries([createEntry(c, requests[0])]);
+          setEntries(imported([c], requests));
           setError("");
           setPickNote((prev) => ({ text: "", n: prev.n }));
         }}
@@ -631,10 +599,10 @@ function CurlPlayground() {
           environmentRef.current = environment;
           // Show the imported commands, then parse them like Parse All would: a command that
           // fails is reported next to its own input instead of silently disappearing.
-          const imported = curls.map((curl, i) => createEntry(curl, requests[i]));
-          setEntries(imported);
+          const boxes = imported(curls, requests);
+          setEntries(boxes);
           setPickNote((prev) => ({ text: "", n: prev.n }));
-          void parseBatch(imported);
+          void parseBatch(boxes);
         }}
         onOpenSuite={(file) => {
           if (isTargetId(file.settings?.target)) setTargetChoice(file.settings.target);

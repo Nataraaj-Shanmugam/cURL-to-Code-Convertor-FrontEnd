@@ -22,6 +22,9 @@ export interface SourceCommand {
   from?: Pick<ImportedRequest, "name" | "folder" | "design" | "hostTemplate">;
 }
 
+/** A value that an imported file calls secret. */
+export type KnownSecret = Pick<Secret, "name" | "value">;
+
 export interface Incoming {
   items: ParsedCurlEntry[];
   /** `index` is the position of the command among the ones given. */
@@ -147,7 +150,41 @@ function between(
   return null;
 }
 
-export function readCommands(sources: readonly SourceCommand[]): Incoming {
+/** The secrets of an imported command, with the values typed over them. */
+export function currentSecrets({ curl, from }: SourceCommand): readonly Secret[] {
+  const { marked, secrets = [] } = from?.design ?? {};
+  return marked ? remark(curl, marked, secrets).secrets : [];
+}
+
+/** A command that no file knows, with a mark for each value in it that a file calls secret. */
+function markKnown(curl: string, known: readonly KnownSecret[]): ReturnType<typeof remark> {
+  const secrets: Secret[] = [];
+  let text = curl;
+  [...known]
+    .sort((a, b) => b.value.length - a.value.length)
+    .forEach(({ name, value }, i) => {
+      // A short one is a word like any other.
+      if (value.length < 8 || !text.includes(value)) return;
+      const mark = /^\d+$/.test(value) ? String(8806660001 + i) : `curlcraftmarkk${i}x`;
+      // In the name of a host it is no secret.
+      const pieces = text.split(value);
+      let marked = pieces[0]!;
+      pieces.slice(1).forEach((next) => {
+        const host = /:\/\/[^\s/?#'"@]*$/.test(marked) && !/^[^\s/?#'"]*@/.test(next);
+        marked += (host ? value : mark) + next;
+      });
+      if (!marked.includes(mark)) return;
+      text = marked;
+      secrets.push({ name, value, mark });
+    });
+  return { text, secrets };
+}
+
+export function readCommands(
+  sources: readonly SourceCommand[],
+  /** What imported files call secret: such a value is one in every command. */
+  known: readonly KnownSecret[] = []
+): Incoming {
   const failures: BatchParseFailure[] = [];
   const captured = new Set(
     sources.flatMap((s) => (s.from?.design?.stored ?? []).map((v) => v.name))
@@ -160,10 +197,10 @@ export function readCommands(sources: readonly SourceCommand[]): Incoming {
     const { marked } = from?.design ?? {};
     const { text: use, secrets } = marked
       ? remark(curl, marked, from?.design?.secrets ?? [])
-      : { text: curl, secrets: [] };
+      : markKnown(curl, from ? [] : known);
     // A {{name}} without a value becomes a setting, a secret or a link, also when nothing else is known of the request.
-    const known = from ? (from.design ?? {}) : undefined;
-    const design = marked ? { ...known, secrets: [...secrets] } : known;
+    const told = from ? (from.design ?? {}) : undefined;
+    const design = marked ? { ...told, secrets: [...secrets] } : told;
     const shown = (text: string) =>
       secrets.reduce((now, s) => now.split(s.mark).join(`{{${s.name}}}`), text);
     // {{baseUrl}} got its scheme in the import; the address the user typed over it has one of its own.
@@ -181,13 +218,19 @@ export function readCommands(sources: readonly SourceCommand[]): Incoming {
         return;
       }
       const id = newId("r");
-      const parsed = part ? outcome.parsed : withImportedDesign(outcome.parsed, design, captured);
+      const own =
+        !part && design
+          ? design
+          : secrets.some((s) => command.includes(s.mark))
+            ? { secrets: [...secrets] }
+            : undefined;
+      const parsed = withImportedDesign(outcome.parsed, own, captured);
       const name = part ? "" : (from?.name ?? "").trim();
-      const own = name && !isAddress(name);
+      const titled = name && !isAddress(name);
       items.push({
         id,
         originalCurl: shown(command),
-        parsed: own ? { ...parsed, test_design: { ...parsed.test_design, name } } : parsed,
+        parsed: titled ? { ...parsed, test_design: { ...parsed.test_design, name } } : parsed,
       });
       if (from?.hostTemplate && !part && parsed.base_url)
         hosts[parsed.base_url] ??= from.hostTemplate;

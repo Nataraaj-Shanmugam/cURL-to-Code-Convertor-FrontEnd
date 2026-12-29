@@ -162,19 +162,27 @@ export function useWorkspace(initial: {
 
   /** Puts removed requests back where they were; what was done since stays. */
   const bringBack = useCallback(
-    (ids: ReadonlySet<string>, before: WorkspaceDoc) =>
+    (
+      ids: ReadonlySet<string>,
+      before: WorkspaceDoc,
+      /** The requests as they were shown, with what was typed in them and not saved yet. */
+      shown: readonly BatchItem[] = before.items
+    ) =>
       setState((prev) => {
         const last = prev.past[prev.past.length - 1];
         const here = new Set(prev.doc.items.map((i) => i.id));
         const gone = before.items.filter((i) => ids.has(i.id) && !here.has(i.id));
         if (!gone.length) return prev;
-        let doc = before;
+        const asShown = (item: BatchItem) =>
+          (ids.has(item.id) && shown.find((i) => i.id === item.id)) || item;
+        const same = before.items.every((i) => asShown(i).parsed === i.parsed);
+        let doc = same ? before : { ...before, items: before.items.map(asShown) };
         if (last?.doc !== before) {
           const items = [...prev.doc.items];
           for (const item of gone) {
             const above = before.items.slice(0, before.items.indexOf(item)).reverse();
             const at = above.map((a) => items.findIndex((i) => i.id === a.id)).find((i) => i >= 0);
-            items.splice((at ?? -1) + 1, 0, item);
+            items.splice((at ?? -1) + 1, 0, asShown(item));
           }
           // The flows get their steps back only when nobody changed them in the meantime.
           const flows =

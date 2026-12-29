@@ -320,20 +320,28 @@ export function syncPath(before: ParsedCurl, after: ParsedCurl): ParsedCurl {
     const fits =
       own.length === typed.length &&
       // Another name typed over a variable is another variable.
-      own.every((part, i) =>
-        nameOf(part) === null || nameOf(typed[i]!) !== null ? part === typed[i] : true
-      );
+      own.every((part, i) => {
+        const [name, now] = [nameOf(part), nameOf(typed[i]!)];
+        return name === null ? part === typed[i] : now === null || now === name;
+      });
     if (!fits) {
-      const names = typed.flatMap((part) => nameOf(part) ?? []);
+      // The other variables stay where their value still stands.
+      const parts = typed.map((part, i) => {
+        const name = own.length === typed.length ? nameOf(own[i]!) : null;
+        return name && values?.[name] && encodeURIComponent(values[name]) === part ? own[i]! : part;
+      });
+      const names = parts.flatMap((part) => nameOf(part) ?? []);
       return {
         ...after,
-        path_template: typed.join("/"),
+        path_template: parts.join("/"),
         path_parameters: names,
         ...(values && {
           test_design: {
             ...after.test_design,
             pathValues: Object.fromEntries(
-              Object.entries(values).filter(([n]) => names.includes(n))
+              Object.entries(values).filter(
+                ([n]) => names.includes(n) && !typed.some((p) => nameOf(p) === n)
+              )
             ),
           },
         }),

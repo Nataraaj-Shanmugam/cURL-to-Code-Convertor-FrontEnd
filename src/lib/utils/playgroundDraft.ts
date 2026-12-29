@@ -2,7 +2,8 @@
  * What is in the Playground's boxes, so that Back from the editor finds the commands again. Commands can hold
  * secrets, so the draft lives in memory only, like the live copy of an edited request: a reload starts empty.
  */
-import type { ImportedEnvironment, ImportedRequest } from "@/types/import";
+import type { Box, Origin } from "@/lib/design/boxes";
+import type { ImportedEnvironment } from "@/types/import";
 import {
   forgetLiveRequest,
   recallLiveRequest,
@@ -11,23 +12,25 @@ import {
 
 const SLOT = "playground";
 
-export interface DraftBox {
-  value: string;
-  /** What the imported file knows about this command: its name, folder, cases and checks. */
-  from?: Pick<ImportedRequest, "name" | "folder" | "design" | "hostTemplate">;
-}
-
 export interface PlaygroundDraft {
-  boxes: DraftBox[];
+  boxes: Box[];
   /** The Postman environment that came with them. */
   environment?: ImportedEnvironment | null;
+  /** Every command imported on this page, also when its box is gone. */
+  imports?: readonly Origin[];
 }
 
-export function savePlaygroundDraft({ boxes, environment }: PlaygroundDraft): void {
+export function savePlaygroundDraft({ boxes, environment, imports }: PlaygroundDraft): void {
   if (boxes.some((box) => box.value.trim()))
     rememberLiveRequest(SLOT, {
-      boxes: boxes.map(({ value, from }) => ({ value, ...(from && { from }) })),
+      boxes: boxes.map(({ value, from, origin, unread }) => ({
+        value,
+        ...(from && { from }),
+        ...(origin && { origin }),
+        ...(unread && { unread }),
+      })),
       environment,
+      imports,
     });
   else clearPlaygroundDraft();
 }
