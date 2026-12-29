@@ -253,66 +253,70 @@ export function applyComparison(
   const byItem = new Map(
     comparison.changes.flatMap((c) => ("item" in c ? [[c.item, c] as const] : []))
   );
-  const out = items
-    .filter((item) => !accepted.remove.has(item.id))
-    .map((item) => {
-      const change = byItem.get(item.id);
-      const kept = accepted.update.get(item.id);
-      if (!kept || !change || (change.kind !== "changed" && change.kind !== "values")) return item;
-      let design = item.parsed.test_design ?? {};
-      for (const field of change.fields) {
-        if (field.kind !== "gone" || !field.renamedTo || !kept.has(field.place)) continue;
-        design = renamePlace(design, field.place, field.renamedTo);
-        flows = flows.map((flow) =>
-          renameInFlow(
-            flow,
-            new Set(flow.steps.filter((s) => s.item === item.id).map((s) => s.id)),
-            field.place,
-            field.renamedTo!
-          )
-        );
-      }
-      const after = listPlaces(change.next).map((p) => p.place);
-      const here = new Set(after);
-      const gone = new Set(
-        listPlaces(item.parsed)
-          .map((p) => p.place)
-          .filter((p) => !here.has(p))
-      );
-      design = parkMissing(design, gone, here);
-      const added = change.fields.flatMap((f): CaseField[] =>
-        f.kind === "new" && f.required
-          ? [{ place: f.place, required: "spec", good: [], bad: [] }]
-          : []
-      );
-      if (added.length) {
-        const table = design.cases ?? EMPTY_TABLE;
-        design = {
-          ...design,
-          cases: {
-            ...table,
-            fields: [
-              ...table.fields,
-              ...added.filter((a) => !table.fields.some((f) => f.place === a.place)),
-            ],
-          },
-        };
-      }
-      const spec = change.next.test_design?.spec;
+  const out = items.map((item) => {
+    // Set aside like a field that is gone: kept with its cases, and out of the code.
+    if (accepted.remove.has(item.id))
       return {
         ...item,
-        parsed: {
-          // Path values the user named stay named when the new address has none of its own.
-          ...change.next,
-          test_design: {
-            ...design,
-            ...(spec && { spec }),
-            pathValues: { ...design.pathValues, ...change.next.test_design?.pathValues },
-          },
-        },
-        baseline: change.next,
+        parsed: { ...item.parsed, test_design: { ...item.parsed.test_design, off: true } },
       };
-    });
+    const change = byItem.get(item.id);
+    const kept = accepted.update.get(item.id);
+    if (!kept || !change || (change.kind !== "changed" && change.kind !== "values")) return item;
+    let design = item.parsed.test_design ?? {};
+    for (const field of change.fields) {
+      if (field.kind !== "gone" || !field.renamedTo || !kept.has(field.place)) continue;
+      design = renamePlace(design, field.place, field.renamedTo);
+      flows = flows.map((flow) =>
+        renameInFlow(
+          flow,
+          new Set(flow.steps.filter((s) => s.item === item.id).map((s) => s.id)),
+          field.place,
+          field.renamedTo!
+        )
+      );
+    }
+    const after = listPlaces(change.next).map((p) => p.place);
+    const here = new Set(after);
+    const gone = new Set(
+      listPlaces(item.parsed)
+        .map((p) => p.place)
+        .filter((p) => !here.has(p))
+    );
+    design = parkMissing(design, gone, here);
+    const added = change.fields.flatMap((f): CaseField[] =>
+      f.kind === "new" && f.required
+        ? [{ place: f.place, required: "spec", good: [], bad: [] }]
+        : []
+    );
+    if (added.length) {
+      const table = design.cases ?? EMPTY_TABLE;
+      design = {
+        ...design,
+        cases: {
+          ...table,
+          fields: [
+            ...table.fields,
+            ...added.filter((a) => !table.fields.some((f) => f.place === a.place)),
+          ],
+        },
+      };
+    }
+    const spec = change.next.test_design?.spec;
+    return {
+      ...item,
+      parsed: {
+        // Path values the user named stay named when the new address has none of its own.
+        ...change.next,
+        test_design: {
+          ...design,
+          ...(spec && { spec }),
+          pathValues: { ...design.pathValues, ...change.next.test_design?.pathValues },
+        },
+      },
+      baseline: change.next,
+    };
+  });
   comparison.changes.forEach((change, i) => {
     if (change.kind !== "added" || !accepted.add.has(i)) return;
     out.push({
@@ -323,7 +327,7 @@ export function applyComparison(
       baseline: change.next,
     });
   });
-  const ids = new Set(out.map((item) => item.id));
+  const ids = new Set(out.map((item) => item.id).filter((id) => !accepted.remove.has(id)));
   return {
     items: out,
     suite: {

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useCallback, useMemo } from "react";
 import type { ParsedCurl } from "@/types/curl";
-import { useEditorState } from "./useEditorState";
+import { useEditorState, type EditorControl } from "./useEditorState";
 import { useSectionManager, VALID_SECTIONS, getParsedField } from "./useSectionManager";
 import { deepEqual } from "@/lib/utils/deepEqual";
 import {
@@ -79,8 +79,8 @@ const getActiveFlags = (flagsObj: unknown): string[] => {
 
 // ── hook ─────────────────────────────────────────────────────────────────────
 
-export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
-  const editorState = useEditorState(initialData);
+export const useParsedCurlEditor = (initialData: ParsedCurl | undefined, control?: EditorControl) => {
+  const editorState = useEditorState(initialData, control);
   const {
     originalParsed,
     parsed,
@@ -118,7 +118,8 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
       ),
     [editing, editedValues, parsed],
   );
-  const isDirty = hasCommittedChanges || hasPendingEdits;
+  // In a suite the owner knows what changed; the editor adds only what is typed and not saved yet.
+  const isDirty = (!control && hasCommittedChanges) || hasPendingEdits;
 
 
   const sectionManager = useSectionManager(parsed, setParsed, hasActiveFlags, hasValidData);
@@ -339,6 +340,7 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
     // State
     originalParsed,
     parsed,
+    setParsed,
     isDirty,
     selected,
     editing,

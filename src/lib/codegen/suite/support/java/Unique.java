@@ -39,8 +39,14 @@ public final class Unique {
         return Instant.now().truncatedTo(ChronoUnit.SECONDS).toString();
     }
 
+    /** The current time in milliseconds. */
     public static String epoch() {
         return String.valueOf(System.currentTimeMillis());
+    }
+
+    /** The current time in whole seconds. */
+    public static String seconds() {
+        return String.valueOf(System.currentTimeMillis() / 1000);
     }
 
     /** The date {@code days} from today: 2026-01-31. */

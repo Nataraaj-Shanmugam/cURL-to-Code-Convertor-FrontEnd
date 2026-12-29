@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, memo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
 import { EXAMPLE_CURLS } from "@/constants/curl";
@@ -17,7 +17,9 @@ import {
   BookOpen,
 } from "lucide-react";
 import ImportDialog from "@/components/features/import/ImportDialog";
-import { parseCurlBatch, parseCurlCommand } from "@/lib/utils/parseCurlBatch";
+import { readCommands, splitCommands, withEnvironment, type SourceCommand } from "@/lib/design/incoming";
+import { emptySuite } from "@/lib/design/defaults";
+import type { Environment } from "@/types/design";
 import type { BatchParseFailure } from "@/types/batch";
 import { isBlockedByModal } from "@/lib/utils/shortcuts";
 import { redactCurlString } from "@/lib/utils/redaction";
@@ -26,11 +28,15 @@ import { modifierKey } from "@/lib/utils/platform";
 import type { FeedbackLocationState } from "@/constants/feedback";
 
 let nextId = 1;
-function createEntry(value = ""): { id: number; value: string } {
-  return { id: nextId++, value };
+type Entry = {
+  id: number;
+  value: string;
+  /** What the imported file knows about this command; typing in the box keeps it, clearing the box drops it. */
+  from?: SourceCommand["from"];
+};
+function createEntry(value = "", from?: Entry["from"]): Entry {
+  return { id: nextId++, value, ...(from && { from }) };
 }
-
-type Entry = { id: number; value: string };
 
 const lineCount = (text: string) => text.split("\n").length;
 
@@ -88,10 +94,13 @@ function placeExample(
     return { entries: [...prev, added], targetId: added.id };
   }
   return {
-    entries: prev.map((e) => (e.id === target ? { ...e, value: curl } : e)),
+    entries: prev.map((e) => (e.id === target ? { id: e.id, value: curl } : e)),
     targetId: target,
   };
 }
+
+const withOptionalEnvironment = (environment: Environment | null) =>
+  environment ? withEnvironment(emptySuite(), environment) : emptySuite();
 
 /**
  * "Report this cURL" on a parse error: opens /feedback as a bug report with the command available
@@ -138,34 +147,17 @@ function CurlPlayground() {
   const isMulti = entries.length > 1;
   const filledEntries = entries.filter((e) => e.value.trim());
   const hasAnyContent = filledEntries.length > 0;
-  // Blank entries are ignored: what decides single vs. batch is how many commands were filled in.
-  const isBatchParse = filledEntries.length > 1;
-
-  // Parse one curl → editor. Parsing runs in the browser and is synchronous.
-  const handleParseSingle = useCallback(
-    (rawCurl: string) => {
-      const curl = rawCurl.trim();
-      if (!curl) return;
-
-      setError("");
-      setEntryErrors({});
-
-      const outcome = parseCurlCommand(curl);
-      if (!outcome.ok) {
-        setError(outcome.message);
-        setErrorCurl(curl);
-        return;
-      }
-
-      navigate("/editor", {
-        state: { parsed: outcome.parsed, originalCurl: curl },
-      });
-    },
-    [navigate]
+  // One box can hold several commands, pasted one after the other or joined with --next.
+  const commandCount = useMemo(
+    () => entries.reduce((n, e) => n + (e.value.trim() ? splitCommands(e.value).length : 0), 0),
+    [entries]
   );
+  // An imported environment fills the suite's own table of settings.
+  const environmentRef = useRef<Environment | null>(null);
 
-  // Parse several curls → batch editor. Parsing happens here, before navigating, so the batch
-  // editor is handed finished items.
+  // Parses what is filled in: one request → editor, several → batch editor. Parsing runs in the browser and is
+  // synchronous, so the editor is handed finished requests. One box can hold several commands (--next, or pasted
+  // one after the other).
   const parseBatch = useCallback(
     (batch: Entry[]) => {
       // Remember each command's position in the list the user sees; blanks are skipped.
@@ -173,43 +165,59 @@ function CurlPlayground() {
         .map((entry, position) => ({ entry, position, curl: entry.value.trim() }))
         .filter((source) => source.curl);
       if (sources.length === 0) return;
-      if (sources.length === 1) {
-        handleParseSingle(sources[0]!.curl);
+
+      setError("");
+      setErrorCurl("");
+      setEntryErrors({});
+
+      const { items, failures, flows } = readCommands(
+        sources.map((s) => ({ curl: s.curl, from: s.entry.from }))
+      );
+
+      if (items.length === 0) {
+        if (sources.length === 1) {
+          setError(failures[0]!.message);
+          setErrorCurl(sources[0]!.curl);
+          return;
+        }
+        // Nothing to edit: stay here, flag every command that failed.
+        const byEntry: Record<number, string> = {};
+        failures.forEach((failure) => {
+          byEntry[sources[failure.index]!.entry.id] ??= failure.message;
+        });
+        setEntryErrors(byEntry);
+        setError(`None of the ${sources.length} cURL commands could be parsed.`);
         return;
       }
 
-      setError("");
-      setEntryErrors({});
-
-      const { items, failures } = parseCurlBatch(sources.map((s) => s.curl));
+      const environment = environmentRef.current;
+      const suite =
+        flows.length || environment
+          ? { ...withOptionalEnvironment(environment), flows }
+          : undefined;
+      if (items.length === 1 && failures.length === 0) {
+        const { parsed, originalCurl } = items[0]!;
+        navigate("/editor", { state: { parsed, originalCurl, ...(suite && { suite }) } });
+        return;
+      }
 
       // Report failures against the position the user sees ("Command 3"), not the filtered one.
       const located: BatchParseFailure[] = failures.map((failure) => ({
         ...failure,
         index: sources[failure.index]!.position,
       }));
-
-      if (items.length === 0) {
-        // Nothing to edit: stay here, flag every command that failed.
-        const byEntry: Record<number, string> = {};
-        failures.forEach((failure) => {
-          byEntry[sources[failure.index]!.entry.id] = failure.message;
-        });
-        setEntryErrors(byEntry);
-        setError(`None of the ${sources.length} cURL commands could be parsed.`);
-        setErrorCurl("");
-        return;
-      }
-
-      navigate("/batch-editor", { state: { items, failures: located } });
+      navigate("/batch-editor", {
+        state: { items, failures: located, ...(suite && { suite }) },
+      });
     },
-    [handleParseSingle, navigate]
+    [navigate]
   );
 
   // Smart parse: one filled command → editor, several → batch editor
   const handleParse = useCallback(() => parseBatch(entries), [entries, parseBatch]);
 
   const handleReset = () => {
+    environmentRef.current = null;
     setEntries((prev) => [{ id: prev[0]?.id ?? nextId++, value: "" }]);
     setError("");
     setEntryErrors({});
@@ -217,7 +225,9 @@ function CurlPlayground() {
   };
 
   const updateEntry = (id: number, value: string) => {
-    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, value } : e)));
+    setEntries((prev) =>
+      prev.map((e) => (e.id !== id ? e : value.trim() ? { ...e, value } : { id, value }))
+    );
     setError("");
     setEntryErrors((prev) => {
       if (!(id in prev)) return prev;
@@ -438,8 +448,8 @@ function CurlPlayground() {
       {/* Actions */}
       <div className="flex items-center gap-3 flex-wrap">
         <Button onClick={handleParse} disabled={!hasAnyContent} size="lg" className="gap-2">
-          {isBatchParse ? <Layers className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          {isBatchParse ? `Parse All (${filledEntries.length})` : "Parse cURL"}
+          {commandCount > 1 ? <Layers className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          {commandCount > 1 ? `Parse All (${commandCount})` : "Parse cURL"}
         </Button>
 
         <Button
@@ -496,19 +506,26 @@ function CurlPlayground() {
       <ImportDialog
         open={showImportDialog}
         onOpenChange={setShowImportDialog}
-        onImportSingle={(c) => {
-          setEntries([createEntry(c)]);
+        onImportSingle={(c, { requests, environment }) => {
+          environmentRef.current = environment;
+          setEntries([createEntry(c, requests[0])]);
           setError("");
           setPickNote((prev) => ({ text: "", n: prev.n }));
         }}
-        onImportMultiple={(curls) => {
+        onImportMultiple={(curls, { requests, environment }) => {
+          environmentRef.current = environment;
           // Show the imported commands, then parse them like Parse All would: a command that
           // fails is reported next to its own input instead of silently disappearing.
-          const imported = curls.map((curl) => createEntry(curl));
+          const imported = curls.map((curl, i) => createEntry(curl, requests[i]));
           setEntries(imported);
           setPickNote((prev) => ({ text: "", n: prev.n }));
           void parseBatch(imported);
         }}
+        onOpenSuite={({ items, suite, settings, newer }) =>
+          navigate("/batch-editor", {
+            state: { items, failures: [], suite, settings, ...(newer && { newer }), opened: true },
+          })
+        }
       />
 
       {/* Example commands: shown while a box is empty, and from the Examples button once all are filled */}

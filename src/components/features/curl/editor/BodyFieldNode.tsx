@@ -8,6 +8,7 @@ import { Edit2, Trash2, Save, ChevronDown, ChevronRight } from "lucide-react";
 import { useEditorContext, useFieldState } from "./EditorContext";
 import { ROW_ACTIONS_VISIBILITY } from "./rowActions";
 import { RevealToggle, MaskedString } from "./SecretValue";
+import SourceButton, { SourceChip } from "./SourceButton";
 import {
   MASK,
   countRedactions,
@@ -292,9 +293,11 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
             onToggle={() => setRevealed((r) => !r)}
           />
         )}
+        <SourceChip path={path} value={value} />
       </div>
 
       <div className={`flex gap-0.5 ${ROW_ACTIONS_VISIBILITY}`}>
+        <SourceButton path={path} label={fieldKey} className="h-6 w-6" />
         <Button
           variant="ghost"
           size="icon"

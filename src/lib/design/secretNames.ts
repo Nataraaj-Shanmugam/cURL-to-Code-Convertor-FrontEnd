@@ -5,8 +5,8 @@
 import type { ParsedCurl } from "@/types/curl";
 import type { Place } from "@/types/design";
 import { buildRequestModel, type SecretPart } from "@/lib/codegen/model";
-import { REDACTED_PLACEHOLDER } from "@/lib/utils/redaction";
-import { listPlaces } from "./places";
+import { REDACTED_PLACEHOLDER, isRedactedValue } from "@/lib/utils/redaction";
+import { countVisibleRedactionsShared } from "@/lib/utils/redactionCount";
 
 /** The requests of a suite with the variable of every secret written down. Requests without a secret stay as they are. */
 export function nameSecrets<T extends { parsed: ParsedCurl }>(items: readonly T[]): T[] {
@@ -38,14 +38,30 @@ export function nameSecrets<T extends { parsed: ParsedCurl }>(items: readonly T[
   });
 }
 
-/** Values that were taken out and have no variable name either: these have to be typed again. */
-export function unnamedSecrets(parsed: ParsedCurl): Place[] {
+/**
+ * How many values were taken out and have to be typed again before code can be made: the ones whose variable isn't
+ * written down, since two of them could be different tokens that would end up in one variable.
+ */
+export function toRetype(parsed: ParsedCurl): number {
+  const redacted = countVisibleRedactionsShared(parsed);
+  if (!redacted) return 0;
   const names = parsed.test_design?.secretNames ?? {};
   const sources = parsed.test_design?.sources ?? {};
-  return listPlaces(parsed)
-    .filter(
-      (p) => p.type !== "object" && p.type !== "list" && p.json.includes(REDACTED_PLACEHOLDER)
-    )
-    .map((p) => p.place)
-    .filter((place) => !names[place] && !sources[place]);
+  let unnamed = 0;
+  let named = 0;
+  const model = buildRequestModel(parsed, {
+    secrets: "env",
+    certificates: true,
+    onSecret: (place, _env, value) => {
+      if (!isRedactedValue(value)) return;
+      if (names[place] || sources[place]) named++;
+      else unnamed++;
+    },
+  });
+  // A value hidden for what it holds, not for its name, is still plain text in the model.
+  const literal = JSON.stringify(model, (key, value: unknown) =>
+    key === "value" && value === REDACTED_PLACEHOLDER ? "" : value
+  );
+  if (!unnamed && !literal.includes(REDACTED_PLACEHOLDER)) return 0;
+  return Math.max(1, redacted - named);
 }

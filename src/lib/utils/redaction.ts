@@ -1227,7 +1227,10 @@ function redactPathParameter(item: unknown, sub: Sub): unknown {
 }
 
 /** A bad value the app itself offers for a password or a token: not a secret, and worth keeping. */
-const VISIBLY_WRONG = /^$|^\s+$|wrong|invalid|not-a|no-such|test/i;
+const VISIBLY_WRONG = /^$|^\s+$|wrong|invalid|not-a|no-such|^test[-_ ]?\w{0,8}$/i;
+
+/** A made-up credential such as "not-a-valid-token": it can be shown, saved and written into a test. */
+export const isVisiblyWrong = (text: string): boolean => VISIBLY_WRONG.test(text);
 
 /**
  * The design around a request holds names, not values, but a user can type a real password into a data case or an

@@ -4,6 +4,8 @@ import type { ParsedCurl } from "@/types/curl";
 export interface ParsedCurlEntry {
   parsed: ParsedCurl;
   originalCurl: string;
+  /** Kept from an import or a saved copy, because the suite's flows refer to it. A new one is made when absent. */
+  id?: string;
 }
 
 /** A cURL command the parse endpoint rejected (or that never reached it). */

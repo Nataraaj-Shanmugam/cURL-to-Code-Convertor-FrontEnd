@@ -2,6 +2,7 @@
 import type { CaseTable, CaseValue, PinnedRow, Place } from "@/types/design";
 import { parseJsonExact, exactJson, isObject, type BodyValue } from "@/lib/codegen/values";
 import { rowKey } from "./cases";
+import { secretCell } from "./editCases";
 import type { PlaceInfo } from "./places";
 
 export interface DataTable {
@@ -114,6 +115,11 @@ export function matchColumns(
 
 /** A cell as the field's own kind of value: 12 for a number field, "12" for a text one. */
 export function cellValue(cell: string, info: PlaceInfo | undefined, json = false): CaseValue {
+  const plain = json && cell.startsWith('"') ? (JSON.parse(cell) as string) : cell;
+  const hidden = /^\(?not sent\)?$|^<absent>$|^null$/i.test(plain.trim())
+    ? null
+    : secretCell(plain, info);
+  if (hidden) return hidden;
   if (json) {
     if (info?.kind !== "body" && !cell.startsWith('"')) return { json: JSON.stringify(cell) };
     return { json: cell };

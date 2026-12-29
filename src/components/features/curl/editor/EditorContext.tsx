@@ -66,6 +66,10 @@ export interface EditorCallbacks {
   getActiveFlags: (v: unknown) => string[];
   hasValidData: (v: unknown) => boolean;
   requestConfirm: (action: { type: "reset" } | { type: "deleteSection"; key: string }) => void;
+  /** Opens "where this value comes from"; absent where the editor stands alone. */
+  openSource?: (path: FieldPath) => void;
+  /** Where the value at a path comes from, when it isn't written into the test. */
+  sourceOf?: (path: FieldPath) => string | null;
 }
 
 export const EditorContext = createContext<EditorCallbacks | null>(null);

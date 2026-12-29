@@ -90,7 +90,11 @@ import { BodyChildList } from "./editor/BodyFieldNode";
 import RawBodyView from "./editor/RawBodyView";
 import OriginalRequestHeader, { type PersistenceNote } from "./editor/OriginalRequestHeader";
 import { isHugeBody } from "@/lib/utils/bodySize";
-import { countVisibleRedactionsShared } from "@/lib/utils/redactionCount";
+import { toRetype } from "@/lib/design/secretNames";
+import { placeOfPath, sourceText } from "@/lib/design/sources";
+import type { EditorControl } from "@/lib/hooks/useEditorState";
+import { useWorkspaceApi, type EditorTab } from "@/components/features/workspace/WorkspaceContext";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMountedWhileOpen } from "@/lib/hooks/useMountedWhileOpen";
 import { ROW_ACTIONS_VISIBILITY } from "./editor/rowActions";
 import { isBlockedByModal, isTextEntryTarget } from "@/lib/utils/shortcuts";
@@ -99,6 +103,10 @@ import { isBlockedByModal, isTextEntryTarget } from "@/lib/utils/shortcuts";
 const LiveCodePreview = lazy(() => import("./LiveCodePreview"));
 // Loaded on first use; it stays mounted after that so a generated result survives closing it.
 const CodeGenerationDialog = lazy(() => import("./CodeGenerationDialog"));
+// The two design tabs, each loaded the first time it is opened.
+const CasesTab = lazy(() => import("@/components/features/workspace/CasesTab"));
+const ChecksTab = lazy(() => import("@/components/features/workspace/ChecksTab"));
+const RequestExtras = lazy(() => import("@/components/features/workspace/RequestExtras"));
 
 interface ParsedCurlEditorProps {
   initialData: ParsedCurl;
@@ -124,6 +132,20 @@ interface ParsedCurlEditorProps {
    * the Generate Code dialog stays the way to code.
    */
   livePreview?: { open: boolean; onOpenChange: (open: boolean) => void };
+  /** The request held by a suite: its value, and the suite's own undo. */
+  control?: EditorControl;
+  /** The request's id in the suite. */
+  itemId?: string;
+  /** Which of Request, Data cases and Checks is shown; only in a suite. */
+  tab?: EditorTab;
+  onTabChange?: (tab: EditorTab) => void;
+  /** The live code scrolls inside the suite's panel instead of with the page. */
+  previewInPanel?: boolean;
+  /** The suite's own Generate dialog, in place of the one for a request on its own. */
+  renderGenerate?: (props: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+  }) => React.ReactNode;
 }
 
 // Filter out default/empty values from config sections for display
@@ -152,12 +174,19 @@ function ParsedCurlEditor({
   onDirtyChange,
   isActive = true,
   livePreview,
+  control,
+  itemId,
+  tab = "request",
+  onTabChange,
+  previewInPanel,
+  renderGenerate,
 }: ParsedCurlEditorProps) {
   const wide = useMediaQuery(SPLIT_PANE_QUERY);
   const headingLevel = usePageHeadingLevel();
   const sectionLevel = useSectionHeadingLevel();
   const {
     parsed,
+    setParsed,
     originalParsed,
     isDirty,
     selected,
@@ -205,7 +234,8 @@ function ParsedCurlEditor({
     getActiveFlags,
     getMissingSections,
     hasValidData,
-  } = useParsedCurlEditor(initialData);
+  } = useParsedCurlEditor(initialData, control);
+  const suite = useWorkspaceApi();
 
   const [showCodeDialog, setShowCodeDialog] = useState(false);
   const [showPreviewDialog, setShowPreviewDialog] = useState(false);
@@ -228,7 +258,8 @@ function ParsedCurlEditor({
   // code. Counted on the working copy only, so the warning goes once every field is filled in again
   // (the Original cURL card keeps its placeholders; it is labelled as such).
   // Memoized on identity: both walk the whole request (FE-PERF bottleneck 5).
-  const redactedCount = useMemo(() => countVisibleRedactionsShared(parsed), [parsed]);
+  // A secret whose variable is known needs no value: the test reads it from the environment.
+  const redactedCount = useMemo(() => toRetype(parsed), [parsed]);
   const originalCurlRedacted = useMemo(() => countRedactions(originalCurl) > 0, [originalCurl]);
   const redactedNoticeId = useId();
   const showLiveCode = !!livePreview?.open && wide;
@@ -417,9 +448,11 @@ function ParsedCurlEditor({
     getActiveFlags,
     hasValidData,
     requestConfirm,
+    parsed,
   };
   const latestRef = useRef(latest);
   latestRef.current = latest;
+  const openSuite = suite?.open;
   const editorCtx = useMemo<EditorCallbacks>(
     () => ({
       store,
@@ -434,8 +467,16 @@ function ParsedCurlEditor({
       getActiveFlags: (v) => latestRef.current.getActiveFlags(v),
       hasValidData: (v) => latestRef.current.hasValidData(v),
       requestConfirm: (action) => latestRef.current.requestConfirm(action),
+      ...(openSuite &&
+        itemId && {
+          openSource: (path) => {
+            const place = placeOfPath(latestRef.current.parsed, path);
+            if (place) openSuite({ kind: "source", item: itemId, place });
+          },
+          sourceOf: (path) => sourceText(latestRef.current.parsed, path),
+        }),
     }),
-    [store]
+    [store, openSuite, itemId]
   );
 
   // Very large bodies open as raw JSON; the tree (collapsed, paged) is one click away.
@@ -714,13 +755,18 @@ function ParsedCurlEditor({
         </div>
 
         {/* Code Generation Dialog */}
-        {codeDialogUsed && (
+        {codeDialogUsed && !renderGenerate && (
           <Suspense fallback={null}>
             <CodeGenerationDialog
               open={showCodeDialog}
               onOpenChange={setShowCodeDialog}
               parsedData={codegenParsedRef.current ?? parsed}
             />
+          </Suspense>
+        )}
+        {codeDialogUsed && renderGenerate && (
+          <Suspense fallback={null}>
+            {renderGenerate({ open: showCodeDialog, onOpenChange: setShowCodeDialog })}
           </Suspense>
         )}
 
@@ -911,6 +957,14 @@ function ParsedCurlEditor({
               : undefined
           }
         >
+          <DesignTabs
+            shown={suite !== null && itemId !== undefined && isActive}
+            tab={tab}
+            onTabChange={onTabChange}
+            parsed={parsed}
+            itemId={itemId ?? ""}
+            onChange={setParsed}
+          >
           <Card className="max-sm:rounded-none max-sm:border-x-0 max-sm:bg-transparent max-sm:shadow-none sm:shadow-md">
             <CardHeader className="max-sm:px-0">
               {/* The page title: an <h1> (the batch route renders its own, so there it is an <h2>). */}
@@ -1099,8 +1153,14 @@ function ParsedCurlEditor({
                   />
                 )}
               </Accordion>
+              {suite !== null && itemId !== undefined && isActive && (
+                <Suspense fallback={null}>
+                  <RequestExtras parsed={parsed} itemId={itemId} onChange={setParsed} />
+                </Suspense>
+              )}
             </CardContent>
           </Card>
+          </DesignTabs>
           {showLiveCode && (
             <Suspense fallback={null}>
               {/* While a dialog is open the preview is inert: it may re-render after the dialog hid the
@@ -1113,6 +1173,8 @@ function ParsedCurlEditor({
                       ? `Re-enter ${redactedCount} redacted value${redactedCount === 1 ? "" : "s"} to see the code.`
                       : undefined
                   }
+                  itemId={itemId}
+                  inPanel={previewInPanel}
                   onHide={() => livePreview?.onOpenChange(false)}
                   onMoreOptions={() => setShowCodeDialog(true)}
                 />
@@ -1122,6 +1184,60 @@ function ParsedCurlEditor({
         </div>
       </div>
     </EditorContext.Provider>
+  );
+}
+
+interface DesignTabsProps {
+  /** False where the editor stands alone or is hidden: then only the request is drawn. */
+  shown: boolean;
+  tab: EditorTab;
+  onTabChange?: (tab: EditorTab) => void;
+  parsed: ParsedCurl;
+  itemId: string;
+  onChange: (parsed: ParsedCurl) => void;
+  children: React.ReactNode;
+}
+
+/** Request, Data cases, Checks: the request itself and what is tested about it. */
+function DesignTabs({
+  shown,
+  tab,
+  onTabChange,
+  parsed,
+  itemId,
+  onChange,
+  children,
+}: DesignTabsProps) {
+  if (!shown) return <>{children}</>;
+  const design = parsed.test_design;
+  const fields = design?.cases?.fields.length ?? 0;
+  const checks = design?.checks?.length ?? 0;
+  const count = (n: number) =>
+    n > 0 ? (
+      <span
+        aria-hidden="true"
+        className="ml-1.5 rounded-full bg-primary/15 px-1.5 text-[11px] leading-4 text-primary"
+      >
+        {n}
+      </span>
+    ) : null;
+  return (
+    <Tabs value={tab} onValueChange={(next) => onTabChange?.(next as EditorTab)} className="min-w-0">
+      <TabsList aria-label="Parts of the request" className="shadow-inner">
+        <TabsTrigger value="request">Request</TabsTrigger>
+        <TabsTrigger value="cases">Data cases{count(fields)}</TabsTrigger>
+        <TabsTrigger value="checks">Checks{count(checks)}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="request">{children}</TabsContent>
+      <Suspense fallback={<div className="mt-2 h-40 animate-pulse rounded-lg bg-muted" />}>
+        <TabsContent value="cases">
+          <CasesTab parsed={parsed} itemId={itemId} onChange={onChange} />
+        </TabsContent>
+        <TabsContent value="checks">
+          <ChecksTab parsed={parsed} itemId={itemId} onChange={onChange} />
+        </TabsContent>
+      </Suspense>
+    </Tabs>
   );
 }
 

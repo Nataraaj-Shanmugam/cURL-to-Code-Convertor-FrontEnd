@@ -34,7 +34,13 @@ def now():
 
 
 def epoch():
+    """The current time in milliseconds."""
     return str(int(time.time() * 1000))
+
+
+def seconds():
+    """The current time in whole seconds."""
+    return str(int(time.time()))
 
 
 def day(days):

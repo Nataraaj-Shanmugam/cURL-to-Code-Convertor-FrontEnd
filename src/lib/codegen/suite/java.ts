@@ -151,6 +151,8 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
         return "Unique.now()";
       case "epoch":
         return "Unique.epoch()";
+      case "seconds":
+        return "Unique.seconds()";
       case "date":
         return "Unique.day(0)";
       case "days":

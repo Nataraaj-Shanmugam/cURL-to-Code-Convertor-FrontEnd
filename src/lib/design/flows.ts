@@ -30,7 +30,7 @@ export function flowIssues(flow: Flow, items: readonly FlowItem[]): FlowIssue[] 
   };
   if (!flow.steps.length) out.push({ id: flow.id, text: "This flow has no steps." });
   for (const step of flow.steps)
-    if (!byId.has(step.item)) out.push({ id: step.id, text: "The request of a step is gone." });
+    if (!byId.has(step.item)) out.push({ id: step.id, text: "The request of a step is gone, or left out of the code." });
   const order = new Map(runOrder(flow).map((id, i) => [id, i]));
   for (const link of flow.links) {
     const from = order.get(link.from);

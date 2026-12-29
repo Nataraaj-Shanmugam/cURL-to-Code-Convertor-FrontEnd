@@ -42,7 +42,7 @@ const oneLine = (text: string) => text.replace(/[\r\n\u2028\u2029]+/g, " ").trim
 const docText = (text: string) => oneLine(text).replace(/\\/g, "\\\\").replace(/"/g, "'");
 
 const RESERVED =
-  "body c send api clean_up test env setting setting_number basic unique_email unique_text unique_digits unique_uuid now epoch day Checks take take_where take_text wait_until secret text_of at same parse Path Case NOT_SENT File answer print list object text type str int float bool set dict".split(
+  "body c send api clean_up test env setting setting_number basic unique_email unique_text unique_digits unique_uuid now epoch seconds day Checks take take_where take_text wait_until secret text_of at same parse Path Case NOT_SENT File answer print list object text type str int float bool set dict".split(
     " "
   );
 
@@ -113,6 +113,8 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
         return "now()";
       case "epoch":
         return "epoch()";
+      case "seconds":
+        return "seconds()";
       case "date":
         return "day(0)";
       case "days":
@@ -680,7 +682,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
   add("schema", schemaPy, flags.has("schema"));
   add("send", sendPy);
   add("take", takePy, /\btake(_where|_text)?\(/.test(tests));
-  add("unique", uniquePy, /\b(unique_\w+|now|epoch|day)\(/.test(`${tests}${support[1]![1]}`));
+  add("unique", uniquePy, /\b(unique_\w+|now|epoch|seconds|day)\(/.test(`${tests}${support[1]![1]}`));
   add("wait", waitPy, /\bwait_until\(/.test(tests));
   files.push({
     tab: "conftest",
@@ -955,6 +957,7 @@ const shell = (path: string) =>
 const UNIQUE = [
   "day",
   "epoch",
+  "seconds",
   "now",
   "unique_digits",
   "unique_email",

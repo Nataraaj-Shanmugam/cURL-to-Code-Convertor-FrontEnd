@@ -5,6 +5,7 @@ import type {
   PostmanCollection,
   PostmanEnvironment,
   PostmanEvent,
+  PostmanExample,
   PostmanFormField,
   PostmanHeader,
   PostmanItem,
@@ -12,6 +13,9 @@ import type {
   PostmanUrl,
   PostmanVariable,
 } from "@/types/import";
+import type { ImportedDesign } from "@/lib/design/importDesign";
+import { isDynamic } from "@/lib/design/importDesign";
+import { convertTestScripts, readPreRequest } from "./postmanTests";
 import { encodePathValue, encodeQueryPart } from "@/lib/utils/urlBuilder";
 import { fileFieldText, textField } from "@/lib/curl/formField";
 import {
@@ -392,6 +396,57 @@ interface Scope {
   env: Vars;
   auth: PostmanAuth | undefined;
   folders: string[];
+  /** Scripts of the collection and the folders around: they apply to every request inside. */
+  events: PostmanEvent[];
+  /** Variables that scripts of the requests so far store: a later request gets them from the answer. */
+  captured: Set<string>;
+}
+
+const eventsOf = (item: { event?: PostmanEvent[] }): PostmanEvent[] =>
+  Array.isArray(item.event) ? item.event.filter(Boolean) : [];
+
+/** The first saved example that shows a success, as an answer to propose checks from. */
+function exampleAnswer(examples: PostmanExample[] | undefined): ImportedDesign["sample"] {
+  const list = Array.isArray(examples) ? examples : [];
+  const example = list.find((r) => r && typeof r.code === "number" && r.code >= 200 && r.code < 300);
+  if (!example) return undefined;
+  const headers = Array.isArray(example.header)
+    ? example.header.flatMap((h): Array<[string, string]> => (h?.key ? [[h.key, stringify(h.value)]] : []))
+    : [];
+  return { status: example.code ?? null, headers, body: example.body ?? "" };
+}
+
+/** What the request's scripts and saved examples say, and how many of its checks could be converted. */
+function readDesign(
+  item: PostmanItem,
+  scope: Scope,
+): { design?: ImportedDesign; checks?: { converted: number; kept: number } } {
+  const events = [...scope.events, ...eventsOf(item)];
+  const script = convertTestScripts(events);
+  const before = readPreRequest(events);
+  const sample = exampleAnswer(item.response);
+  const status = script.status ?? (sample?.status ? [sample.status] : undefined);
+  const notes = [...before.notes, ...script.notes];
+  const design: ImportedDesign = {
+    ...(script.checks.length && { checks: script.checks }),
+    ...(status && { status }),
+    ...(notes.length && { notes }),
+    ...(sample && { sample }),
+    ...(script.stored.length && { stored: script.stored }),
+    ...(before.signs.length && { signs: before.signs }),
+    ...(script.schema !== undefined && {
+      spec: {
+        operation: "",
+        fields: [],
+        statuses: [],
+        responses: { [String((status ?? [200])[0])]: script.schema },
+      },
+    }),
+  };
+  return {
+    ...(Object.keys(design).length && { design }),
+    ...((script.converted || script.kept) && { checks: { converted: script.converted, kept: script.kept } }),
+  };
 }
 
 const ownAuth = (auth: PostmanAuth | undefined) => (auth && auth.type && auth.type !== "inherit" ? auth : undefined);
@@ -407,12 +462,21 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
           vars: { ...scope.vars, ...variablesFromList(item.variable) },
           auth: ownAuth(item.auth) ?? scope.auth,
           folders: item.name ? [...scope.folders, item.name] : scope.folders,
+          events: [...scope.events, ...eventsOf(item)],
         },
         out,
       );
     } else if (item.request) {
       const vars = { ...scope.vars, ...variablesFromList(item.variable), ...scope.env };
+      // The collection's own value for one of these is an old one.
+      for (const name of scope.captured) delete vars[name];
       const converted = convertRequest(item.request, vars, ownAuth(item.auth) ?? scope.auth);
+      const unresolved = converted.unresolved.filter((v) => {
+        const name = v.replace(/^\{\{\s*|\s*\}\}$/g, "");
+        return !isDynamic(name) && !scope.captured.has(name);
+      });
+      const { design, checks } = readDesign(item, scope);
+      design?.stored?.forEach(({ name }) => scope.captured.add(name));
       out.push({
         // Postman ids repeat across copies of a request, and the dialog selects by id.
         id: String(out.length),
@@ -421,8 +485,10 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
         url: converted.url,
         curlCommand: converted.curl,
         folder: scope.folders.length ? scope.folders.join(" / ") : undefined,
-        unresolvedVariables: converted.unresolved.length ? converted.unresolved : undefined,
+        unresolvedVariables: unresolved.length ? unresolved : undefined,
         warnings: converted.warnings.length ? converted.warnings : undefined,
+        ...(design && { design }),
+        ...(checks && { checks }),
       });
     }
   }
@@ -444,30 +510,10 @@ export function parsePostmanCollection(
       env: environmentVariables(environment),
       auth: ownAuth(collection.auth),
       folders: [],
+      events: eventsOf(collection),
+      captured: new Set(),
     },
     out,
   );
   return out;
-}
-
-const COMMENTS = /\/\*[\s\S]*?\*\/|^[ \t]*\/\/.*$/gm;
-/** `pm.test("...", ...)`, and `tests["..."] = ...` from older collections. */
-const CHECK = /\bpm\.test(?:\.skip)?\s*\(|\btests\s*\[[^\]]*\]\s*=(?!=)/g;
-
-function checksIn(events: PostmanEvent[] | undefined): number {
-  let count = 0;
-  for (const event of Array.isArray(events) ? events : []) {
-    if (event?.listen !== "test") continue;
-    const exec = event.script?.exec;
-    const code = Array.isArray(exec) ? exec.join("\n") : String(exec ?? "");
-    count += code.replace(COMMENTS, "").match(CHECK)?.length ?? 0;
-  }
-  return count;
-}
-
-/** How many checks the collection's test scripts hold (its own, its folders' and its requests'). None is converted. */
-export function countPostmanChecks(collection: PostmanCollection): number {
-  const inItems = (items: PostmanItem[] | undefined): number =>
-    (items ?? []).reduce((n, item) => n + checksIn(item?.event) + inItems(item?.item), 0);
-  return checksIn(collection.event) + inItems(collection.item);
 }

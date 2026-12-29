@@ -7,6 +7,10 @@
  * (liveRequestStore): an in-app Back/Forward gets them back, a reload gets the redacted copy.
  */
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
+import type { SuiteDesign } from "@/types/design";
+import { safeSuite } from "@/lib/design/safeSuite";
+import { chosenSecretValues, hideChosen } from "@/lib/design/setValue";
+import { nameSecrets } from "@/lib/design/secretNames";
 import { redactCurlString, redactParsedCurlWithSecrets, redactText } from "@/lib/utils/redaction";
 import { recallLiveRequest, rememberLiveRequest } from "@/lib/utils/liveRequestStore";
 
@@ -15,11 +19,24 @@ export const BATCH_LIVE_SLOT = "batch";
 export interface BatchSnapshot {
   items: ParsedCurlEntry[];
   failures: BatchParseFailure[];
+  /** Flows, environments and settings of the suite; absent when nothing was designed. */
+  suite?: SuiteDesign;
+  selectedId?: string;
+  /** The Generate settings of an opened file. */
+  settings?: Record<string, unknown>;
+  /** The suite came from a file, which a newer version of the app may have made. */
+  opened?: boolean;
+  newer?: boolean;
 }
 
 interface BatchRouteState {
   items?: unknown;
   failures?: unknown;
+  suite?: unknown;
+  selectedId?: unknown;
+  settings?: unknown;
+  opened?: unknown;
+  newer?: unknown;
   /** Set on the copy left in history.state; never on a fresh navigation payload. */
   redacted?: boolean;
   savedAt?: number;
@@ -42,21 +59,46 @@ function snapshotOf(state: BatchRouteState | null): BatchSnapshot {
   return {
     items: Array.isArray(state?.items) ? state.items.filter(isEntry) : [],
     failures: Array.isArray(state?.failures) ? state.failures.filter(isFailure) : [],
+    ...(isSuite(state?.suite) && { suite: state.suite }),
+    ...(typeof state?.selectedId === "string" && { selectedId: state.selectedId }),
+    ...(isPlain(state?.settings) && { settings: state.settings }),
+    ...(state?.opened === true && { opened: true }),
+    ...(state?.newer === true && { newer: true }),
   };
+}
+
+const isPlain = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export const isSuite = (value: unknown): value is SuiteDesign =>
+  isPlain(value) && Array.isArray(value.flows) && Array.isArray(value.environments);
+
+/**
+ * Requests without their secrets. The name of each one's variable is written down first: two tokens that differ keep
+ * two names, so code can still be made from what is left.
+ */
+export function redactEntries<T extends ParsedCurlEntry>(entries: readonly T[]): T[] {
+  return nameSecrets(entries).map((entry) => {
+    // The raw command is also scrubbed by the secret values of its parsed request (see editorStorage).
+    const { redacted, secrets } = redactParsedCurlWithSecrets(entry.parsed);
+    return {
+      ...entry,
+      parsed: hideChosen(redacted),
+      originalCurl:
+        typeof entry.originalCurl === "string"
+          ? redactCurlString(entry.originalCurl, {
+              knownSecrets: [...secrets, ...chosenSecretValues(entry.parsed)],
+            })
+          : entry.originalCurl,
+    };
+  });
 }
 
 export function redactBatchSnapshot(snapshot: BatchSnapshot): BatchSnapshot {
   return {
-    items: snapshot.items.map((entry) => {
-      // The raw command is also scrubbed by the secret values of its parsed request (see editorStorage).
-      const { redacted, secrets } = redactParsedCurlWithSecrets(entry.parsed);
-      return {
-        ...entry,
-        parsed: redacted,
-        originalCurl:
-          typeof entry.originalCurl === "string" ? redactCurlString(entry.originalCurl, { knownSecrets: secrets }) : entry.originalCurl,
-      };
-    }),
+    ...snapshot,
+    ...(snapshot.suite && { suite: safeSuite(snapshot.suite) }),
+    items: redactEntries(snapshot.items),
     failures: snapshot.failures.map((failure) => ({
       ...failure,
       curl: typeof failure.curl === "string" ? redactCurlString(failure.curl) : failure.curl,
@@ -88,6 +130,21 @@ export function resolveBatchRestore(routeState: unknown, now: number = Date.now(
 /** Keeps the live batch in memory (never persisted). */
 export function rememberBatchRequest(snapshot: BatchSnapshot, now: number = Date.now()): void {
   rememberLiveRequest(BATCH_LIVE_SLOT, snapshot, now);
+}
+
+/** The suite as it is now, live in memory and redacted in this page's history entry, so a reload brings it back. */
+export function saveBatchCopy(snapshot: BatchSnapshot, now: number = Date.now()): void {
+  rememberBatchRequest(snapshot, now);
+  try {
+    const current = window.history.state as ({ usr?: BatchRouteState } & Record<string, unknown>) | null;
+    if (!current) return;
+    window.history.replaceState(
+      { ...current, usr: { ...redactBatchSnapshot(snapshot), redacted: true, savedAt: now } },
+      ""
+    );
+  } catch {
+    // history unavailable, or the suite is larger than the browser keeps there: it stays in memory
+  }
 }
 
 /** Replaces the batch payload in the current history entry with its redacted copy. Router bookkeeping stays. */

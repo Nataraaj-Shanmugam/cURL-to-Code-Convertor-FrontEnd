@@ -1,9 +1,17 @@
+import { isHar, type Har } from "./harParser";
 import type { ImportFormat, PostmanCollection, PostmanEnvironment, OpenApiSpec } from "@/types/import";
+
+/** What an import can be read from. A saved suite is read from its text (readSuiteFile), so its lines can be named. */
+export type ImportSource = PostmanCollection | OpenApiSpec | Har;
 
 export function detectFormat(obj: unknown): ImportFormat {
   if (!obj || typeof obj !== "object") return "unknown";
   const o = obj as Record<string, unknown>;
+  // A saved suite, or a single request exported as JSON.
+  if (typeof o.curlcraft === "number") return "suite";
+  if (typeof o.method === "string" && typeof o.base_url === "string") return "suite";
   if (o.openapi || o.swagger) return "openapi";
+  if (isHar(obj)) return "har";
   // Collections exported without `info._postman_id` (hand-written, generated, older tools) are still
   // collections: recognise them by the schema URL or by the `info` + `item` shape.
   const info = o.info;
@@ -37,7 +45,7 @@ export async function parseInput(
   text: string
 ): Promise<{
   format: ImportFormat;
-  data: PostmanCollection | OpenApiSpec | null;
+  data: ImportSource | null;
   error?: string;
 }> {
   const trimmed = text.trim();
@@ -72,8 +80,8 @@ export async function parseInput(
       format,
       data: null,
       error:
-        "Could not detect format. Expected Postman Collection v2.1 or OpenAPI/Swagger spec.",
+        "Could not detect format. Expected a Postman Collection v2.1, an OpenAPI/Swagger spec, a browser recording (.har) or a saved suite.",
     };
   }
-  return { format, data: parsed as PostmanCollection | OpenApiSpec };
+  return { format, data: parsed as ImportSource };
 }

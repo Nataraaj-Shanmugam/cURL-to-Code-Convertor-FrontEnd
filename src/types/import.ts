@@ -1,4 +1,6 @@
-export type ImportFormat = "postman" | "openapi" | "unknown";
+import type { ImportedDesign } from "@/lib/design/importDesign";
+
+export type ImportFormat = "postman" | "openapi" | "har" | "suite" | "unknown";
 
 export interface ImportedRequest {
   id: string;
@@ -13,6 +15,10 @@ export interface ImportedRequest {
   warnings?: string[];
   /** OpenAPI only: the spec had no absolute host, so a placeholder host was used. Says so in plain words. */
   hostNote?: string;
+  /** What the source says beyond the request: checks, an answer, a spec's rules, values passed on. */
+  design?: ImportedDesign;
+  /** Postman: how many of the request's checks became checks, and how many stay as comments. */
+  checks?: { converted: number; kept: number };
 }
 
 // Minimal Postman Collection v2.x types
@@ -93,6 +99,15 @@ export interface PostmanItem {
   event?: PostmanEvent[];
   auth?: PostmanAuth;
   variable?: PostmanVariable[];
+  /** Saved example answers. */
+  response?: PostmanExample[];
+}
+
+export interface PostmanExample {
+  name?: string;
+  code?: number;
+  header?: Array<{ key?: string; value?: unknown }> | string | null;
+  body?: string | null;
 }
 
 export interface PostmanCollection {

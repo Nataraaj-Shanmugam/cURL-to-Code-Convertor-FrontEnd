@@ -11,7 +11,9 @@
  */
 export type Place = string;
 
-export type UniqueKind = "email" | "text" | "digits" | "uuid" | "now" | "date" | "epoch" | "days";
+/** "epoch" counts milliseconds, "seconds" whole seconds. */
+export type UniqueKind =
+  "email" | "text" | "digits" | "uuid" | "now" | "date" | "epoch" | "seconds" | "days";
 
 /** Where a test gets a value. A value with no entry is fixed, or secret when the secret rules match its name. */
 export type Source =
@@ -200,6 +202,8 @@ export interface TestDesign {
   /** Expected statuses of the request itself; its method's usual one when absent. */
   status?: number[];
   tags?: string[];
+  /** Kept in the suite and left out of the code: a request the API no longer has, or one that isn't ready. */
+  off?: boolean;
   sources?: Record<Place, Source>;
   /** Values of path parts turned into variables: { userId: "123" }. */
   pathValues?: Record<string, string>;

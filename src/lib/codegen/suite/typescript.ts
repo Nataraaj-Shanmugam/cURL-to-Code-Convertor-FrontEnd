@@ -120,6 +120,8 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
         return "unique.now()";
       case "epoch":
         return "unique.epoch()";
+      case "seconds":
+        return "unique.seconds()";
       case "date":
         return "unique.day(0)";
       case "days":

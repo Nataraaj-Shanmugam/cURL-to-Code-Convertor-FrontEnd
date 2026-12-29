@@ -7,6 +7,7 @@ import { Edit2, Trash2, Save } from "lucide-react";
 import { useEditorContext, useFieldState } from "./EditorContext";
 import { ROW_ACTIONS_VISIBILITY } from "./rowActions";
 import { MaskedString, RevealToggle } from "./SecretValue";
+import SourceButton, { SourceChip } from "./SourceButton";
 import {
   MASK,
   countRedactions,
@@ -85,6 +86,7 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
           />
         )}
         {hidden && <span className="text-xs text-muted-foreground">Hidden: {reason}</span>}
+        <SourceChip path={path} value={value} />
       </div>
 
       <div className="col-span-3 row-start-2 min-w-0 sm:col-span-1 sm:col-start-2">
@@ -137,6 +139,7 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
       </div>
 
       <div className={`col-start-3 row-start-1 flex gap-1 sm:row-span-2 ${ROW_ACTIONS_VISIBILITY}`}>
+        <SourceButton path={path} label={label} className="h-8 w-8" />
         <Button
           variant="ghost"
           size="icon"

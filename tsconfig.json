@@ -1,1 +1,35 @@
-{"compilerOptions":{"strict":true,"target":"ES2022","module":"ESNext","moduleResolution":"bundler","noEmit":true,"noUnusedLocals":true,"noUncheckedIndexedAccess":true,"skipLibCheck":true,"types":["node"]},"include":["tests","support","*.ts"]}
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "types": ["vite/client"],
+    "useDefineForClassFields": true,
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    
+    /* Bundler mode */
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": false,
+    
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    
+    /* Emit */
+    "noEmit": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    
+    /* Path mapping */
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["src"],
+  "exclude": ["node_modules", "dist", "src/__tests__"]
+}

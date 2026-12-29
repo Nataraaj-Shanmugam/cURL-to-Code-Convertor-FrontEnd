@@ -164,7 +164,7 @@ export interface ModelOptions {
   /** Values that come from an earlier answer of a flow, by place, with the text around them. */
   captures?: ReadonlyMap<Place, Val>;
   /** Told the variable of each secret and where it stands. */
-  onSecret?: (place: Place, env: string) => void;
+  onSecret?: (place: Place, env: string, value: string) => void;
 }
 
 const FILE_MARKER = /\[File contents: ([^\]\n]+)\]/;
@@ -311,7 +311,7 @@ function fileSpec(spec: unknown): { path: string; mime: string | null } {
 
 function parseProxy(
   parsed: ParsedCurl,
-  secret: (name: string, value: string) => Val,
+  secret: (name: string, value: string, place?: Place) => Val,
   warnings: string[]
 ): Proxy | null {
   const basic = rec(rec(parsed.proxy_config).basic);
@@ -351,7 +351,7 @@ function parseProxy(
       }
     };
     user = decode(colon >= 0 ? userinfo.slice(0, colon) : userinfo);
-    password = secret("PROXY_PASSWORD", decode(colon >= 0 ? userinfo.slice(colon + 1) : ""));
+    password = secret("PROXY_PASSWORD", decode(colon >= 0 ? userinfo.slice(colon + 1) : ""), "proxy password");
   }
   return {
     scheme,
@@ -451,7 +451,7 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     const out = secretVal(name, value, place);
     const [part] = out;
     if (place !== undefined && out.length === 1 && typeof part !== "string" && part && !part.from)
-      opts.onSecret?.(place, part.env);
+      opts.onSecret?.(place, part.env, value);
     return out;
   };
   const secretVal = (name: string, value: string, place?: Place): Val => {

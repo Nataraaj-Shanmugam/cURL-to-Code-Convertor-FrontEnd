@@ -1,0 +1,97 @@
+/** One place that turns any file the import dialog reads into requests, with what the file knows about each. */
+import type {
+  ImportedRequest,
+  ImportFormat,
+  OpenApiSpec,
+  PostmanCollection,
+  PostmanEnvironment,
+} from "@/types/import";
+import type { Environment } from "@/types/design";
+import { readSpec } from "@/lib/design/spec";
+import { settingName } from "@/lib/design/importDesign";
+import { isSecretName } from "@/lib/utils/redaction";
+import type { ImportSource } from "./importUtils";
+import { parseHar, type Har, type HarRequest } from "./harParser";
+import { parseOpenApiSpec } from "./openApiParser";
+import { environmentVariables, parsePostmanCollection } from "./postmanParser";
+
+export interface ImportOutcome {
+  requests: ImportedRequest[];
+  /** Postman: checks turned into checks, and checks kept as comments, of all requests. */
+  checks: { converted: number; kept: number };
+  /** Browser recordings only. */
+  har?: {
+    /** Requests to an API; the rest are the page's own files. */
+    api: ReadonlySet<string>;
+    /** The first request of each group of repeats. */
+    first: ReadonlySet<string>;
+    skipped: Array<{ what: string; count: number }>;
+    signInMissing: boolean;
+  };
+}
+
+const none = { converted: 0, kept: 0 };
+
+export function convertImport(
+  format: ImportFormat,
+  data: ImportSource,
+  environment: PostmanEnvironment | null
+): ImportOutcome {
+  if (format === "postman") {
+    const requests = parsePostmanCollection(data as PostmanCollection, environment);
+    return {
+      requests,
+      checks: requests.reduce(
+        (n, { checks }) =>
+          checks ? { converted: n.converted + checks.converted, kept: n.kept + checks.kept } : n,
+        none
+      ),
+    };
+  }
+  if (format === "openapi") {
+    const spec = data as OpenApiSpec;
+    const operations = readSpec(spec);
+    const requests = parseOpenApiSpec(spec).map((request, i) => {
+      const rules = operations[i]?.rules;
+      return rules ? { ...request, design: { spec: rules } } : request;
+    });
+    return { requests, checks: none };
+  }
+  if (format === "har") {
+    const { requests, skipped, signInMissing } = parseHar(data as Har);
+    const seen = new Set<string>();
+    const first = requests.filter((r: HarRequest) => {
+      if (seen.has(r.group)) return false;
+      seen.add(r.group);
+      return true;
+    });
+    return {
+      requests,
+      checks: none,
+      har: {
+        api: new Set(requests.filter((r) => r.api).map((r) => r.id)),
+        first: new Set(first.map((r) => r.id)),
+        skipped,
+        signInMissing,
+      },
+    };
+  }
+  return { requests: [], checks: none };
+}
+
+/** A Postman environment as a column of the suite's environments table. Secrets are named there, never kept. */
+export function environmentColumn(env: PostmanEnvironment | null): Environment | null {
+  if (!env) return null;
+  const values = Object.fromEntries(
+    Object.entries(environmentVariables(env))
+      .filter(([name, value]) => value !== "" && !isSecretName(name))
+      .map(([name, value]) => [settingName(name), value])
+  );
+  return Object.keys(values).length ? { name: envSlug(env.name ?? ""), values } : null;
+}
+
+export const envSlug = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "default";

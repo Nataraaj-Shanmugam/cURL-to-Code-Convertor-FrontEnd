@@ -44,7 +44,7 @@ const DYNAMIC: Record<string, { source: Source; example: string }> = {
     source: { kind: "unique", make: "uuid" },
     example: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
   },
-  $timestamp: { source: { kind: "unique", make: "epoch" }, example: "1767225600000" },
+  $timestamp: { source: { kind: "unique", make: "seconds" }, example: "1767225600" },
   $isoTimestamp: { source: { kind: "unique", make: "now" }, example: "2026-01-01T00:00:00Z" },
   $randomEmail: { source: { kind: "unique", make: "email" }, example: "test@example.com" },
   $randomExampleEmail: { source: { kind: "unique", make: "email" }, example: "test@example.com" },

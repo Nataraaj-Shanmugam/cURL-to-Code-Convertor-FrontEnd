@@ -11,7 +11,10 @@
  * it is the same request.
  */
 import type { ParsedCurl } from "@/types/curl";
-import { redactCurlString, redactParsedCurlWithSecrets } from "@/lib/utils/redaction";
+import type { ParsedCurlEntry } from "@/types/batch";
+import type { SuiteDesign } from "@/types/design";
+import { safeSuite } from "@/lib/design/safeSuite";
+import { isSuite, redactEntries } from "@/lib/utils/batchStorage";
 import {
   LIVE_REQUEST_TTL_MS,
   forgetLiveRequest,
@@ -30,6 +33,12 @@ export const EDITOR_LIVE_SLOT = "editor";
 export interface EditorSnapshot {
   parsed: ParsedCurl;
   originalCurl?: string;
+  /** The request's id in the suite's flows. */
+  id?: string;
+  /** Requests added after the first one. */
+  more?: ParsedCurlEntry[];
+  suite?: SuiteDesign;
+  selectedId?: string;
 }
 
 interface StoredEditorState extends EditorSnapshot {
@@ -61,24 +70,54 @@ function isParsedShape(value: unknown): value is ParsedCurl {
  * The raw command is scrubbed by pattern AND by the secret values of its parsed request: the parser
  * understands shells (PowerShell cookie objects, cmd quoting, ...) that the text patterns may miss.
  */
-function redactSnapshot(snapshot: EditorSnapshot): EditorSnapshot {
-  const { redacted, secrets } = redactParsedCurlWithSecrets(snapshot.parsed);
+function redactSnapshot({ parsed, originalCurl, id, more, suite, selectedId }: EditorSnapshot): EditorSnapshot {
+  const [first, ...rest] = redactEntries([{ parsed, originalCurl: originalCurl ?? "" }, ...(more ?? [])]);
   return {
-    parsed: redacted,
-    originalCurl:
-      typeof snapshot.originalCurl === "string" ? redactCurlString(snapshot.originalCurl, { knownSecrets: secrets }) : undefined,
+    parsed: first!.parsed,
+    originalCurl: typeof originalCurl === "string" ? first!.originalCurl : undefined,
+    ...(id !== undefined && { id }),
+    ...(rest.length && { more: rest }),
+    ...(suite && { suite: safeSuite(suite) }),
+    ...(selectedId !== undefined && { selectedId }),
   };
 }
 
+/** What a stored or routed value holds of a snapshot; anything of the wrong shape is left out. */
+function readSnapshot(value: EditorSnapshotLike & { parsed: ParsedCurl }): EditorSnapshot {
+  return {
+    parsed: value.parsed,
+    originalCurl: typeof value.originalCurl === "string" ? value.originalCurl : undefined,
+    ...(typeof value.id === "string" && { id: value.id }),
+    ...(Array.isArray(value.more) && {
+      more: value.more.filter((e): e is ParsedCurlEntry => isParsedShape((e as ParsedCurlEntry | null)?.parsed)),
+    }),
+    ...(isSuite(value.suite) && { suite: value.suite }),
+    ...(typeof value.selectedId === "string" && { selectedId: value.selectedId }),
+  };
+}
+
+interface EditorSnapshotLike {
+  originalCurl?: unknown;
+  id?: unknown;
+  more?: unknown;
+  suite?: unknown;
+  selectedId?: unknown;
+}
+
 /** Writes a redacted copy of the request to sessionStorage. Returns false when it could not be saved. */
-export function saveEditorState(parsed: ParsedCurl, originalCurl?: string, now: number = Date.now()): boolean {
+export function saveEditorState(
+  parsed: ParsedCurl,
+  originalCurl?: string,
+  now: number = Date.now(),
+  rest: Omit<EditorSnapshot, "parsed" | "originalCurl"> = {}
+): boolean {
   const store = sessionStore();
   if (!store) return false;
   try {
     const entry: StoredEditorState = {
       version: EDITOR_STATE_VERSION,
       savedAt: now,
-      ...redactSnapshot({ parsed, originalCurl }),
+      ...redactSnapshot({ parsed, originalCurl, ...rest }),
     };
     store.setItem(EDITOR_STORAGE_KEY, JSON.stringify(entry));
     return true;
@@ -136,10 +175,7 @@ function loadEditorStateDetailed(now: number): LoadResult {
       return { snapshot: null, expired: true };
     }
     // Redact again on the way out: anything that reached storage by another route is still scrubbed.
-    const snapshot = redactSnapshot({
-      parsed: entry.parsed,
-      originalCurl: typeof entry.originalCurl === "string" ? entry.originalCurl : undefined,
-    });
+    const snapshot = redactSnapshot(readSnapshot({ ...entry, parsed: entry.parsed }));
     return { snapshot, expired: false };
   } catch {
     return { snapshot: null, expired: false };
@@ -170,9 +206,8 @@ function touchEditorState(now: number): void {
  * Route state as it comes back from `window.history.state` after redactHistoryState: redacted, and
  * stamped so a later visit can tell it from a fresh navigation and apply the TTL to it.
  */
-interface HistoryEditorState {
+interface HistoryEditorState extends EditorSnapshotLike {
   parsed?: unknown;
-  originalCurl?: unknown;
   /** Set on the copy redactHistoryState leaves in history; never on a fresh navigation payload. */
   redacted?: boolean;
   /** Last activity, for the TTL. */
@@ -209,10 +244,7 @@ export function redactHistoryState(now: number = Date.now()): void {
   const current = currentHistoryEntry();
   const usr = current?.usr;
   if (!current || !usr || !isParsedShape(usr.parsed)) return;
-  const redacted = redactSnapshot({
-    parsed: usr.parsed,
-    originalCurl: typeof usr.originalCurl === "string" ? usr.originalCurl : undefined,
-  });
+  const redacted = redactSnapshot(readSnapshot({ ...usr, parsed: usr.parsed }));
   replaceHistoryEntry({ ...current, usr: { ...usr, ...redacted, redacted: true, savedAt: now } });
 }
 
@@ -222,7 +254,7 @@ function stripHistoryState(): void {
   const usr = current?.usr;
   if (!current || !usr || typeof usr !== "object" || !("parsed" in usr)) return;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { parsed, originalCurl, redacted, savedAt, ...rest } = usr;
+  const { parsed, originalCurl, id, more, suite, selectedId, redacted, savedAt, ...rest } = usr;
   replaceHistoryEntry({ ...current, usr: rest });
 }
 
@@ -261,10 +293,7 @@ function preferLive(redacted: EditorSnapshot, now: number): EditorRestore {
 export function resolveEditorRestore(routeState: unknown, now: number = Date.now()): EditorRestore {
   const usr = (routeState && typeof routeState === "object" ? routeState : null) as HistoryEditorState | null;
   if (usr && isParsedShape(usr.parsed)) {
-    const snapshot: EditorSnapshot = {
-      parsed: usr.parsed,
-      originalCurl: typeof usr.originalCurl === "string" ? usr.originalCurl : undefined,
-    };
+    const snapshot = readSnapshot({ ...usr, parsed: usr.parsed });
     if (usr.redacted !== true) return { source: "live", snapshot };
     if (typeof usr.savedAt !== "number" || now - usr.savedAt <= EDITOR_STATE_TTL_MS) {
       return preferLive(redactSnapshot(snapshot), now);
@@ -279,6 +308,17 @@ export function resolveEditorRestore(routeState: unknown, now: number = Date.now
 /** Keeps the live values of the request on screen in memory (never persisted). */
 export function rememberEditorRequest(snapshot: EditorSnapshot, now: number = Date.now()): void {
   rememberLiveRequest(EDITOR_LIVE_SLOT, snapshot, now);
+}
+
+/** The work as it is now: redacted in sessionStorage and in this page's history entry, live in memory only. */
+export function saveEditorCopy(snapshot: EditorSnapshot, now: number = Date.now()): boolean {
+  const { parsed, originalCurl, ...rest } = snapshot;
+  const saved = saveEditorState(parsed, originalCurl, now, rest);
+  rememberEditorRequest(snapshot, now);
+  const current = currentHistoryEntry();
+  if (current)
+    replaceHistoryEntry({ ...current, usr: { ...redactSnapshot(snapshot), redacted: true, savedAt: now } });
+  return saved;
 }
 
 /** Activity in the editor: restarts the TTL of the saved, history and in-memory copies. */

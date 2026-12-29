@@ -1,4 +1,6 @@
 import { useState, useRef, useCallback, useMemo } from "react";
+import { followEdit } from "@/lib/design/moves";
+import { syncPath } from "@/lib/design/sources";
 import type { ParsedCurl } from "@/types/curl";
 import { deepEqual } from "@/lib/utils/deepEqual";
 import { type FieldPath, toPathId } from "@/lib/utils/fieldPath";
@@ -60,14 +62,36 @@ const syncDataRaw = (original: ParsedCurl, current: ParsedCurl | undefined, next
   return { ...next, data_raw: raw } as unknown as ParsedCurl;
 };
 
-export const useEditorState = (initialData: ParsedCurl | undefined) => {
+/** The next working copy as the editor keeps it: its address in step with its parts, its cases and checks moved along. */
+export const settleEdit = (original: ParsedCurl, current: ParsedCurl | undefined, next: ParsedCurl): ParsedCurl => {
+  const synced = syncDataRaw(original, current, current ? syncRequestUrl(current, syncPath(current, next)) : next);
+  return current ? followEdit(current, synced) : synced;
+};
+
+/**
+ * The request held by a suite instead of by the editor: its value, and the suite's own undo. A change made
+ * elsewhere (another tab, "use it in 9 other places") then shows in the open editor at once.
+ */
+export interface EditorControl {
+  value: ParsedCurl;
+  set: (next: ParsedCurl) => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+export const useEditorState = (initialData: ParsedCurl | undefined, control?: EditorControl) => {
   // Both sides are normalised the same way at load. The original used to keep the raw JSON-string
   // body while the working copy held the parsed object, so an untouched body looked "modified"
   // in the diff and Reset restored the raw string.
   const [originalParsed] = useState<ParsedCurl>(() => parseBodyData(initialData));
   // A new top-level object over the same (immutable) subtrees: the working copy is a distinct
   // value, and an untouched section compares equal to the original by identity.
-  const [parsed, setParsedInternal] = useState<ParsedCurl>(() => ({ ...originalParsed }));
+  const [ownParsed, setParsedInternal] = useState<ParsedCurl>(() => ({ ...originalParsed }));
+  const parsed = control ? control.value : ownParsed;
+  const controlRef = useRef(control);
+  controlRef.current = control;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<EditingState>({});
   const [editedValues, setEditedValues] = useState<EditedValues>({});
@@ -83,7 +107,7 @@ export const useEditorState = (initialData: ParsedCurl | undefined) => {
   const [allExpanded, setAllExpanded] = useState(!initialBodyCollapsed);
 
   // Undo/redo history stored in refs to avoid stale-closure issues
-  const historyRef = useRef<ParsedCurl[]>([parsed]);
+  const historyRef = useRef<ParsedCurl[]>([ownParsed]);
   const historyIndexRef = useRef(0);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
@@ -100,8 +124,12 @@ export const useEditorState = (initialData: ParsedCurl | undefined) => {
   // Call this instead of setParsedInternal when the change should be undoable. Every edit goes
   // through here, so this is where url and base_url/endpoint/query_params are kept in sync.
   const setParsed = useCallback((nextState: ParsedCurl) => {
-    const current = historyRef.current[historyIndexRef.current];
-    const newState = syncDataRaw(originalParsed, current, current ? syncRequestUrl(current, nextState) : nextState);
+    const held = controlRef.current;
+    if (held) {
+      held.set(settleEdit(originalParsed, held.value, nextState));
+      return;
+    }
+    const newState = settleEdit(originalParsed, historyRef.current[historyIndexRef.current], nextState);
     historyRef.current = historyRef.current.slice(0, historyIndexRef.current + 1);
     historyRef.current.push(newState);
     if (historyRef.current.length > MAX_HISTORY) {
@@ -113,6 +141,7 @@ export const useEditorState = (initialData: ParsedCurl | undefined) => {
   }, [originalParsed]);
 
   const undo = useCallback(() => {
+    if (controlRef.current) return controlRef.current.undo();
     if (historyIndexRef.current > 0) {
       historyIndexRef.current--;
       const prev = historyRef.current[historyIndexRef.current];
@@ -122,6 +151,7 @@ export const useEditorState = (initialData: ParsedCurl | undefined) => {
   }, []);
 
   const redo = useCallback(() => {
+    if (controlRef.current) return controlRef.current.redo();
     if (historyIndexRef.current < historyRef.current.length - 1) {
       historyIndexRef.current++;
       const next = historyRef.current[historyIndexRef.current];
@@ -131,7 +161,9 @@ export const useEditorState = (initialData: ParsedCurl | undefined) => {
   }, []);
 
   // Reset clears history — it's an intentional full revert
+  // (in a suite it is one step like any other, so that it can be undone).
   const resetParsed = useCallback((newState: ParsedCurl) => {
+    if (controlRef.current) return controlRef.current.set(newState);
     historyRef.current = [newState];
     historyIndexRef.current = 0;
     setParsedInternal(newState);
@@ -167,8 +199,8 @@ export const useEditorState = (initialData: ParsedCurl | undefined) => {
     resetParsed,
     undo,
     redo,
-    canUndo,
-    canRedo,
+    canUndo: control ? control.canUndo : canUndo,
+    canRedo: control ? control.canRedo : canRedo,
     selected,
     setSelected,
     editing,

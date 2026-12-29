@@ -8,6 +8,8 @@ import type { BatchItem } from "@/types/batch";
 import { REDACTED_PLACEHOLDER, redactParsedCurl, redactText } from "@/lib/utils/redaction";
 import { emptySuite } from "./defaults";
 import { newId } from "./importDesign";
+import { hideChosen } from "./setValue";
+import { safeSuite } from "./safeSuite";
 import { nameSecrets } from "./secretNames";
 
 export const FILE_VERSION = 1;
@@ -31,36 +33,26 @@ function saved(parsed: ParsedCurl): Record<string, unknown> {
   const hidden = new Map<Place, string>(Object.entries(names));
   for (const [place, source] of Object.entries(sources))
     if (source.kind === "secret") hidden.set(place, source.name);
-  const out = withNames(redactParsedCurl(parsed), hidden) as unknown as Record<string, unknown>;
+  const chosen = hideChosen(redactParsedCurl(parsed), (name) => mark(name));
+  const out = withNames(chosen, hidden) as unknown as Record<string, unknown>;
   for (const key of DERIVED) delete out[key];
   return out;
 }
 
 const mark = (name: string | undefined): string => (name ? `\${${name}}` : REDACTED_PLACEHOLDER);
 
-/** Puts `${NAME}` where a value was taken out, and hides the values the user chose to keep in a variable. */
+/** Puts `${NAME}` where a value was taken out. */
 function withNames(parsed: ParsedCurl, names: ReadonlyMap<Place, string>): ParsedCurl {
-  const record = (
-    kind: string,
-    values: Record<string, unknown> | undefined,
-    chosen: ReadonlySet<Place>
-  ) =>
+  const record = (kind: string, values: Record<string, unknown> | undefined) =>
     values &&
     Object.fromEntries(
       Object.entries(values).map(([key, value]) => {
         const place = `${kind} ${key}`;
         const name = names.get(place);
         if (!name || typeof value !== "string") return [key, value];
-        if (value.includes(REDACTED_PLACEHOLDER))
-          return [key, value.split(REDACTED_PLACEHOLDER).join(mark(name))];
-        return [key, chosen.has(place) ? mark(name) : value];
+        return [key, value.split(REDACTED_PLACEHOLDER).join(mark(name))];
       })
     );
-  const chosen = new Set(
-    Object.entries(parsed.test_design?.sources ?? {})
-      .filter(([, s]) => s.kind === "secret")
-      .map(([place]) => place)
-  );
   const auth = parsed.auth_config && { ...parsed.auth_config };
   if (auth) {
     const password = names.get("auth password");
@@ -73,11 +65,11 @@ function withNames(parsed: ParsedCurl, names: ReadonlyMap<Place, string>): Parse
   return {
     ...parsed,
     ...(parsed.headers && {
-      headers: record("header", parsed.headers, chosen) as Record<string, string>,
+      headers: record("header", parsed.headers) as Record<string, string>,
     }),
-    ...(parsed.cookies && { cookies: record("cookie", parsed.cookies, chosen) }),
-    ...(parsed.query_params && { query_params: record("query", parsed.query_params, chosen) }),
-    ...(parsed.form_data && { form_data: record("part", parsed.form_data, chosen) }),
+    ...(parsed.cookies && { cookies: record("cookie", parsed.cookies) }),
+    ...(parsed.query_params && { query_params: record("query", parsed.query_params) }),
+    ...(parsed.form_data && { form_data: record("part", parsed.form_data) }),
     ...(auth && { auth_config: auth }),
   };
 }
@@ -133,7 +125,7 @@ export function writeSuiteFile(
   suite: SuiteDesign,
   settings: object | null
 ): string {
-  const { name, ...rest } = suite;
+  const { name, ...rest } = safeSuite(suite);
   return `${tidyJson({
     curlcraft: FILE_VERSION,
     name,
