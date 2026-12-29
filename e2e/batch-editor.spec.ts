@@ -38,10 +38,20 @@ const sidebar = (page: Page) => page.getByRole("list", { name: "Requests" });
 const sidebarRow = (page: Page, name: string) =>
   sidebar(page).getByRole("button", { name, exact: true });
 
-/** The remove button only appears on hover, like a user would find it. */
+/** The row's menu only appears on hover, like a user would find it. */
 async function removeRequest(page: Page, name: string) {
   await sidebarRow(page, name).hover();
-  await page.getByRole("button", { name: `Remove ${name}` }).click();
+  await page.getByRole("button", { name: `Actions for ${name}` }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+}
+
+/** Generate All with "Everything in one file": the batch dialog. */
+async function openGenerateAll(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: /Generate All/i }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: /^Everything in one file/ }).click();
+  await expect(dialog.getByRole("button", { name: "Generate All" })).toBeVisible();
+  return dialog;
 }
 
 /** Edit the endpoint of the request currently shown in the editor. */
@@ -84,15 +94,15 @@ test.describe("Batch Editor Page", () => {
 
     await expect(page).toHaveURL(/\/batch-editor/);
     await expect(page.getByRole("heading", { name: /No Requests/i })).toHaveCount(0);
-    await expect(page.getByText("Batch Editor", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Suite" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Generate All/i })).toBeVisible();
 
     await expect(sidebarRow(page, "GET /users")).toBeVisible();
     await expect(sidebarRow(page, "POST /orders")).toBeVisible();
     await expect(sidebarRow(page, "DELETE /items/7")).toBeVisible();
     await expect(sidebar(page).getByRole("listitem")).toHaveCount(3);
-    // The count badge.
-    await expect(page.getByText("3", { exact: true })).toBeVisible();
+    // The count under the suite's name.
+    await expect(page.getByText("3 requests", { exact: true })).toBeVisible();
     // No errors when everything parsed.
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
@@ -241,19 +251,20 @@ test.describe("Batch Editor Page", () => {
     await expect(sidebar(page).getByRole("listitem")).toHaveCount(2);
   });
 
-  test("removing the selected request selects its neighbour; removing the last shows the empty state", async ({
+  test("removing the selected request selects its neighbour; with one left the plain editor shows, and undo brings the list back", async ({
     mockPage: page,
   }) => {
     await parseAll(page, [CURL_USERS, CURL_ORDERS]);
 
     await removeRequest(page, "GET /users");
-    await expect(sidebarRow(page, "POST /orders")).toHaveAttribute("aria-current", "true");
+    await expect(sidebar(page)).toHaveCount(0);
     await expect(
       await shownCurl(page, 'curl -X POST "https://api.example.com/orders"')
     ).toBeVisible();
 
-    await removeRequest(page, "POST /orders");
-    await expect(page.getByRole("heading", { name: /No Requests/i })).toBeVisible();
+    await page.getByRole("button", { name: "Undo", exact: true }).first().click();
+    await expect(sidebar(page).getByRole("listitem")).toHaveCount(2);
+    await expect(sidebarRow(page, "GET /users")).toBeVisible();
   });
 
   test("Back to Playground navigates away", async ({ mockPage: page }) => {
@@ -268,8 +279,7 @@ test.describe("Batch Editor Page", () => {
   test("Generate All gives duplicate requests unique method names", async ({ mockPage: page }) => {
     await parseAll(page, [CURL_USERS, CURL_USERS, CURL_ORDERS]);
 
-    await page.getByRole("button", { name: /Generate All/i }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = await openGenerateAll(page);
     await expect(dialog.getByRole("textbox").nth(1)).toHaveValue("testGet_users");
     await expect(dialog.getByRole("textbox").nth(2)).toHaveValue("testGet_users_2");
     await dialog.getByRole("button", { name: "Generate All" }).click();
@@ -286,8 +296,7 @@ test.describe("Batch Editor Page", () => {
   }) => {
     await parseAll(page, [CURL_USERS, CURL_SELF_SIGNED]);
 
-    await page.getByRole("button", { name: /Generate All/i }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = await openGenerateAll(page);
     await dialog.getByRole("button", { name: "Generate All" }).click();
 
     const code = dialog.locator("pre");
@@ -340,7 +349,9 @@ test.describe("Batch Editor Page", () => {
     mockPage: page,
   }) => {
     await parseAll(page, [CURL_USERS, CURL_BAD]);
-    await expect(sidebar(page).getByRole("listitem")).toHaveCount(1);
+    // One request is a suite of one: the plain editor, without a list.
+    await expect(page.getByRole("button", { name: "Edit Endpoint" })).toBeVisible();
+    await expect(sidebar(page)).toHaveCount(0);
 
     // the failed command is a masked snippet until the user chooses to edit it
     await expect(page.getByRole("textbox", { name: "cURL for command 2" })).toHaveCount(0);
@@ -393,8 +404,7 @@ test.describe("Batch Editor Page", () => {
     mockPage: page,
   }) => {
     await parseAll(page, [CURL_USERS, CURL_ORDERS]);
-    await page.getByRole("button", { name: /Generate All/i }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = await openGenerateAll(page);
     const generate = dialog.getByRole("button", { name: "Generate All" });
 
     await dialog.getByLabel("Test Class Name").fill("My Test Class");
@@ -417,8 +427,7 @@ test.describe("Batch Editor Page", () => {
     mockPage: page,
   }) => {
     await parseAll(page, [CURL_USERS, CURL_ORDERS]);
-    await page.getByRole("button", { name: /Generate All/i }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = await openGenerateAll(page);
     await expect(
       dialog.getByRole("spinbutton", { name: "Expected status for POST /orders" })
     ).toHaveValue("201");
@@ -447,8 +456,7 @@ test.describe("Batch Editor Page", () => {
       `${CURL_USERS} -H "Authorization: Bearer abc123tokenvalue"`,
       CURL_ORDERS,
     ]);
-    await page.getByRole("button", { name: /Generate All/i }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = await openGenerateAll(page);
     // Keep the token in the code, so there is a secret to mask.
     await dialog
       .getByRole("checkbox", { name: "Read secrets from environment variables" })
@@ -474,7 +482,7 @@ test.describe("Batch Editor Page", () => {
 
   // ── Secrets in history.state ─────────────────────────────────────────────
 
-  test("history.state keeps only a redacted batch; a reload blocks Generate All until secrets are re-entered", async ({
+  test("history.state keeps only a redacted batch; after a reload the tests still read its secrets from variables", async ({
     mockPage: page,
   }) => {
     const TOKEN = "sk_live_BATCH_PLAYWRIGHT_77aa88bb";
@@ -494,11 +502,10 @@ test.describe("Batch Editor Page", () => {
     await expect(page.getByRole("button", { name: "Generate All" })).toBeEnabled();
 
     await page.reload();
-    await expect(page.getByText("Batch Editor", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Generate All" })).toBeDisabled();
-    await expect(
-      page.getByText("Re-enter 2 redacted values to generate code.", { exact: true })
-    ).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Suite" })).toBeVisible();
+    await expect(page.getByText(/Secret values were left out when this was saved/)).toBeVisible();
+    await expect(page.getByText("Read from API_TOKEN").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Generate All" })).toBeEnabled();
     await expect(page.locator("body")).not.toContainText(TOKEN);
   });
 });

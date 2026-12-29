@@ -9,6 +9,7 @@ import type { TargetId } from "@/lib/codegen/targets/info";
 import {
   accounts,
   certificates,
+  example,
   framework,
   options,
   orders,
@@ -82,6 +83,7 @@ const SUITES: Array<[string, (target: TargetId) => SuiteDefinition]> = [
   ["session", session],
   ["certificates", certificates],
   ["options", options],
+  ["example", example],
 ];
 
 /** What a person would write in the file for their own code: a signature over the method, address and body. */

@@ -57,7 +57,7 @@ test.describe("Secrets are not persisted", () => {
     await expect(page.locator("body")).toContainText(TOKEN);
   });
 
-  test("a reload restores a redacted request and asks for the secrets again", async ({
+  test("a reload restores the request without its secrets and names their variables", async ({
     mockPage: page,
   }) => {
     await expect
@@ -67,10 +67,10 @@ test.describe("Secrets are not persisted", () => {
     page.on("dialog", (dialog) => void dialog.accept());
     await page.goto("/editor"); // fresh navigation: no router state, so the saved copy is used
 
-    await expect(
-      page.getByRole("alert").filter({ hasText: /redacted when it was saved/i })
-    ).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText("Redacted: re-enter value").first()).toBeVisible();
+    await expect(page.getByText(/Secret values were left out when this was saved/)).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByText(/^Read from [A-Z_]+$/).first()).toBeVisible();
     await expect(page.locator("body")).not.toContainText(TOKEN);
   });
 
@@ -103,9 +103,7 @@ test.describe("Secrets are not persisted", () => {
     await expect(page).toHaveURL(/\/playground/);
     await page.goForward();
     await expect(page).toHaveURL(/\/editor/);
-    await expect(
-      page.getByRole("alert").filter({ hasText: /redacted when it was saved/i })
-    ).toHaveCount(0);
+    await expect(page.getByText(/left out when this was saved/)).toHaveCount(0);
 
     await page.getByRole("button", { name: "Generate Code" }).click();
     await page.locator("#option-full").check();
@@ -122,7 +120,7 @@ test.describe("Secrets are not persisted", () => {
     await expect(code).not.toContainText("[REDACTED]");
   });
 
-  test("after a reload only redacted values exist: Generate Code is blocked until they are re-entered", async ({
+  test("after a reload code is generated from the names of the secrets, never from a placeholder", async ({
     mockPage: page,
   }) => {
     await expect
@@ -131,10 +129,13 @@ test.describe("Secrets are not persisted", () => {
     page.on("dialog", (dialog) => void dialog.accept());
     await page.reload();
     const generate = page.getByRole("button", { name: "Generate Code" });
-    await expect(generate).toBeDisabled({ timeout: 10_000 });
-    await expect(page.getByRole("alert")).toContainText(
-      /Re-enter 2 redacted values to generate code/
-    );
+    await expect(generate).toBeEnabled({ timeout: 10_000 });
+    await generate.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Generate Code" }).click();
+    const code = dialog.getByRole("tabpanel");
+    await expect(code).toContainText('env("API_TOKEN")');
+    await expect(code).not.toContainText("[REDACTED]");
   });
 
   test("an old localStorage entry is deleted on load", async ({ mockPage: page }) => {

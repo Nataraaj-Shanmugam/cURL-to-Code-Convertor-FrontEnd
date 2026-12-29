@@ -1,6 +1,6 @@
 # End-to-end journeys
 
-What a user can do in Curl Craft Assured 3.2.1, and the Playwright test that does it. The list was made
+What a user can do in Curl Craft Assured, and the Playwright test that does it. The list was made
 from the screens, dialogs and options in the code.
 
 **A journey counts as covered only when a test drives it through the page and checks the outcome.** A test
@@ -121,7 +121,7 @@ projects against a mock server is the `generated-code` job in CI.
 | IMP-12 | Import a form body with a file and basic auth | IMP-12 in `e2e/journeys/` | no | yes |
 | IMP-13 | Import a spec that needs a sign-in | IMP-13 in `e2e/journeys/` | no | yes |
 | IMP-14 | Fill in a host left as a variable, after import | IMP-14 in `e2e/journeys/` | no | yes |
-| IMP-15 | Be told how many Postman checks are not imported | IMP-15 in `e2e/journeys/` | no | yes |
+| IMP-15 | Be told how many Postman checks came along, and how many are comments | IMP-15 in `e2e/journeys/` | no | yes |
 
 ### Editor
 
@@ -221,7 +221,7 @@ projects against a mock server is the `generated-code` job in CI.
 | BAT-05 | Switch between requests and keep the edits | edits are kept when switching to another request and back | yes | yes |
 | BAT-06 | Generate with an edited request | BAT-06 in `e2e/journeys/` | no | yes |
 | BAT-07 | Switch away in the middle of typing | a half-typed edit survives switching away and back | yes | yes |
-| BAT-08 | Remove requests, down to none | removing the selected request selects its neighbour; removing the last shows the empty state | yes | yes |
+| BAT-08 | Remove requests, down to one, and undo | removing the selected request selects its neighbour; with one left the plain editor shows, and undo brings the list back | yes | yes |
 | BAT-09 | Undo a removal | removing a request can be undone from the toast | yes | yes |
 | BAT-10 | Fix a failed command in place | a command that failed to parse can be fixed and retried in place | yes | yes |
 | BAT-11 | Leave with edits: stay or discard | leaving with an edit asks first; Keep editing stays, Discard leaves | yes | yes |
@@ -243,6 +243,46 @@ projects against a mock server is the `generated-code` job in CI.
 | BAT-27 | Get sensible default statuses | Generate All expects 201 for POST by default and 200 for GET | yes | yes |
 | BAT-28 | See which requests could not be generated | none | no | no |
 
+### Suites
+
+The suite workspace, one group per feature of the plan. None of it existed before.
+
+| ID | Journey | Test | Before | Now |
+|----|---------|------|--------|-----|
+| WSP-01 | Rename, copy, move and set requests aside, undo step by step | WSP-01 in `e2e/journeys/` | no | yes |
+| WSP-02 | Set a tag on several requests at once | WSP-02 in `e2e/journeys/` | no | yes |
+| WSP-03 | Add pasted requests to the suite | WSP-03 in `e2e/journeys/` | no | yes |
+| WSP-04 | Paste a command with `--next` | WSP-04 in `e2e/journeys/` | no | yes |
+| WSP-05 | Open the example suite and generate it | WSP-05 in `e2e/journeys/` | no | yes |
+| WSP-06 | Reload and find the suite as it was | WSP-06 in `e2e/journeys/` | no | yes |
+| SRC-01 | Make one value a setting everywhere it is used | SRC-01 in `e2e/journeys/` | no | yes |
+| SRC-02 | Make an ID a variable of the address, and an email new on each run | SRC-02 in `e2e/journeys/` | no | yes |
+| SRC-03 | Sign with your own code, and make a plain value a secret | SRC-03 in `e2e/journeys/` | no | yes |
+| ENV-01 | Add an environment with its own host | ENV-01 in `e2e/journeys/` | no | yes |
+| CAS-01 | Give a field values that work and don't, require another, leave out the credentials | CAS-01 in `e2e/journeys/` | no | yes |
+| CAS-02 | Edit rows with the keyboard, paste a block from a spreadsheet | CAS-02 in `e2e/journeys/` | no | yes |
+| CAS-03 | Keep values together with a rule, and break it on purpose | CAS-03 in `e2e/journeys/` | no | yes |
+| CAS-04 | Read rows from a CSV file | CAS-04 in `e2e/journeys/` | no | yes |
+| CAS-05 | Write a row by hand, add another user, bring a deleted row back | CAS-05 in `e2e/journeys/` | no | yes |
+| CHK-01 | Paste an answer and get checks, with nothing of it kept | CHK-01 in `e2e/journeys/` | no | yes |
+| CHK-02 | Write a check by hand, and correct a wrong one | CHK-02 in `e2e/journeys/` | no | yes |
+| FLW-01 | Sign in once and pass the token and an ID on | FLW-01 in `e2e/journeys/` | no | yes |
+| FLW-02 | Wait for a value, and add a link by hand | FLW-02 in `e2e/journeys/` | no | yes |
+| SPC-01 | Attach an OpenAPI file, see what is covered, fill the cases in | SPC-01 in `e2e/journeys/` | no | yes |
+| CMP-01 | Compare with a new version: renamed field, removed request | CMP-01 in `e2e/journeys/` | no | yes |
+| CMP-02 | Say which of several new requests one is now | CMP-02 in `e2e/journeys/` | no | yes |
+| SVF-01 | Save the suite without its secrets and open it again | SVF-01 in `e2e/journeys/` | no | yes |
+| SVF-02 | Drop a file on the page | SVF-02 in `e2e/journeys/` | no | yes |
+| SVF-03 | Swap personal values on saving; open a damaged file | SVF-03 in `e2e/journeys/` | no | yes |
+| HAR-01 | Import a browser's recording | HAR-01 in `e2e/journeys/` | no | yes |
+| PMT-01 | Import a Postman collection with its checks and passed values | PMT-01 in `e2e/journeys/` | no | yes |
+| PRJ-01 | Be told what HttpClient leaves out | PRJ-01 in `e2e/journeys/` | no | yes |
+| PRJ-02 | Generate for my own framework | PRJ-02 in `e2e/journeys/` | no | yes |
+| PRJ-03 | Get a README, a workflow file, and a cURL in failing tests | PRJ-03 in `e2e/journeys/` | no | yes |
+| PRJ-04 | Generate the project in each language, a file per request | PRJ-04 in `e2e/journeys/` | no | yes |
+| RDY-01 | Go from the ready list to the place to fix | RDY-01 in `e2e/journeys/` | no | yes |
+| OPT-01 | Remove browser headers, add a client certificate | OPT-01 in `e2e/journeys/` | no | yes |
+
 ### Feedback
 
 | ID | Journey | Test | Before | Now |
@@ -260,7 +300,7 @@ projects against a mock server is the `generated-code` job in CI.
 |----|---------|------|--------|-----|
 | PRV-01 | Secrets are not kept in the browser's storage | no token or cookie value appears in localStorage or sessionStorage after parsing | yes | yes |
 | PRV-02 | Reveal a hidden secret | the editor masks the token on screen until it is revealed | yes | yes |
-| PRV-03 | A reload asks for the secrets again | after a reload only redacted values exist: Generate Code is blocked until they are re-entered | yes | yes |
+| PRV-03 | After a reload the code reads secrets from their variables | after a reload code is generated from the names of the secrets, never from a placeholder | yes | yes |
 | PRV-04 | Clear the saved request | "Clear saved request" also stops a reload or Forward from restoring the request | yes | yes |
 | PRV-05 | Old saved secrets are removed | an old localStorage entry is deleted on load | yes | yes |
 | PRV-06 | Windows pastes keep no secret either | paste: no cookie or body secret in storage, history or the Original cURL card | yes | yes |

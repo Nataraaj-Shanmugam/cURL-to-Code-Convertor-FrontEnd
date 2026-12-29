@@ -12,6 +12,7 @@ import type { TestDesign } from "@/types/design";
 import {
   accounts,
   certificates,
+  example,
   framework,
   options,
   orders,
@@ -51,6 +52,7 @@ const SUITES: Record<string, (target: TargetId) => SuiteDefinition> = {
   certificates,
   framework,
   options,
+  example,
 };
 const generate = (
   { items, suite }: Pick<SuiteDefinition, "items" | "suite">,

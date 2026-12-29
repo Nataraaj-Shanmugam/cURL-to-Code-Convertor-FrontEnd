@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
 import { EXAMPLE_CURLS } from "@/constants/curl";
 import { Alert } from "@/components/ui/alert";
+import type { SuiteFileContent } from "@/lib/design/suiteFile";
 import ExamplesPicker from "@/components/features/curl/ExamplesPicker";
 import {
   Terminal,
@@ -287,6 +288,19 @@ function CurlPlayground() {
   const pickTarget =
     isMulti && (examplesAlwaysShown || showExamples) ? exampleTarget(entries, activeId) : undefined;
 
+  const openSuite = ({ items, suite, settings, newer }: SuiteFileContent) =>
+    navigate("/batch-editor", {
+      state: { items, failures: [], suite, settings, ...(newer && { newer }), opened: true },
+    });
+  const openExampleSuite = async () => {
+    const [{ readSuiteFile }, { default: text }] = await Promise.all([
+      import("@/lib/design/suiteFile"),
+      import("@/constants/example-suite.curlcraft.json?raw"),
+    ]);
+    const file = readSuiteFile(text);
+    if ("content" in file) openSuite(file.content);
+  };
+
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6 bg-grid min-h-[calc(100vh-12rem)]">
       {/* Header */}
@@ -521,11 +535,7 @@ function CurlPlayground() {
           setPickNote((prev) => ({ text: "", n: prev.n }));
           void parseBatch(imported);
         }}
-        onOpenSuite={({ items, suite, settings, newer }) =>
-          navigate("/batch-editor", {
-            state: { items, failures: [], suite, settings, ...(newer && { newer }), opened: true },
-          })
-        }
+        onOpenSuite={openSuite}
       />
 
       {/* Example commands: shown while a box is empty, and from the Examples button once all are filled */}
@@ -537,6 +547,7 @@ function CurlPlayground() {
           </p>
           <ExamplesPicker
             loadedCurls={loadedExamples}
+            onOpenSuite={() => void openExampleSuite()}
             onUse={(curl) => {
               // With several boxes, keep the list open once the boxes are full (the bug: it vanished).
               if (isMulti) setShowExamples(true);

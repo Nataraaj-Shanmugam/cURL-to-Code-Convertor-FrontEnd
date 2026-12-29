@@ -507,11 +507,12 @@ test.describe("Coming back to a request", () => {
     await openEditor(page);
     await reload(page);
     const generate = page.getByRole("button", { name: "Generate Code", exact: true });
-    await expect(generate).toBeDisabled();
-    await expect(liveCode(page)).toContainText("Re-enter 1 redacted value to see the code.");
+    await expect(generate).toBeEnabled();
+    await expect(page.getByText("Read from API_TOKEN").first()).toBeVisible();
+    await expect(liveCode(page)).toContainText('env("API_TOKEN")');
 
     await editValue(page, "Authorization", "Bearer fake-token-second");
-    await expect(page.getByText(/were redacted when it was saved/)).toHaveCount(0);
+    await expect(page.getByText(/were left out when this was saved/)).toHaveCount(0);
     await expect(generate).toBeEnabled();
     const live = liveCode(page);
     await live.getByRole("checkbox", { name: "Read secrets from environment variables" }).uncheck();

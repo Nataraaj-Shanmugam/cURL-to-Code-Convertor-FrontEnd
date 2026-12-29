@@ -68,7 +68,7 @@ const SWAGGER_NO_HOST = {
 async function openImport(page: Page) {
   await page.goto("/playground");
   await page.getByRole("button", { name: "Import" }).click();
-  const dialog = page.getByRole("dialog", { name: "Import from Postman / OpenAPI" });
+  const dialog = page.getByRole("dialog", { name: "Import requests" });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -309,17 +309,33 @@ test.describe("Import journeys", () => {
     );
   });
 
-  test("IMP-15 the checks in a collection's test scripts are counted, since none is imported", async ({
+  test("IMP-15 the checks in a collection's test scripts are converted, and what can't be is counted", async ({
     mockPage: page,
   }) => {
     const dialog = await openImport(page);
     const withChecks = {
       ...COLLECTION,
-      event: [{ listen: "test", script: { exec: ["pm.test('up', () => {});", "pm.test('ok', () => {});"] } }],
+      item: [
+        {
+          name: "Health",
+          request: { method: "GET", auth: { type: "noauth" }, url: "https://shop.example.com/health" },
+          event: [
+            {
+              listen: "test",
+              script: {
+                exec: [
+                  "pm.test('up', () => { pm.response.to.have.status(202); });",
+                  "pm.test('own', () => { checkIt(); });",
+                ],
+              },
+            },
+          ],
+        },
+      ],
     };
     await dialog.getByPlaceholder(SOURCE).fill(JSON.stringify(withChecks));
     await expect(dialog.getByTestId("postman-checks")).toContainText(
-      "This collection has 2 checks in its test scripts that are not imported."
+      "1 request, 2 checks: 1 converted, 1 kept as comments above the test"
     );
     await dialog.getByPlaceholder(SOURCE).fill(JSON.stringify(COLLECTION));
     await expect(dialog.getByTestId("postman-checks")).toHaveCount(0);

@@ -1,0 +1,166 @@
+{
+  "curlcraft": 1,
+  "name": "Example orders API",
+  "settings": {
+    "target": "playwright-ts",
+    "framework": "testng",
+    "javaVersion": "11",
+    "secretsAsEnv": true,
+    "setup": "shared",
+    "layout": "single",
+    "log": "onFailure",
+    "className": "Orders",
+    "project": { "groupId": "com.example", "artifactId": "api-tests", "version": "1.0-SNAPSHOT" },
+    "workflow": false,
+    "allure": false,
+    "pojos": false,
+    "assertStatus": true,
+    "tags": []
+  },
+  "suite": {
+    "flows": [
+      {
+        "id": "f1",
+        "name": "Order from start to end",
+        "tags": ["smoke"],
+        "steps": [
+          { "id": "s1", "item": "signin", "kind": "signIn" },
+          { "id": "s2", "item": "create", "kind": "step" },
+          { "id": "s3", "item": "read", "kind": "step" },
+          { "id": "s4", "item": "delete", "kind": "cleanUp" }
+        ],
+        "links": [
+          {
+            "id": "l1",
+            "name": "signInToken",
+            "from": "s1",
+            "source": { "kind": "body", "path": "/access_token" },
+            "secret": true,
+            "uses": [
+              { "step": "s2", "place": "header Authorization", "before": "Bearer " },
+              { "step": "s3", "place": "header Authorization", "before": "Bearer " },
+              { "step": "s4", "place": "header Authorization", "before": "Bearer " }
+            ]
+          },
+          {
+            "id": "l2",
+            "name": "orderId",
+            "from": "s2",
+            "source": { "kind": "body", "path": "/id" },
+            "uses": [{ "step": "s3", "place": "path orderId" }, { "step": "s4", "place": "path orderId" }]
+          }
+        ]
+      }
+    ],
+    "environments": [
+      { "name": "default", "values": {} },
+      { "name": "qa", "values": { "BASE_URL": "https://qa.api.example.com" } }
+    ],
+    "hosts": {},
+    "badValueStatus": [400, 422],
+    "framework": {
+      "location": "",
+      "baseClass": "",
+      "client": "",
+      "fixtures": "",
+      "setsBaseUrl": false,
+      "addsCredentials": false,
+      "namePattern": "{name}"
+    }
+  },
+  "requests": [
+    {
+      "id": "signin",
+      "name": "Sign in",
+      "request": {
+        "method": "POST",
+        "headers": { "Content-Type": "application/json" },
+        "data": { "user": "asha", "password": "[REDACTED]" },
+        "base_url": "https://api.example.com",
+        "endpoint": "/v1/login",
+        "data_type": "json",
+        "test_design": {
+          "name": "Sign in",
+          "status": [200],
+          "checks": [{ "id": "c1", "kind": "type", "path": "/access_token", "type": "text" }],
+          "secretNames": { "/password": "PASSWORD" }
+        }
+      }
+    },
+    {
+      "id": "create",
+      "name": "Create order",
+      "request": {
+        "method": "POST",
+        "headers": { "Authorization": "Bearer ${API_TOKEN}", "Content-Type": "application/json" },
+        "data": "{\"sku\":\"A-1\",\"qty\":2,\"price\":19.90}",
+        "base_url": "https://api.example.com",
+        "endpoint": "/v1/orders",
+        "data_type": "json",
+        "test_design": {
+          "name": "Create order",
+          "status": [201],
+          "tags": ["smoke"],
+          "cases": {
+            "combine": "each",
+            "rules": [],
+            "pinned": [],
+            "deleted": [],
+            "fields": [
+              {
+                "place": "/qty",
+                "required": "user",
+                "good": [{ "value": { "json": "3" } }, { "value": { "json": "10" } }],
+                "bad": [{ "value": { "json": "0" }, "label": "zero" }]
+              }
+            ]
+          },
+          "checks": [
+            { "id": "c2", "kind": "sent", "path": "/qty", "place": "/qty" },
+            { "id": "c3", "kind": "sent", "path": "/price", "place": "/price" },
+            { "id": "c4", "kind": "type", "path": "/id", "type": "number" }
+          ],
+          "secretNames": { "header Authorization": "API_TOKEN" }
+        }
+      }
+    },
+    {
+      "id": "read",
+      "name": "Read order",
+      "request": {
+        "method": "GET",
+        "headers": { "Authorization": "Bearer ${API_TOKEN}" },
+        "base_url": "https://api.example.com",
+        "endpoint": "/v1/orders/8812",
+        "path_parameters": ["orderId"],
+        "path_template": "/v1/orders/{orderId}",
+        "test_design": {
+          "name": "Read order",
+          "status": [200],
+          "pathValues": { "orderId": "8812" },
+          "checks": [{ "id": "c5", "kind": "there", "path": "/status" }],
+          "secretNames": { "header Authorization": "API_TOKEN" }
+        }
+      }
+    },
+    {
+      "id": "delete",
+      "name": "Delete order",
+      "request": {
+        "method": "DELETE",
+        "headers": { "Authorization": "Bearer ${API_TOKEN}" },
+        "base_url": "https://api.example.com",
+        "endpoint": "/v1/orders/8812",
+        "path_parameters": ["orderId"],
+        "path_template": "/v1/orders/{orderId}",
+        "test_design": {
+          "name": "Delete order",
+          "status": [204],
+          "pathValues": { "orderId": "8812" },
+          "checks": [{ "id": "c6", "kind": "empty" }],
+          "secretNames": { "header Authorization": "API_TOKEN" }
+        }
+      }
+    }
+  ]
+}

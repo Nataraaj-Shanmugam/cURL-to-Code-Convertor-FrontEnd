@@ -1,9 +1,12 @@
 /** Suites that the harness generates in every language, runs, and compares request by request. */
+import { readFileSync } from "node:fs";
 import { parseCurl } from "@/lib/curl/parser";
 import type { Check, SuiteDesign, TestDesign } from "@/types/design";
 import type { SuiteItem } from "@/lib/codegen/suite";
 import type { TargetId } from "@/lib/codegen/targets/info";
 import { emptySuite } from "@/lib/design/defaults";
+import { suiteItems } from "@/lib/design/generateSettings";
+import { readSuiteFile } from "@/lib/design/suiteFile";
 
 export const HOST = "http://localhost:8787";
 
@@ -997,4 +1000,12 @@ export const options = (): SuiteDefinition => {
     },
   ];
   return { name: "Options", suite, items };
+};
+
+/** The suite behind the "Example suite" chip of the Playground, read from its own file: secrets by name only. */
+export const example = (): SuiteDefinition => {
+  const file = readSuiteFile(readFileSync("src/constants/example-suite.curlcraft.json", "utf8"));
+  if ("problem" in file) throw new Error(file.problem);
+  const { items, suite } = file.content;
+  return { name: suite.name, suite, items: suiteItems(items) };
 };

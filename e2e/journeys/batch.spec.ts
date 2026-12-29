@@ -14,6 +14,7 @@ const requests = (page: Page) => page.getByRole("list", { name: "Requests" });
 async function openGenerateAll(page: Page) {
   await page.getByRole("button", { name: "Generate All", exact: true }).click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: /^Everything in one file/ }).click();
   await expect(dialog.getByText("Generate Code for 2 Requests")).toBeVisible();
   return dialog;
 }
@@ -204,7 +205,7 @@ test.describe("Batch journeys", () => {
     await generateAll(dialog); // and it can be started again
   });
 
-  test("BAT-23 after a reload the batch is back; re-entering its secret allows Generate All again", async ({
+  test("BAT-23 after a reload the batch is back; its secret can be typed in again, and Generate All reads it from its variable", async ({
     mockPage: page,
   }) => {
     await openBatch(page, [USERS, ORDERS]);
@@ -214,13 +215,14 @@ test.describe("Batch journeys", () => {
     await reload(page);
     const button = page.getByRole("button", { name: "Generate All", exact: true });
     await expect(requests(page).getByRole("listitem")).toHaveCount(2);
-    await expect(button).toBeDisabled();
+    await expect(button).toBeEnabled();
+    await expect(page.getByText("Read from API_TOKEN").first()).toBeVisible();
     await editValue(
       page.getByTestId("batch-editor-panel"),
       "Authorization",
       "Bearer fake-token-second"
     );
-    await expect(button).toBeEnabled();
+    await expect(page.getByText("Read from API_TOKEN")).toHaveCount(0);
     const dialog = await openGenerateAll(page);
     await generateAll(dialog);
     await expect(dialog.getByRole("tabpanel")).toContainText('env("API_TOKEN")');

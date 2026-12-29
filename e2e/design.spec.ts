@@ -158,6 +158,43 @@ const STATES: Record<string, (page: Page) => Promise<void>> = {
     await page.getByRole("button", { name: "Generate All" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
   },
+  "suite-cases": async (page) => {
+    await openBatch(page);
+    await page.getByRole("tab", { name: /^Data cases/ }).click();
+    await page.getByRole("button", { name: "Vary all" }).click();
+    await page.getByRole("button", { name: "Required: all", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Rows that should be rejected" })).toBeVisible();
+  },
+  "suite-checks": async (page) => {
+    await openBatch(page);
+    await page.getByRole("tab", { name: /^Checks/ }).click();
+    await page.getByRole("textbox", { name: "Response" }).fill('{"id": 7, "items": [{"id": 1}]}');
+    await page.getByRole("button", { name: "Read it" }).click();
+    await page.getByRole("button", { name: "Add a check" }).click();
+  },
+  ...Object.fromEntries(
+    ["Environments", "Flows", "API spec", "Compare", "Ready list", "Save file"].map((name) => [
+      `suite-${name.toLowerCase().replace(" ", "-")}`,
+      async (page: Page) => {
+        await openBatch(page);
+        const bar = page.getByRole("toolbar", { name: "Suite" });
+        const button = bar.getByRole("button", { name: new RegExp(`^${name}`) });
+        if (await button.isVisible()) await button.click();
+        else {
+          await bar.getByRole("button", { name: /^Suite/ }).click();
+          await page.getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
+        }
+        await expect(page.getByRole("dialog")).toBeVisible();
+      },
+    ])
+  ),
+  "suite-project": async (page) => {
+    await openBatch(page);
+    await page.getByRole("button", { name: "Generate All" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Generate Code", exact: true }).click();
+    await expect(dialog.getByText("Generated project")).toBeVisible();
+  },
   feedback: async (page) => {
     await page.goto("/feedback");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
