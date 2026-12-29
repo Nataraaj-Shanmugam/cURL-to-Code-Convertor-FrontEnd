@@ -21,6 +21,7 @@ import {
   type Rows,
   type SuitePlan,
   type XmlPiece,
+  hostIsTheirs,
 } from "./plan";
 import { javaSupport } from "./javaSupport";
 import { javaBuildFiles, javaTag } from "./javaProject";
@@ -128,9 +129,9 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
   const warnings: string[] = [];
   // A base class usually hands out its client from an instance method.
   const inherits = !!framework?.baseClass.trim();
-  const severalHosts =
-    new Set(plan.connections.map((c) => c.setting)).size > 1 &&
-    !(flavour === "playwright" && framework?.setsBaseUrl);
+  const severalHosts = new Set(plan.connections.map((c) => c.setting)).size > 1;
+  /** Playwright takes a path alone when its context has the base URL. */
+  const theirs = (c: Connection) => flavour === "playwright" && hostIsTheirs(plan, c);
   /** The variable each capture is held in, for the class being written. */
   let captures = new Map<string, { name: string; text: boolean }>();
 
@@ -332,7 +333,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     if (ra) {
       lines.push("given()");
       const base = framework
-        ? framework.client.trim() || "given()"
+        ? `${API}.of(${framework.client.trim() || "given()"})`
         : `${API}.${r.connection.name}()`;
       if (!row && base !== "given()") at(`.spec(${base})`);
       if (row) {
@@ -348,9 +349,10 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
         at(`.spec(${[`Parts.of(c, ${base})`, ...pad([...chain, ".spec()"], I + I)].join("\n")})`);
       }
       if (framework) {
-        if (!framework.setsBaseUrl) at(`.baseUri(${host(r.connection)})`);
-        at(`.config(${API}.config())`);
+        if (!hostIsTheirs(plan, r.connection)) at(`.baseUri(${host(r.connection)})`);
         at(".filter(new CurlFilter())");
+        if (r.connection.redirects !== 0)
+          at(`.filter(new RedirectFilter(${r.connection.redirects ?? 50}))`);
       }
       if (r.signed) at(".filter(new SignFilter())");
       if (r.auth) at(authLine(r));
@@ -372,9 +374,9 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
       lines.push(`${I}.when()`, `${I}${I}${verb}`);
     } else {
       const connection = framework
-        ? severalHosts
-          ? `api(${host(r.connection)})`
-          : "api()"
+        ? `api(${severalHosts ? (theirs(r.connection) ? '""' : host(r.connection)) : ""})${
+            r.connection.redirects === 0 ? "" : `.followRedirects(${r.connection.redirects ?? 50})`
+          }`
         : `${API}.${r.connection.name}()`;
       lines.push(`${connection}.request(${javaString(r.method)}, ${javaString(r.path)})`);
       if (r.auth)
@@ -893,10 +895,10 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
         [
           `private ${inherits ? "" : "static "}Connection api(${severalHosts ? "String baseUrl" : ""}) {`,
           `${I}return Connection.of(${framework.client.trim() || "client()"}, ${
-            flavour === "playwright" && framework.setsBaseUrl
-              ? '""'
-              : severalHosts
-                ? "baseUrl"
+            severalHosts
+              ? "baseUrl"
+              : theirs(plan.connections[0]!)
+                ? '""'
                 : host(plan.connections[0]!)
           });`,
           "}",
@@ -994,6 +996,7 @@ const SUPPORT = [
   "ApiRequest",
   "ApiResponse",
   "ApiSpec",
+  "RedirectFilter",
   "Case",
   "Checks",
   "CleanUp",

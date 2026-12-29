@@ -176,15 +176,24 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
   const config = [
     "",
     `${I}/** Sends the Content-Type as given and text as UTF-8, as curl does, and reads numbers with all their digits. */`,
-    `${I}public static RestAssuredConfig config() {`,
-    `${I}${I}return RestAssuredConfig.config()`,
-    `${I}${I}${I}${I}.encoderConfig(EncoderConfig.encoderConfig().defaultContentCharset("UTF-8")`,
+    ...(own
+      ? [
+          `${I}private static RestAssuredConfig config(RestAssuredConfig yours) {`,
+          `${I}${I}return yours`,
+          `${I}${I}${I}${I}.redirect(yours.getRedirectConfig().followRedirects(false))`,
+          `${I}${I}${I}${I}.encoderConfig(yours.getEncoderConfig().defaultContentCharset("UTF-8")`,
+        ]
+      : [
+          `${I}public static RestAssuredConfig config() {`,
+          `${I}${I}return RestAssuredConfig.config()`,
+          `${I}${I}${I}${I}.encoderConfig(EncoderConfig.encoderConfig().defaultContentCharset("UTF-8")`,
+        ]),
     `${I}${I}${I}${I}${I}${I}.appendDefaultContentCharsetToContentTypeIfUndefined(false)${types.size ? "" : ")"}`,
     ...[...types].map(
       (t, i) =>
         `${I}${I}${I}${I}${I}${I}.encodeContentTypeAs(${javaString(t)}, ContentType.TEXT)${i === types.size - 1 ? ")" : ""}`
     ),
-    `${I}${I}${I}${I}.jsonConfig(JsonConfig.jsonConfig().numberReturnType(JsonPathConfig.NumberReturnType.BIG_DECIMAL));`,
+    `${I}${I}${I}${I}.jsonConfig(${own ? "yours.getJsonConfig()" : "JsonConfig.jsonConfig()"}.numberReturnType(JsonPathConfig.NumberReturnType.BIG_DECIMAL));`,
     `${I}}`,
   ];
   const connections = own
@@ -234,7 +243,21 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
           `${I}}`,
         ];
       });
-  const body = [...connections, ...credentialMethods(plan, o.val), ...(jsonOn ? config : [])];
+  const theirs = own
+    ? [
+        "",
+        `${I}/** Your own specification: how it connects, and all else you set in it, stays as it is. */`,
+        `${I}public static RequestSpecification of(RequestSpecification yours) {`,
+        `${I}${I}return RestAssured.given().spec(yours).config(config(SpecificationQuerier.query(yours).getConfig()));`,
+        `${I}}`,
+      ]
+    : [];
+  const body = [
+    ...connections,
+    ...theirs,
+    ...credentialMethods(plan, o.val),
+    ...(jsonOn ? config : []),
+  ];
   return javaClass(o.pkg, "ApiSpec", "The set-up every request shares.", body);
 }
 
@@ -299,6 +322,8 @@ const caSetting = (c: Connection): string =>
 
 const API_IMPORTS: Array<[RegExp, string]> = [
   [/\bRequestSpecBuilder\b/, "io.restassured.builder.RequestSpecBuilder"],
+  [/\bRestAssured\b/, "io.restassured.RestAssured"],
+  [/\bSpecificationQuerier\b/, "io.restassured.specification.SpecificationQuerier"],
   [/\bEncoderConfig\b/, "io.restassured.config.EncoderConfig"],
   [/\bHttpClientConfig\b/, "io.restassured.config.HttpClientConfig"],
   [/\bJsonConfig\b/, "io.restassured.config.JsonConfig"],

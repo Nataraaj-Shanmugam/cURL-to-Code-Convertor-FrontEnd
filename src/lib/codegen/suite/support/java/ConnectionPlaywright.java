@@ -44,6 +44,8 @@ public final class Connection {
     private APIRequestContext yours;
     //@if redirects
     private int redirects;
+    /** Where the last answer came from: the whole address, also when your own context added the host. */
+    private String answeredAt;
     //@end
     private double timeout;
 
@@ -154,6 +156,7 @@ public final class Connection {
         long took = 0;
         for (int hops = 0; ; hops++) {
             ApiResponse response = once(method, url, headers, body, parts).after(took);
+            url = answeredAt;
             took = response.milliseconds();
             Redirect next = redirects == 0 ? null : Redirect.of(response.status(), response.header("Location"), url, method);
             if (next == null) {
@@ -207,6 +210,9 @@ public final class Connection {
         try {
             APIResponse response = context.fetch(url, options);
             String text = response.text();
+            //@if redirects
+            answeredAt = response.url();
+            //@end
             long milliseconds = (System.nanoTime() - start) / 1_000_000;
             Map<String, List<String>> answered = new LinkedHashMap<>();
             for (HttpHeader header : response.headersArray()) {

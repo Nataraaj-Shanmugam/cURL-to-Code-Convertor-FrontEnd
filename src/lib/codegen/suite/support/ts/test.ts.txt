@@ -259,12 +259,14 @@ interface Fetch {
  * another host, and a POST becomes a GET unless the status is 307 or 308.
  */
 async function followed(context: APIRequestContext, first: string, options: Fetch, most: number): Promise<APIResponse> {
-  let url = first;
+  let to = first;
   for (let hops = 0; ; hops++) {
-    const response = await context.fetch(url, { ...options, maxRedirects: 0 });
+    const response = await context.fetch(to, { ...options, maxRedirects: 0 });
     const location = response.headers()["location"];
     if (!most || !location || ![301, 302, 303, 307, 308].includes(response.status())) return response;
     if (hops === most) throw new Error(`more than ${most} redirects`);
+    // The answer knows the whole address, also when your own client added the host.
+    const url = response.url();
     const next = new URL(location, url);
     const without = (names: string[]) =>
       Object.fromEntries(Object.entries(options.headers).filter(([name]) => !names.includes(name.toLowerCase())));
@@ -272,7 +274,7 @@ async function followed(context: APIRequestContext, first: string, options: Fetc
     const status = response.status();
     if ((status === 303 && options.method !== "HEAD") || (status < 303 && options.method === "POST"))
       options = { method: "GET", headers: without(["content-type", "content-length"]), timeout: options.timeout };
-    url = next.href;
+    to = next.href;
   }
 }
 

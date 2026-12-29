@@ -29,7 +29,7 @@ public final class Take {
         try {
             return Json.parse(body);
         } catch (IllegalArgumentException e) {
-            throw new AssertionError(step + ": the answer is not JSON (" + status + " " + Env.shorten(Env.maskAnswer(body), 300) + ")");
+            throw new AssertionError("the answer to \"" + step + "\" is not JSON (" + status + " " + Env.shorten(Env.maskAnswer(body), 300) + ")");
         }
     }
 
@@ -50,6 +50,6 @@ public final class Take {
     }
 
     private static AssertionError missing(String step, int status, String body, String what) {
-        return new AssertionError(step + ": no " + what + " in the answer (" + status + " " + Env.shorten(Env.maskAnswer(body), 300) + ")");
+        return new AssertionError("no " + what + " in the answer to \"" + step + "\" (" + status + " " + Env.shorten(Env.maskAnswer(body), 300) + ")");
     }
 }

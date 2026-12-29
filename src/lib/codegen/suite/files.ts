@@ -103,7 +103,7 @@ export function flagsOf(plan: SuitePlan): Flags {
   );
   add(
     "redirects",
-    plan.settings.setup !== "framework" && plan.connections.some((c) => c.redirects !== 0)
+    plan.connections.some((c) => c.redirects !== 0)
   );
   add("schema", Object.keys(plan.schemas).length);
   add(

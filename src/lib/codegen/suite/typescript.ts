@@ -19,6 +19,7 @@ import {
   type Rows,
   type SuitePlan,
   type XmlPiece,
+  hostIsTheirs,
 } from "./plan";
 import { withFlags } from "./support";
 import checksTs from "./support/ts/checks.ts.txt?raw";
@@ -97,7 +98,6 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
   let captures = new Map<string, { name: string; text: boolean }>();
   // The host most requests use is the one of playwright.config.ts.
   const base = plan.connections[0] ?? null;
-  const needsHost = !framework?.setsBaseUrl;
   const folder = framework?.location.trim().replace(/^\.?\/+|\/+$/g, "") || "tests";
   // In a project of its own support/ stands beside tests/; in the user's project everything stays in one folder.
   const up = framework
@@ -267,7 +267,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       `path: ${tsString(r.path)},`,
       ...(r.connection === base && !framework
         ? []
-        : needsHost
+        : !hostIsTheirs(plan, r.connection)
           ? [`connection: ${r.connection.name}(),`]
           : []),
       ...entries("pathValues", "path", r.pathValues, null, sent),
@@ -788,7 +788,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       );
     }
   for (const c of plan.connections) {
-    if (framework ? !needsHost : c === base) continue;
+    if (framework ? hostIsTheirs(plan, c) : c === base) continue;
     if (framework) {
       if (!api.some((l) => l.includes(`const ${c.name} =`)))
         api.push(

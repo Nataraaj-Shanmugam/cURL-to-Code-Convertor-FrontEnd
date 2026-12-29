@@ -21,7 +21,7 @@ function parsed(step: string, answer: Answer): Json {
   try {
     return parseJson(answer.text);
   } catch {
-    throw new Error(`${step}: the answer is not JSON (${shown(answer)})`);
+    throw new Error(`the answer to "${step}" is not JSON (${shown(answer)})`);
   }
 }
 
@@ -32,7 +32,7 @@ export function takeText(step: string, answer: Answer, what: string, value: stri
 }
 
 function found<T>(step: string, answer: Answer, what: string, value: T | null | undefined): T {
-  if (value === undefined || value === null) throw new Error(`${step}: no ${what} in the answer (${shown(answer)})`);
+  if (value === undefined || value === null) throw new Error(`no ${what} in the answer to "${step}" (${shown(answer)})`);
   return value;
 }
 

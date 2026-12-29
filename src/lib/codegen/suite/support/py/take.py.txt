@@ -28,12 +28,12 @@ def _parsed(step, response):
     try:
         return parse(response.text)
     except ValueError:
-        pytest.fail(f"{step}: the answer is not JSON ({_shown(response)})", pytrace=False)
+        pytest.fail(f'the answer to "{step}" is not JSON ({_shown(response)})', pytrace=False)
 
 
 def _found(step, response, what, value):
     if value is MISSING or value is None:
-        pytest.fail(f"{step}: no {what} in the answer ({_shown(response)})", pytrace=False)
+        pytest.fail(f'no {what} in the answer to "{step}" ({_shown(response)})', pytrace=False)
     return value
 
 

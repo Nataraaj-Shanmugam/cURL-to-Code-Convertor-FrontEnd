@@ -18,6 +18,7 @@ import {
   type Rows,
   type SuitePlan,
   type XmlPiece,
+  hostIsTheirs,
 } from "./plan";
 import { withFlags } from "./support";
 import casesPy from "./support/py/cases.py.txt?raw";
@@ -282,10 +283,12 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
         `${r.title}: ${r.auth.type.toUpperCase()} sign-in is not in the generated test, which requests doesn't do by itself. The requests-ntlm package adds it.`
       );
     if (r.signed) args.push("signed=True,");
+    if (framework && r.connection.redirects !== 0)
+      args.push(`redirects=${r.connection.redirects ?? 50},`);
     const first = [
       client ?? `api.${snakeCase(r.connection.name)}()`,
       pyString(r.method),
-      framework && !framework.setsBaseUrl
+      framework && !hostIsTheirs(plan, r.connection)
         ? `api.${snakeCase(r.connection.name)}() + ${pyString(r.path)}`
         : pyString(r.path),
       ...(row ? ["c"] : []),
@@ -749,8 +752,8 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       list.length
         ? [`${name}={${list.map((e) => `${pyString(e.key)}: ${val(e.value)}`).join(", ")}},`]
         : [];
-    if (framework && !framework.setsBaseUrl)
-      for (const c of plan.connections)
+    if (framework)
+      for (const c of plan.connections.filter((c) => !hostIsTheirs(plan, c)))
         out.push(
           "",
           "",

@@ -432,7 +432,6 @@ export function planSuite(job: SuiteJob): SuitePlan {
         model.insecure && "-k",
         model.proxy && "-x",
         model.certificate && "--cert",
-        model.followRedirects && "-L",
         (model.connectMs || model.maxMs) && "the time limits",
       ].filter(Boolean);
       if (flags.length)
@@ -954,6 +953,15 @@ function* valuesOf(plan: SuitePlan): Generator<Val> {
   }
 }
 
+/**
+ * Whether the user's own client already knows this host ("It already sets the base URL"). It knows one, the host that
+ * most requests go to; any other is written into the tests.
+ */
+export const hostIsTheirs = (plan: SuitePlan, c: Connection): boolean =>
+  plan.settings.setup === "framework" &&
+  plan.suite.framework.setsBaseUrl &&
+  c.setting === plan.connections[0]?.setting;
+
 export function allRequests(plan: SuitePlan): PlannedRequest[] {
   return [
     ...plan.requests,
@@ -964,8 +972,7 @@ export function allRequests(plan: SuitePlan): PlannedRequest[] {
 function collectNames(plan: SuitePlan): void {
   const settings = new Map<string, string | null>();
   for (const c of plan.connections)
-    if (!(plan.settings.setup === "framework" && plan.suite.framework.setsBaseUrl))
-      settings.set(c.setting, c.required ? null : c.baseUrl);
+    if (!hostIsTheirs(plan, c)) settings.set(c.setting, c.required ? null : c.baseUrl);
   for (const { certificate: given, certificateSuffix: suffix } of plan.connections) {
     if (!given) continue;
     const java =

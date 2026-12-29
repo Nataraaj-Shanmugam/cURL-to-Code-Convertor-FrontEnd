@@ -10,13 +10,8 @@ import re
 #@if !own
 from http.cookiejar import DefaultCookiePolicy
 #@end
-#@if !own
 from datetime import timedelta
 from urllib.parse import quote, urljoin, urlsplit
-#@end
-#@if own
-from urllib.parse import quote
-#@end
 
 import pytest
 import requests
@@ -109,7 +104,7 @@ def send(connection, method, path, case=None, **request):
 
 def _send(
     connection, method, path, case, path_values=None, query=None, headers=None, cookies=None, json=None, form=None,
-    files=None, data=None, auth=None, signed=False
+    files=None, data=None, auth=None, signed=False, redirects=0
 ):
     for name, value in values("path", path_values or {}, case).items():
         path = path.replace("{" + name + "}", quote(text_of(value), safe=""))
@@ -159,15 +154,15 @@ def _send(
     reason = None
     try:
 #@if own
-        response = connection.request(
-            method, url, headers=headers, data=data.encode() if isinstance(data, str) else data, files=parts,
-            timeout=30, allow_redirects=False, **({"auth": auth} if auth else {})
+        response = _followed(
+            connection, redirects, method, url, headers=headers, data=data.encode() if isinstance(data, str) else data,
+            files=parts, timeout=30, **({"auth": auth} if auth else {})
         )
 #@end
 #@if !own
         response = _followed(
-            connection, method, url, headers=headers, data=data.encode() if isinstance(data, str) else data, files=parts,
-            auth=auth or _no_netrc, **connection.options
+            connection, connection.redirects, method, url, headers=headers,
+            data=data.encode() if isinstance(data, str) else data, files=parts, auth=auth or _no_netrc, **connection.options
         )
 #@end
     except (requests.RequestException, OSError) as error:
@@ -185,31 +180,32 @@ def _send(
     return response
 
 
-#@if !own
-def _followed(connection, method, url, *, headers, data, files, auth, **options):
-    """Follows redirects as curl -L does, up to the connection's limit: the request's own headers and cookies go along,
+def _followed(connection, most, method, url, *, headers, data, files, **options):
+    """Follows up to `most` redirects as curl -L does: the request's own headers and cookies go along,
     but no sign-in to another host, and a POST becomes a GET unless the status is 307 or 308."""
     took = timedelta()
-    for hops in range(connection.redirects + 1):
+    for hops in range(most + 1):
         response = connection.request(
-            method, url, headers=headers, data=data, files=files, auth=auth, allow_redirects=False, **options
+            method, url, headers=headers, data=data, files=files, allow_redirects=False, **options
         )
         took += response.elapsed
         response.elapsed = took
         location = response.headers.get("Location")
-        if not connection.redirects or not location or response.status_code not in (301, 302, 303, 307, 308):
+        if not most or not location or response.status_code not in (301, 302, 303, 307, 308):
             return response
+        # The answer knows the whole address, also when your own client added the host.
+        url = response.url
         there = urljoin(url, location)
         leave = set()
         if urlsplit(there)[:2] != urlsplit(url)[:2]:
-            leave, auth = {"authorization", "cookie"}, _no_netrc
+            leave, options["auth"] = {"authorization", "cookie"}, _no_netrc
         status = response.status_code
         if (status == 303 and method != "HEAD") or (status < 303 and method == "POST"):
             method, data, files = "GET", None, None
             leave |= {"content-type", "content-length"}
         headers = {name: value for name, value in headers.items() if name.lower() not in leave}
         url = there
-    raise requests.TooManyRedirects(f"more than {connection.redirects} redirects")
+    raise requests.TooManyRedirects(f"more than {most} redirects")
 
 
 def _no_netrc(request):
@@ -217,7 +213,6 @@ def _no_netrc(request):
     return request
 
 
-#@end
 #@if files
 def _parts(files, case):
     if not files:

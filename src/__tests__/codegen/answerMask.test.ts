@@ -34,6 +34,10 @@ describe("an answer that is quoted in a report", () => {
     '<input value="FRESH" type="hidden" name="csrf_token"> keep',
     "token=FRESH&x=keep",
     "Set-Cookie: sid=FRESH; Path=/keep",
+    '[{"password":"$2b$10$FRESH"}] keep',
+    '{"token":"$FRESH"} keep',
+    "token=$FRESH-1; keep",
+    "db at postgres://admin:FRESH@db.keep/x",
   ])("hides a new secret by its name: %s", (text) => {
     expect(maskAnswer(text)).not.toContain("FRESH");
     expect(maskAnswer(text)).toContain("keep");

@@ -80,25 +80,29 @@ public final class Env {
     private static final String SECRET_NAME = "(?:token|secret|passw|pwd|passphrase|passcode|api.?key|private.?key|access.?key|session|credential|jwt|signature|csrf|xsrf|cookie|otp|cvv|bearer|auth(?!or)|(?<![a-z])(?:sid|pin|pass)(?![a-z]))";
     /** The rest of such a name. */
     private static final String NAMED = SECRET_NAME + "[\\w.\\[\\]-]{0,40}";
-    /** A value that says nothing, or is hidden already. */
-    private static final String KNOWN = "(?!\\$|\\*{4})";
+    /** Stands before and after the $NAME of a known secret until the rest is hidden, so that only that counts as done. */
+    private static final String FROM = "\uE000";
+    private static final String TO = "\uE001";
+    /** A value that is hidden already. */
+    private static final String KNOWN = "(?!" + FROM + "|\\*{4})";
 
     /** Where an answer keeps a value under such a name, and what a report shows of it. */
     private static final String[][] SECRET_PLACES = {
             // JSON, also inside a string of JSON; then lists and objects.
-            {NAMED + "\"\\s*:\\s*\")" + KNOWN + "[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+", "$1****"},
+            {NAMED + "\"\\s*:\\s*\")(?!\")" + KNOWN + "[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+", "$1****"},
             {NAMED + "\\\\+\"\\s*:\\s*\\\\+\")" + KNOWN + "(?:[^\"\\\\]|\\\\+[^\"\\\\])++", "$1****"},
             {NAMED + "\\\\*\"\\s*:\\s*\\[)[^\\]]++", "$1****"},
             {NAMED + "\\\\*\"\\s*:\\s*\\{)[^{}]*+(?:\\{[^{}]*+\\}[^{}]*+)*+", "$1****"},
             {"\"(?:name|key|field)\"\\s*:\\s*\"[\\w.-]{0,40}" + NAMED + "\"[^{}]{0,200}?\"value\"\\s*:\\s*\")" + KNOWN + "[^\"]++", "$1****"},
             // XML, and the fields of an HTML form.
-            {"<((?:[\\w.-]{1,40}:)?[\\w.-]{0,40}" + NAMED + ")(?:\\s[^<>]*)?>)(?!\\$\\w+<)(?s:.*?)(?=</\\2>)", "$1****"},
+            {"<((?:[\\w.-]{1,40}:)?[\\w.-]{0,40}" + NAMED + ")(?:\\s[^<>]*)?(?<!/)>)(?!" + FROM + "[^<]*<)(?s:.*?)(?=</\\2>)", "$1****"},
             {"\\b(?:name|id)=[\"'][\\w.-]{0,40}" + NAMED + "[\"'][^<>]{0,200}?\\b(?:value|content)=[\"'])" + KNOWN + "[^\"'<>]++", "$1****"},
             {"\\b(?:value|content)=[\"'])" + KNOWN + "[^\"'<>]++(?=[\"'][^<>]{0,200}?\\b(?:name|id)=[\"'][\\w.-]{0,40}" + SECRET_NAME + ")", "$1****"},
             // name=value and name: value.
-            {NAMED + "\\\\*[\"']?\\s*[:=]\\s*[\"']?)(?!\\$|\\*{4}|[\\\\{\\[]|null\\b|true\\b|false\\b)[^\"',;&}\\]<\\s]++", "$1****"},
+            {NAMED + "\\\\*[\"']?\\s*[:=]\\s*[\"']?)(?!" + FROM + "|\\*{4}|[\\\\{\\[]|null\\b|true\\b|false\\b)[^\"',;&}\\]<\\s]++", "$1****"},
             {"[?&](?:code|state|key|sig)=)[^&\\s\"'<]++", "$1****"},
-            {"\\b(?:Bearer|Basic) )(?!\\$)[\\w.~+/=-]{8,}+", "$1****"},
+            {"\\b(?:Bearer|Basic) )(?!" + FROM + ")[\\w.~+/=-]{8,}+", "$1****"},
+            {"://[^\\s/:@\"'<>]{1,100}:)" + KNOWN + "[^\\s/@\"'<>]++(?=@)", "$1****"},
             {")eyJ[\\w-]{5,}+\\.[\\w-]++(?:\\.[\\w-]*+)?", "$1****"},
     };
 
@@ -107,11 +111,11 @@ public final class Env {
      * secret as ****, since an answer can hold a token no test has read yet.
      */
     public static String maskAnswer(String text) {
-        String out = mask(text);
+        String out = mask(text, FROM + "$", TO);
         for (int i = 0; out != null && i < SECRET_PLACES.length; i++) {
             out = out.replaceAll("(?i)(" + SECRET_PLACES[i][0], SECRET_PLACES[i][1]);
         }
-        return out;
+        return out == null ? null : out.replaceAll("[" + FROM + TO + "]", "");
     }
 
     /** What a report shows of the value called {@code name}: nothing when the name says it is a secret. */
@@ -161,15 +165,30 @@ public final class Env {
     /** Servers differ in what they escape in JSON ("/", "+", "é"), and a body quoted in a string is escaped twice. */
     private static String escapedAnyWay(String value) {
         StringBuilder out = new StringBuilder();
-        for (char c : value.toCharArray()) {
+        for (int i = 0; i < value.length(); ) {
+            int c = value.codePointAt(i);
+            int from = i;
+            i += Character.charCount(c);
             if (c < 128 && Character.isLetterOrDigit(c)) {
-                out.append(c);
+                out.append((char) c);
                 continue;
             }
-            String plain = c == '\\' ? "\\\\+" : c == '"' || c == '/' ? "\\\\*" + c : Pattern.quote(String.valueOf(c));
+            if (c == '\\') {
+                while (i < value.length() && value.charAt(i) == c) {
+                    i++;
+                }
+                // A run of backslashes is one step: each can be doubled, however many there are.
+                out.append(String.format("(?:\\\\{%1$d,}|(?:\\\\+u005(?i:c)){%1$d})", i - from));
+                continue;
+            }
+            String sign = value.substring(from, i);
             int at = "\n\r\t".indexOf(c);
-            out.append("(?:").append(plain).append(at < 0 ? "" : "|\\\\+" + "nrt".charAt(at))
-                    .append(String.format("|\\\\+u(?i:%04x))", (int) c));
+            out.append("(?:").append(c == '"' || c == '/' ? "\\\\*" + sign : Pattern.quote(sign))
+                    .append(at < 0 ? "" : "|\\\\+" + "nrt".charAt(at)).append('|');
+            for (char unit : sign.toCharArray()) {
+                out.append(String.format("\\\\+u(?i:%04x)", (int) unit));
+            }
+            out.append(')');
         }
         return out.toString();
     }
