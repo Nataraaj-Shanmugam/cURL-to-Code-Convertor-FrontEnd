@@ -167,6 +167,16 @@ describe("splitCurlCommands", () => {
     ["- Create a user: `curl -X POST https://a.example.com/x -d a=1`"],
     ["- run: curl -sf https://a.example.com/x"],
     ["* Create a user: curl https://a.example.com/x"],
+    ["TOKEN=abc \\\n  curl https://a.example.com/x"],
+    ['docker run --rm \\\n  -v "$PWD:/w" \\\n  curlimages/curl \\\n  https://a.example.com/x'],
+    ["R=$(\\\n  curl https://a.example.com/x)"],
+    ["$r = curl.exe `\n  -s https://a.example.com/x"],
+    ["RUN apt-get install -y curl \\\n  && curl -fsL https://a.example.com/x"],
+    ["docker run --rm curlimages/curl:8.1 https://a.example.com/x"],
+    ["kubectl run t --image=curlimages/curl -- https://a.example.com/x"],
+    ["```curl https://a.example.com/x```"],
+    ["`yarn start`\ncurl https://a.example.com/x"],
+    ["#1 curl https://a.example.com/x"],
     ["wget -qO- https://q.example.com | curl -d @- https://a.example.com/x"],
     ["\u200bcurl https://a.example.com/x"],
     ["PS C:\\> irm https://a.example.com/x"],
@@ -179,6 +189,21 @@ describe("splitCurlCommands", () => {
     expect(urls(line)).toEqual([a]);
     expect(urls(`${line}\n${TWO}`)).toEqual([a, b, c]);
     expect(urls(TWO.replace("\n", `\n${line}\n`))).toEqual([b, a, c]);
+  });
+
+  it.each([
+    ["Run `curl https://a.example.com/x`, then `curl -X DELETE https://b.example.com/y`."],
+    ["| `curl https://a.example.com/x` | `curl https://b.example.com/y` |"],
+    ["diff <(curl -s https://a.example.com/x) <(curl -s https://b.example.com/y)"],
+    ["A=$(curl https://a.example.com/x); B=$(curl https://b.example.com/y)"],
+    ["(curl https://a.example.com/x && curl https://b.example.com/y)"],
+  ])("finds both commands of %j", (line) => {
+    const both = ["https://a.example.com/x", "https://b.example.com/y"];
+    expect(urls(line)).toEqual(both);
+    expect(urls(`curl https://c.example.com/z\n${line}`)).toEqual([
+      "https://c.example.com/z",
+      ...both,
+    ]);
   });
 
   it("reads the arguments of a command above the others, and shows one it cannot read", () => {

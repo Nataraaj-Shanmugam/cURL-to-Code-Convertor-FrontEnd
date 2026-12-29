@@ -238,6 +238,19 @@ describe('a secret given to the command as NAME=value (3.2.1)', () => {
     expect(redactCurlString(redacted)).toBe(redacted);
   });
 
+  it.each([
+    `await fetch("https://a.example.com/x?v=1&token=fake-token-1", { "headers": { "authorization": "Bearer fake-token-2", "x-id": "keep" } })`,
+    `#curl 'https://a.example.com/x?v=1&token=fake-token-1' -H 'Authorization: Bearer fake-token-2' -H 'x-id: keep'\ncurl https://a.example.com`,
+    `ssh box "curl -s 'https://a.example.com/x?v=1&api_key=fake-token-1' -H 'Authorization: Bearer fake-token-2' -H 'x-id: keep'"`,
+    `curl https://a.example.com -H 'x-id: keep'\nDB_PASSWORD=fake-token-1 node app.js; API_KEY='fake-token-2'`,
+    `curl https://a.example.com -b $'x-id=keep; session=fake-token-1' -u $'bob:fake-token-2'`,
+  ])('%s', (text) => {
+    const redacted = redactCurlString(text);
+    expect(redacted).not.toMatch(/fake-token/);
+    expect(redacted).toContain('keep');
+    expect(redactCurlString(redacted)).toBe(redacted);
+  });
+
   it("reads Chrome's Windows copy as it did", () => {
     const command = [
       'curl ^"http://localhost:3000/login^" ^',

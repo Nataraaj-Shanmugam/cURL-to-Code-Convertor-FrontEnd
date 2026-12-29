@@ -238,7 +238,7 @@ function parse(command: string): ParsedCurl {
     const word = firstWord(text);
     throw new CurlParseError(
       "NOT_CURL",
-      word
+      word && word.toLowerCase() !== "curl"
         ? `This starts with "${word}", not curl. Paste a command that starts with curl.`
         : "This is not a cURL command. Paste a command that starts with curl.",
       ["Commands of other programs, such as wget or httpie, are not read"]

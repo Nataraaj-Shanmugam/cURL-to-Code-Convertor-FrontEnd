@@ -7,23 +7,24 @@ import { isCmdStyle } from "@/lib/curl/cmdStyle";
 
 /** Characters without a width, which pages and chats leave in copied text. */
 const BLANK = String.raw`[ \t\u200B-\u200D\u2060\uFEFF]`;
-/** `curl`, by name, by path or as curl.exe, with a space, a line break or the end after it. */
+/** `curl`, by name, by path or as curl.exe, with a space, a line break or the end after it.
+ *  Also as a container image (curlimages/curl:8.1). */
 const CURL_WORD =
-  /(?:"(?:[^"\n]*[\\/])?curl(?:\.exe)?"|(?:[^\s"'=]*[\\/])?curl(?:\.exe)?)(?=[\s^`\\]|$)/iy;
+  /(?:"(?:[^"\n]*[\\/])?curl(?:\.exe)?"|[^\s"'=]*\/curl:[\w.-]+|(?:[^\s"'=]*[\\/])?curl(?:\.exe)?)(?=[\s^`\\]|$)/iy;
 /** What may stand before the command word itself: sudo -u app, env A=b, TOKEN="x", timeout 5. One step at a time. */
 const PREFIX_STEP =
-  /(?:sudo|env|time|command|exec|nohup|export)[ \t]+|timeout[ \t]+\S+[ \t]+|[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';]*)(?:[ \t]*;[ \t]*|[ \t]+)/iy;
+  /(?:sudo|env|time|command|exec|nohup|export)[ \t]+|timeout[ \t]+\S+[ \t]+|[A-Za-z_]\w*=(?!\$\()(?:"[^"\n]*"|'[^'\n]*'|[^\s"';]*)(?:[ \t]*;[ \t]*|[ \t]+)/iy;
 /** An option of sudo or env, with its value. */
 const PREFIX_OPTION =
   /-{1,2}\w[\w-]*(?:[ \t]+(?!curl|-)[\w.-]+(?=[ \t]+(?:-|curl|[A-Za-z_]\w*=)))?[ \t]+/iy;
 /** A list number, a bullet or a label ("Request:") before a command in notes. */
-const LABEL = /^(?:\d{1,3}[.)][ \t]+|[-*•][ \t]+|[A-Z][\w ]{0,40}:[ \t]+)/i;
+const LABEL = /^(?:\d{1,3}[.)][ \t]+|#\d{1,3}[ \t]+|[-*•][ \t]+|[A-Z][\w ]{0,40}:[ \t]+)/i;
 /** Where a shell prompt can end: `$`, `# `, `me@host:~$`, `[me@host dir]$`, `C:\me>`, `PS C:\me>`, `❯`, `➜  ~`. */
-const PROMPT_END = /^[$>%!][ \t]*|^#[ \t]+|[$#%❯➜»✗][ \t]+|>[ \t]*|(?<=^[❯➜»].{0,60})[ \t]+/g;
+const PROMPT_END = /^[$>%!@][ \t]*|^#[ \t]+|[$#%❯➜»✗][ \t]+|>[ \t]*|(?<=^[❯➜»].{0,60})[ \t]+/g;
 const ADDRESS = String.raw`(?:[a-z][a-z0-9+.-]*:\/\/|localhost\b|\$\{?\w|\{\{|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?=[\s/:?"'^]|$)|\d+(?:\.\d+){3})`;
 /** What a command has after `curl` and a sentence about curl does not: an address, or an option and an address. */
 const RUNS = new RegExp(
-  String.raw`^\s+(?:["'^]*${ADDRESS}|-{1,2}[A-Za-z#:](?:.*[\s"'=]${ADDRESS}|.*(?:[\\^]|\s\`)\s*$))|^\s*[\\^]\s*$`,
+  String.raw`^(?:\s+--(?=\s))?\s+(?:["'^]*${ADDRESS}|-{1,2}[A-Za-z#:](?:.*[\s"'=]${ADDRESS}|.*(?:[\\^]|\s\`)\s*$))|^\s*[\\^]\s*$`,
   "i"
 );
 /** curl anywhere in a line, quoted parts included. */
@@ -37,7 +38,7 @@ const OTHER_PROGRAM =
 /** A quoted value that ends in the middle of a curl line, just before a quote: `...⏎curl -X POST `. */
 const SWALLOWED_COMMAND = /\n[ \t]*curl(?:\.exe)?(?:[ \t][^\n]*)?[ \t]\^?$/i;
 /** A comment, the fence of a code block, or a rule. `# curl` is a root prompt, `#curl` a command commented out. */
-const COMMENT_LINE = /^(?:#|::|rem[ \t]|```|---)/i;
+const COMMENT_LINE = /^(?:#|::|rem[ \t]|```[\w+-]*[ \t\r]*$|---)/i;
 /** A heading such as "cURL commands:". */
 const HEADING_LINE = /^curl(?:[ \t]+[a-z][\w-]*)+:[ \t\r]*$/i;
 /** Lines that are no command: these, a bullet, the frame of a script (then, fi, done), or a variable set for the commands below. */
@@ -45,6 +46,7 @@ const NOTE_LINES = [
   COMMENT_LINE,
   HEADING_LINE,
   /^[-*•][ \t]/,
+  /^`[^`]*`[ \t\r.,:;]*$/,
   /^(?:then|else|fi|do|done|esac|\})[ \t;\r]*$/,
   /^(?:export[ \t]+|set[ \t]+)?[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'()]*);?[ \t\r]*$/,
 ];
@@ -65,6 +67,19 @@ const IS_BLANK = new RegExp(`${BLANK}|\\r`);
 const lineAt = (text: string, pos: number): string => {
   const end = text.indexOf("\n", pos);
   return text.slice(pos, Math.min(end < 0 ? text.length : end, pos + LEAD_LIMIT));
+};
+/**
+ * The same with the lines it goes on in (`docker run \`, `TOKEN=x \`), blanks in place of each line break so every
+ * index stays right. A comment does not go on.
+ */
+const wholeLineAt = (text: string, pos: number): string => {
+  const line = lineAt(text, pos);
+  if (!/(?:[\\^]|[ \t]`)\r?$/.test(line) || line.startsWith("#")) return line;
+  const rest = text
+    .slice(pos, pos + LEAD_LIMIT)
+    .replace(/(?:[\\^]|(?<=[ \t])`)\r?\n/g, (m) => " ".repeat(m.length));
+  const end = rest.indexOf("\n");
+  return end < 0 ? rest : rest.slice(0, end);
 };
 const lineEnd = (text: string, pos: number): number => {
   const end = text.indexOf("\n", pos);
@@ -87,7 +102,7 @@ function curlWordEnd(line: string, pos: number): number {
 
 /** The length of what comes before curl's first argument, when a curl command starts at `pos`; else 0. */
 function curlAt(text: string, pos: number): number {
-  const line = lineAt(text, pos);
+  const line = wholeLineAt(text, pos);
   if (!/curl/i.test(line) || OTHER_PROGRAM.test(line) || HEADING_LINE.test(line)) return 0;
   // A plain command first, so a later "# curl" or "> curl" on its line is not read as a prompt.
   const plain = curlWordEnd(line, 0);
@@ -106,6 +121,8 @@ function curlAt(text: string, pos: number): number {
 }
 
 interface LaterCurl {
+  /** Where the word that runs it starts. */
+  start: number;
   /** The index after `curl`. */
   args: number;
   /** The bracket or backtick that ends a command written as $(curl ...), (curl ...) or `curl ...`. */
@@ -118,11 +135,11 @@ interface LaterCurl {
  * stepped over.
  */
 function curlLaterAt(text: string, pos: number): LaterCurl | null {
-  const line = lineAt(text, pos);
-  if (!/curl/i.test(line) || /^-\S|^["']/.test(line) || COMMENT_LINE.test(line)) return null;
+  const line = wholeLineAt(text, pos);
+  if (!/curl/i.test(line) || COMMENT_LINE.test(line)) return null;
   for (let i = 0; i < line.length; i++) {
     const before = line[i - 1] ?? " ";
-    if (/[\s(`|;&!{]/.test(before)) {
+    if (/[\s(`|;&!{=]/.test(before)) {
       CURL_WORD.lastIndex = i;
       const word = CURL_WORD.exec(line)?.[0];
       const args = i + (word?.length ?? 0);
@@ -130,10 +147,12 @@ function curlLaterAt(text: string, pos: number): LaterCurl | null {
       if (
         word &&
         !word.includes("://") &&
+        // --image=curlimages/curl, but not name=curl.
+        (before !== "=" || word.includes("/")) &&
         (!lead.includes("://") || /[|;&(`]\s*$/.test(lead)) &&
         RUNS.test(line.slice(args))
       )
-        return { args, closer: before === "(" ? ")" : before === "`" ? "`" : null };
+        return { start: i, args, closer: /\(\s*$/.test(lead) ? ")" : before === "`" ? "`" : null };
     }
     const ch = line[i]!;
     if (ch === "\\") i++;
@@ -219,9 +238,23 @@ function scan(text: string, quoteMissing: boolean): Piece[] | null {
     pos = args;
     fresh = null;
     closer = until;
-    depth = 0;
     closed = false;
   };
+  // One in brackets or backticks is cut out of its line; another keeps what runs it in front.
+  const addLater = (): boolean => {
+    const later = curlLaterAt(text, pos);
+    if (!later) return false;
+    const last = pieces[pieces.length - 1];
+    if (last && last.end === undefined) last.end = pos;
+    depth = 0;
+    add(pos + (later.closer || closed ? later.start : 0), pos + later.args, true, later.closer);
+    return true;
+  };
+  // A line goes on below only inside a command, and not after a backtick that closes another one in it.
+  const goesOnBelow = (mark: string): boolean =>
+    pieces.length > 0 &&
+    !closed &&
+    (mark !== "`" || !text.slice(text.lastIndexOf("\n", pos) + 1, pos).includes("`"));
   while (pos < text.length) {
     const ch = text[pos]!;
     if (IS_BLANK.test(ch)) {
@@ -233,14 +266,12 @@ function scan(text: string, quoteMissing: boolean): Piece[] | null {
       const line = lineAt(text, pos);
       const length = curlAt(text, pos);
       if (length) {
-        add(pos, pos + length, true);
+        // (curl a && curl b): both stand in the same brackets.
+        if (fresh === "line") closer = null;
+        add(pos, pos + length, true, closer);
         continue;
       }
-      const later = fresh === "line" ? curlLaterAt(text, pos) : null;
-      if (later) {
-        add(pos, pos + later.args, true, later.closer);
-        continue;
-      }
+      if (fresh === "line" && /^(?!-\S)[^"']/.test(line) && addLater()) continue;
       if (OTHER_PROGRAM.test(line) || PS_WORD.test(line)) {
         add(pos, pos, false);
         // A PowerShell command goes on: its quotes and line ends are read below.
@@ -248,7 +279,11 @@ function scan(text: string, quoteMissing: boolean): Piece[] | null {
         continue;
       }
       // Never dropped as a note: it shows as a command that could not be read.
-      if (fresh === "line" && /^[^-"']/.test(line) && mentionsCommand(line)) {
+      if (
+        fresh === "line" &&
+        /^(?!-\S)[^"']/.test(line) &&
+        mentionsCommand(wholeLineAt(text, pos))
+      ) {
         add(pos, lineEnd(text, pos), false);
         continue;
       }
@@ -268,6 +303,8 @@ function scan(text: string, quoteMissing: boolean): Piece[] | null {
       closer = null;
       closed = true;
       pos++;
+      // More of them in the line: Run `curl a`, then `curl b`.
+      addLater();
       continue;
     }
     if (closer === ")" && (ch === "(" || ch === ")")) depth += ch === "(" ? 1 : -1;
@@ -298,6 +335,8 @@ function scan(text: string, quoteMissing: boolean): Piece[] | null {
       fresh = null;
       // The rest of a value written as '...'\''...'.
       if (goesOn) pos = skipJoined(text, pos);
+    } else if (/[\\^`]/.test(ch) && /[\r\n]/.test(text[pos + 1] ?? "") && !goesOnBelow(ch)) {
+      pos++;
     } else if (ch === "\\" || ch === "^" || ch === "`") {
       // An escaped character, or a line continuation.
       if (cmd && ch === "^" && text[pos + 1] === '"') pos += 1;
@@ -411,7 +450,8 @@ export function commandText(text: string): string | null {
       .trimStart()
       .replace(LEADING_BLANK, "");
   // The arguments, with a plain space where a page put a no-break one.
-  const after = (args: string) => `curl${args.replace(/^\u00a0+/, " ")}`;
+  const after = (args: string) =>
+    `curl${args.replace(/^\u00a0+/, " ").replace(/^\s+--(?=\s)/, "")}`;
   const length = curlAt(rest, 0);
   if (length) return after(rest.slice(length));
   // An address or an option first: the arguments of a command, pasted without "curl".

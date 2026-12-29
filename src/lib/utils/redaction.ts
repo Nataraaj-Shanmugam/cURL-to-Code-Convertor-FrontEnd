@@ -1085,67 +1085,84 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   return redactUrlString(out, opts);
 }
 
-/**
- * NAME=value as a shell takes it: TOKEN=abc curl ..., export TOKEN='abc', docker run --env=TOKEN=abc, and
- * PowerShell's $token = "abc". The value is one word of bare and quoted pieces (ab'cd'ef).
- */
-const ASSIGNMENT = new RegExp(
-  String.raw`(^|[\s;&|(="'\]])(?:([A-Za-z_]\w*)=|\$(?:\w+:)?([A-Za-z_]\w*)[ \t]*=[ \t]*)` +
-    String.raw`((?:\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|[^\s"'\\;&|)])+|["'][^\n]*)`,
+/** The value of an assignment: one quoted string, or a bare word with quoted pieces that hold no space (ab'cd'ef). */
+const PIECE = String.raw`(?:\\.|\^(?!["&])|[^\s"'\\;&|)^]|'[^'\s]*'|"[^"\s]*")`;
+const VALUE = String.raw`(?:\$'(?:\\.|[^'\\])*'|'[^']*'(?:\\''[^']*')*|"(?:\\.|[^"\\])*")${PIECE}*|${PIECE}+|["'][^\n]*`;
+/** TOKEN=abc, TOKEN+=abc, and PowerShell's $token = "abc". */
+const ASSIGNED = String.raw`(?:([A-Za-z_]\w*)\+?=|\$(?:\w+:)?([A-Za-z_]\w*)[ \t]*=[ \t]*(?=["']))(${VALUE})`;
+/** Before a command: anywhere outside quotes (docker run --env=TOKEN=abc). Quoted text is matched to be stepped over. */
+const LEAD_ASSIGNMENT = new RegExp(
+  String.raw`(?<=^|[\s;&|(=\]])${ASSIGNED}|((?<!\w)'[^'\n]*'|"(?:\\.|[^"\\\n])*")`,
   "g"
 );
-/** The name inside the quotes: cmd.exe's set "TOKEN=abc", docker run -e 'TOKEN=abc'. Not sh -c 'TOKEN=abc curl ...'. */
-const QUOTED_ASSIGNMENT = /(["'])([A-Za-z_]\w*)=((?![^"'\n]*\scurl\s)[^"'\n]+)\1/g;
+/** The same in or after a command's arguments, whose quoted values can have several lines. */
+const LATER_ASSIGNMENT = new RegExp(
+  String.raw`(?<=^|[\s;&|\]])${ASSIGNED}|('[^']*'|"(?:\\.|[^"\\])*")`,
+  "g"
+);
 /** ${TOKEN:-abc}, and ConvertTo-SecureString "abc". */
 const DEFAULT_VALUE = /(\$\{([A-Za-z_]\w*):?[-=])([^}\n]+)(?=\})/g;
 const SECURE_STRING = /(ConvertTo-SecureString\s+(?:-String\s+)?(["']))([^"'\n]+)(?=\2)/gi;
 /** A value taken from somewhere else: $TOKEN, "${TOKEN}", $(command), $env:TOKEN. */
 const VARIABLE = /^"?\$(?:\w+(?::\w+)?"?$|\{[^}]*\}"?$|\()/;
 
-/** Secrets set in what stands before a command: assignments, options of docker, lines of a script. */
-function redactAssignments(text: string, opts: RedactOptions): string {
+/** Secrets assigned to a name: in what stands before a command, or in the lines of a script after it. */
+function redactAssignments(text: string, opts: RedactOptions, later = false): string {
   const sub = makeSub(opts);
-  const placeholder = opts.placeholder ?? REDACTED_PLACEHOLDER;
-  const kept = (name: string, value: string): boolean =>
-    !isSecretName(name) || value.includes(placeholder) || value.includes(REDACTED_PLACEHOLDER);
+  const marks = [opts.placeholder ?? REDACTED_PLACEHOLDER, REDACTED_PLACEHOLDER];
+  /** The value redacted, in the quotes it has; as it is when it holds no secret of its own. */
+  const redact = (name: string, value: string): string => {
+    const bare = value.replace(/["']/g, "");
+    if (!isSecretName(name) || VARIABLE.test(value) || marks.includes(bare)) return value;
+    if (marks.some((mark) => value.includes(mark)) && /\s/.test(value)) return value;
+    const quoted = /^(\$?(["']))([\s\S]*)\2$/.exec(value);
+    return quoted && !quoted[3]!.includes(quoted[2]!)
+      ? `${quoted[1]}${sub(quoted[3]!)}${quoted[2]}`
+      : sub(bare);
+  };
+  const assignment = (m: string, name?: string, psName?: string, value?: string): string => {
+    // -F key=@cert.pem names a file.
+    if (value !== undefined && later && /^["']?[@<]/.test(value)) return m;
+    if (value !== undefined)
+      return m.slice(0, m.length - value.length) + redact((name ?? psName)!, value);
+    if (later) return m;
+    // sh -c 'TOKEN=abc curl ...' holds lines of a script, docker run -e 'TOKEN=abc' one assignment.
+    const inner = m.slice(1, -1);
+    if (/\bcurl\s/.test(inner)) return m[0] + redactAssignments(inner, opts) + m[0];
+    const own = /^([A-Za-z_]\w*)=([\s\S]+)$/.exec(inner);
+    return own ? `${m[0]}${own[1]}=${redact(own[1]!, own[2]!)}${m[0]}` : m;
+  };
   return text
-    .replace(DEFAULT_VALUE, (m: string, before: string, name: string, value: string) =>
-      kept(name, value) ? m : `${before}${sub(value)}`
-    )
-    .replace(SECURE_STRING, (_m, before: string, _quote, value: string) => `${before}${sub(value)}`)
-    .replace(QUOTED_ASSIGNMENT, (m: string, quote: string, name: string, value: string) =>
-      kept(name, value) || VARIABLE.test(value) ? m : `${quote}${name}=${sub(value)}${quote}`
-    )
-    .replace(ASSIGNMENT, (m: string, _lead, name: string, psName: string, value: string) => {
-      if (kept(name ?? psName, value) || VARIABLE.test(value)) return m;
-      const quoted = /^(\$?(["']))([\s\S]*)\2$/.exec(value);
-      const whole = quoted && !quoted[3]!.includes(quoted[2]!);
-      const next = whole
-        ? `${quoted[1]}${sub(quoted[3]!)}${quoted[2]}`
-        : sub(value.replace(/["']/g, ""));
-      return m.slice(0, m.length - value.length) + next;
-    });
+    .replace(DEFAULT_VALUE, (_m, before: string, name: string, value: string) => before + redact(name, value))
+    .replace(SECURE_STRING, (_m, before: string, _quote, value: string) => before + sub(value))
+    .replace(later ? LATER_ASSIGNMENT : LEAD_ASSIGNMENT, assignment);
 }
+
+const ANSI_COOKIE = /((?:-b|--cookie)[ \t=]*\$')((?:\\.|[^'\\])+)(?=')/g;
+const ANSI_USER = /((?:-u|--user|--proxy-user)[ \t=]*\$')((?:\\.|[^'\\:])+)(?::((?:\\.|[^'\\])*))?(?=')/g;
 
 /** Redacts a raw cURL command, or a text with several and lines of a script between them. */
 export function redactCurlString(curl: string, opts: RedactOptions = {}): string {
-  // The arguments themselves are left to redactText, which knows headers, bodies and addresses.
-  const pieces = findCommands(curl);
-  let text = "";
-  let done = /^\s*[-"'^]/.test(curl) && !pieces.length ? curl.length : 0;
-  text += curl.slice(0, done);
-  pieces.forEach(({ args, end, curl: isCurl }, i) => {
-    text += redactAssignments(curl.slice(done, args), opts);
-    done = end ?? pieces[i + 1]?.start ?? curl.length;
-    const own = curl.slice(args, done);
-    // PowerShell sets variables on lines of their own.
-    text += isCurl
-      ? own
-      : own.replace(/^[ \t]*(?:\[\w+\])?\$[\w:]+[ \t]*=[ \t]*["'].*$/gm, (line) =>
-          redactAssignments(line, opts)
-        );
+  const sub = makeSub(opts);
+  // $'...' as bash and Chrome write a value with special characters. Then by pattern; the rest only adds to it.
+  const text = redactText(
+    curl
+      .replace(ANSI_COOKIE, (_m, flag: string, value: string) => flag + redactCookieString(value, opts))
+      .replace(ANSI_USER, (_m, flag: string, user: string, password?: string) =>
+        password === undefined ? flag + sub(user) : `${flag}${sub(user)}:${sub(password)}`
+      ),
+    opts
+  );
+  const pieces = findCommands(text);
+  if (!pieces.length) return /^\s*[-"'^]/.test(text) ? text : redactAssignments(text, opts);
+  let out = "";
+  let done = 0;
+  pieces.forEach(({ args, end }, i) => {
+    out += redactAssignments(text.slice(done, args), opts);
+    done = end ?? pieces[i + 1]?.start ?? text.length;
+    out += redactAssignments(text.slice(args, done), opts, true);
   });
-  return redactText(text + redactAssignments(curl.slice(done), opts), opts);
+  return out + redactAssignments(text.slice(done), opts);
 }
 
 // ── parsed requests ──────────────────────────────────────────────────────────
