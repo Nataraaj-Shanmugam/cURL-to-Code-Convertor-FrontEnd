@@ -1084,18 +1084,49 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   return redactUrlString(out, opts);
 }
 
+/**
+ * NAME=value as a shell takes it: TOKEN=abc curl ..., export TOKEN='abc', docker run --env=TOKEN=abc, and
+ * PowerShell's $token = "abc". The value is one quoted string, pieces joined into one word (ab'cd'ef), or bare.
+ */
+const ASSIGNMENT = new RegExp(
+  String.raw`(^|[\s;&|(=])(?:([A-Za-z_]\w*)=|\$(?:\w+:)?([A-Za-z_]\w*)[ \t]*=[ \t]*)` +
+    String.raw`(\$?'[^'\n]*'(?=[\s;&|)]|$)|"(?:\\.|[^"\\\n])*"(?=[\s;&|)]|$)` +
+    String.raw`|(?:\\.|[^\s"'\\;&|)])*(?:(?:'[^'\s]*'|"[^"\s]*")(?:\\.|[^\s"'\\;&|)])*)+(?=[\s;&|)]|$)|(?:\\.|[^\s"'\\;&|)])+)`,
+  "g"
+);
+/** The name inside the quotes: cmd.exe's set "TOKEN=abc", docker run -e 'TOKEN=abc'. */
+const QUOTED_ASSIGNMENT =
+  /((?:\bset|(?:^|\s)(?:env|-e|--env))(?:=|[ \t]*)(["'])([A-Za-z_]\w*)=)([^"'\n]+)\2/gi;
+/** A value taken from somewhere else: $TOKEN, "${TOKEN}", $(command), $env:TOKEN. */
+const VARIABLE = /^"?\$(?:\w+(?::\w+)?"?$|\{[^}]*\}"?$|\()/;
+
 /** Redacts a raw cURL command. */
 export function redactCurlString(curl: string, opts: RedactOptions = {}): string {
-  // API_TOKEN=abc curl ... (or export API_TOKEN=abc above it), with no quotes around the value.
   const sub = makeSub(opts);
   const placeholder = opts.placeholder ?? REDACTED_PLACEHOLDER;
-  const text = curl.replace(
-    /(^|[\s;&|])([A-Za-z_]\w*)=(?=[^\s"'$])((?:\\.|[^\s"'\\;&|])+)/g,
-    (m: string, before: string, name: string, value: string) =>
-      isSecretName(name) && !value.includes(placeholder) && !value.includes(REDACTED_PLACEHOLDER)
-        ? `${before}${name}=${sub(value)}`
-        : m
-  );
+  const kept = (name: string, value: string): boolean =>
+    !isSecretName(name) || value.includes(placeholder) || value.includes(REDACTED_PLACEHOLDER);
+  const text = curl
+    .replace(
+      QUOTED_ASSIGNMENT,
+      (m: string, before: string, quote: string, name: string, value: string) =>
+        kept(name, value) || VARIABLE.test(value) ? m : `${before}${sub(value)}${quote}`
+    )
+    .replace(
+      ASSIGNMENT,
+      (m: string, _lead: string, name: string, psName: string, value: string, at: number) => {
+        if (kept(name ?? psName, value) || VARIABLE.test(value)) return m;
+        // -F key=@cert.pem names a file.
+        if (/^[@<]/.test(value) && /(?:-F|--form)$/.test(curl.slice(Math.max(0, at - 6), at)))
+          return m;
+        const quoted = /^(\$?(["']))([\s\S]*)\2$/.exec(value);
+        const whole = quoted && !quoted[3]!.includes(quoted[2]!);
+        const next = whole
+          ? `${quoted[1]}${sub(quoted[3]!)}${quoted[2]}`
+          : sub(value.replace(/["']/g, ""));
+        return m.slice(0, m.length - value.length) + next;
+      }
+    );
   return redactText(text, opts);
 }
 
