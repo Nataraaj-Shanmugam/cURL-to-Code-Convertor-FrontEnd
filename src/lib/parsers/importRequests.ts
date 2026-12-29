@@ -13,7 +13,12 @@ import { isSecretName, redactText } from "@/lib/utils/redaction";
 import type { ImportSource } from "./importUtils";
 import { parseHar, type Har, type HarRequest } from "./harParser";
 import { parseOpenApiSpec } from "./openApiParser";
-import { environmentVariables, parsePostmanCollection, variablesFromList } from "./postmanParser";
+import {
+  collectionId,
+  environmentVariables,
+  parsePostmanCollection,
+  variablesFromList,
+} from "./postmanParser";
 
 export interface ImportOutcome {
   requests: ImportedRequest[];
@@ -102,7 +107,7 @@ export function environmentColumn(
   return {
     name: envSlug(env.name ?? ""),
     values,
-    collection: collection?.info?._postman_id || collection?.info?.name || "",
+    collection: collectionId(collection),
     variables: { ...variablesFromList(collection?.variable), ...variables },
   };
 }

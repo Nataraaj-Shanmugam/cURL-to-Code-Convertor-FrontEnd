@@ -1,6 +1,7 @@
 /** What this suite knows about the variables of a collection, to read a new version of that collection with. */
 import type { SuiteDesign } from "@/types/design";
-import type { PostmanEnvironment } from "@/types/import";
+import type { PostmanCollection, PostmanEnvironment } from "@/types/import";
+import { collectionId, variablesFromList } from "@/lib/parsers/postmanParser";
 import { settingName } from "./importDesign";
 
 const VARIABLE = /\{\{\s*([^{}]+?)\s*\}\}/g;
@@ -25,18 +26,30 @@ function hostValues(base: string, template: string, path: string): Array<[string
   ]);
 }
 
-/** `text` is the collection: it says how the variables are spelled that are settings here. */
-export function ownEnvironment(suite: SuiteDesign, text: string): PostmanEnvironment {
+/**
+ * The collection's own variables stand, unless an environment gave this suite another host for them. The ones it only
+ * names, {{email}}, get the value of the setting that goes by that name here.
+ */
+export function ownEnvironment(
+  suite: SuiteDesign,
+  collection: PostmanCollection
+): PostmanEnvironment {
   const column = suite.environments[0]?.values ?? {};
+  const own = variablesFromList(collection.variable);
+  const id = collectionId(collection);
+  const hosts = new Set(Object.values(suite.hosts).map((h) => h.name));
   const values = new Map<string, string>();
-  for (const [, name] of text.matchAll(VARIABLE)) {
-    const value = column[settingName(name!)];
-    if (value) values.set(name!, value);
+  for (const [, name] of JSON.stringify(collection).matchAll(VARIABLE)) {
+    const setting = settingName(name!);
+    if (!own[name!] && !hosts.has(setting) && column[setting]) values.set(name!, column[setting]);
   }
-  for (const [base, host] of Object.entries(suite.hosts))
-    if (host.variable && !base.includes("{{"))
-      for (const [name, value] of hostValues(base, host.variable, host.path ?? ""))
-        if (!values.has(name) || column[settingName(name)] === values.get(name))
-          values.set(name, value);
+  const known = new Set<string>();
+  for (const [base, host] of Object.entries(suite.hosts)) {
+    if (!host.variable || base.includes("{{") || (host.from && !host.from.includes(id))) continue;
+    for (const [name, value] of hostValues(base, host.variable, host.path ?? "")) {
+      if (!known.has(name)) values.set(name, value);
+      known.add(name);
+    }
+  }
   return { name: "", values: [...values].map(([key, value]) => ({ key, value })) };
 }

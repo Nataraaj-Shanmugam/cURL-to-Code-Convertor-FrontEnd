@@ -45,6 +45,10 @@ export function variablesFromList(list: PostmanVariable[] | undefined): Vars {
   return vars;
 }
 
+/** What tells one collection from another: a new version of it keeps this. */
+export const collectionId = (collection?: PostmanCollection): string =>
+  collection?.info?._postman_id || collection?.info?.name || "";
+
 /** Variables of a Postman environment (or globals) export. Disabled entries are ignored. */
 export function environmentVariables(env: PostmanEnvironment | null | undefined): Vars {
   if (!env) return {};

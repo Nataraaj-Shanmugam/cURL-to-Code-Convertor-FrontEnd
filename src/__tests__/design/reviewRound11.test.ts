@@ -3,6 +3,13 @@ import { describe, expect, it } from "vitest";
 import { generateSuite } from "@/lib/codegen/suite";
 import type { TargetId } from "@/lib/codegen/targets/info";
 import { readVersion } from "@/components/features/workspace/readFile";
+import { generateResponse } from "@/lib/codegen";
+import {
+  buildGenerateConfig,
+  DEFAULT_FORM,
+  readGenerateResponse,
+} from "@/lib/utils/codeGeneration";
+import { detectDataFormat } from "@/lib/utils/dataFormatDetector";
 import { parseCurl } from "@/lib/curl/parser";
 import { EMPTY_TABLE } from "@/lib/design/cases";
 import { applyComparison, compareSuites, describeField } from "@/lib/design/compare";
@@ -12,6 +19,7 @@ import { DEFAULT_SUITE_SETTINGS, suiteJob } from "@/lib/design/generateSettings"
 import { readCommands, withEnvironment } from "@/lib/design/incoming";
 import { readyList } from "@/lib/design/ready";
 import { withSource } from "@/lib/design/sources";
+import { brokenRule } from "@/lib/design/suggest";
 import { specCases } from "@/lib/design/spec";
 import { convertImport, environmentColumn } from "@/lib/parsers/importRequests";
 import type { BatchItem } from "@/types/batch";
@@ -192,6 +200,13 @@ function suiteFrom(collections: Array<[PostmanCollection, PostmanEnvironment]>):
   }
   return { items, suite };
 }
+const readCommandsOf = (source: object) =>
+  readCommands(
+    convertImport("postman", source as PostmanCollection, null).requests.map((r) => ({
+      curl: r.curlCommand,
+      from: r,
+    }))
+  );
 const collection = (id: string, requests: Array<[string, string, string?]>) =>
   ({
     info: { _postman_id: id, name: id },
@@ -264,6 +279,63 @@ describe("a new version of a collection", () => {
     const made = suiteFrom([[own, environment({ baseUrl: `${HOST}/shop` })]]);
     const read = await readVersion(JSON.stringify(own), made.suite);
     expect(read).toMatchObject({ entries: [{ parsed: { endpoint: "/shop/users" } }] });
+  });
+});
+
+describe("a collection with variables of its own", () => {
+  const own = (id: string, variable: Record<string, string>, url: string) => ({
+    ...collection(id, [["u", url]]),
+    variable: environment(variable).values,
+  });
+  const kinds = async (next: object, made: { items: BatchItem[]; suite: SuiteDesign }) => {
+    const read = await readVersion(JSON.stringify(next), made.suite);
+    if ("problem" in read) throw new Error(read.problem);
+    return compareSuites(
+      made.items.filter((i) => i.parsed.endpoint?.includes("bills")),
+      read.entries.map((e) => ({ name: "u", parsed: e.parsed, originalCurl: e.originalCurl }))
+    ).changes.map((c) => c.kind);
+  };
+
+  it("is read with these, whatever the environments table or another collection says", async () => {
+    const users = collection("a", [["u", "{{baseUrl}}/users/{{id}}"]]);
+    const bills = own("b", { baseUrl: `${HOST}/api/v1`, id: "7" }, "{{baseUrl}}/bills/{{id}}");
+    const env = environment({ baseUrl: "https://users.example.com/v2", id: "42" });
+    const made = suiteFrom([[users, env]]);
+    const { items } = readCommandsOf(bills);
+    const both = { items: [...made.items, item("b", items[0]!.parsed, "u")], suite: made.suite };
+    expect(await kinds(bills, both)).toEqual(["same"]);
+    const typed = {
+      ...both,
+      suite: { ...emptySuite("s"), environments: [{ name: "qa", values: { BASE_URL: HOST } }] },
+    };
+    expect(await kinds(bills, typed)).toEqual(["same"]);
+  });
+});
+
+describe("allowed values outside a JSON body", () => {
+  it("are the same as text", () => {
+    const rule = { place: "query size", type: "integer", enum: ["10", "20"] } as const;
+    const sizes = { ...rule, enum: [...rule.enum] };
+    expect(brokenRule(sizes, '"20"')).toBeNull();
+    expect(brokenRule(sizes, "20")).toBeNull();
+    expect(brokenRule(sizes, '"30"')).not.toBeNull();
+  });
+});
+
+describe("a REST Assured method on its own", () => {
+  it.each([
+    [`-H 'Content-Type: application/json' -d '{"user":"a","password":"made-up-1"}'`, "jsonText"],
+    [`-d 'user=a&password=made-up-1'`, "formText"],
+    [`-H 'Content-Type: application/xml' -d '<l><password>made-up-1</password></l>'`, "xmlText"],
+  ])("brings the helpers it calls: %s", (body, helper) => {
+    const parsed = parseCurl(`curl -X POST ${HOST}/login ${body}`);
+    const config = buildGenerateConfig(
+      { ...DEFAULT_FORM, option: "method" },
+      { dataFormat: detectDataFormat(parsed), pojoDisabled: false }
+    );
+    const { testCode } = readGenerateResponse(generateResponse(parsed, config), config);
+    expect(testCode.split(`${helper}(`).length).toBeGreaterThan(2);
+    expect(testCode).toContain(`static String ${helper}(`);
   });
 });
 

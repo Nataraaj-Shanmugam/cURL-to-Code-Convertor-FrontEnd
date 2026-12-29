@@ -450,6 +450,8 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       "",
       "// ============ Test Method ============",
       ...lines,
+      // The method calls them: jsonText for a secret in a body, say.
+      ...javaHelpers(lines.join("\n")),
     ].join("\n");
   }
   return {

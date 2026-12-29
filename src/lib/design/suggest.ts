@@ -84,7 +84,11 @@ function firstItem(list: string): string | null {
 export function brokenRule(rule: FieldRule, json: string): string | null {
   const plain = json.startsWith('"') ? (JSON.parse(json) as string) : json;
   if (/\{\{|^null$/.test(plain)) return null;
-  if (rule.enum?.length) return rule.enum.includes(json) ? null : "not one of the allowed values";
+  // Outside a JSON body every value is text: size=20 is the 20 of the list.
+  if (rule.enum?.length)
+    return rule.enum.some((v) => v === json || (rule.type !== "string" && v === plain))
+      ? null
+      : "not one of the allowed values";
   if (rule.type === "integer" || rule.type === "number") {
     for (const side of ["min", "max"] as const) {
       const limit = rule[side];

@@ -1,6 +1,6 @@
 import type { ParsedCurlEntry } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
-import type { OpenApiSpec } from "@/types/import";
+import type { OpenApiSpec, PostmanCollection } from "@/types/import";
 import { readCommands } from "@/lib/design/incoming";
 import { ownEnvironment } from "@/lib/design/ownEnvironment";
 import { readSpec, type SpecOperation } from "@/lib/design/spec";
@@ -38,7 +38,7 @@ export async function readVersion(
   const { requests } = convertImport(
     format,
     data,
-    format === "postman" && suite ? ownEnvironment(suite, text) : null
+    format === "postman" && suite ? ownEnvironment(suite, data as PostmanCollection) : null
   );
   const { items } = readCommands(requests.map((r) => ({ curl: r.curlCommand, from: r })));
   return {
