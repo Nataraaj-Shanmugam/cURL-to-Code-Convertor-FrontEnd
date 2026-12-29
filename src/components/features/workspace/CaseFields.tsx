@@ -5,7 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { ParsedCurl } from "@/types/curl";
 import type { CaseField, CaseValue, Place } from "@/types/design";
-import { requiredValues, sameValue, showValue } from "@/lib/design/cases";
+import { requiredValues, showValue } from "@/lib/design/cases";
 import {
   addValue,
   dismissValue,
@@ -16,7 +16,7 @@ import {
 } from "@/lib/design/editCases";
 import { placeLabel, placePath, type PlaceInfo } from "@/lib/design/places";
 import { ruleFor } from "@/lib/design/spec";
-import { suggestValues } from "@/lib/design/suggest";
+import { waitingValues } from "@/lib/design/waiting";
 import { infoOf, missingPlaces, placesOf } from "./counts";
 import ValueBox from "./ValueBox";
 
@@ -219,11 +219,7 @@ export function FieldValues({ parsed, onChange, field }: CaseFieldsProps & { fie
   const label = placeLabel(place);
   const rule = ruleFor(parsed.test_design?.spec, place);
   const automatic = requiredValues(field, info, !!rule?.nullable);
-  const placed = [...automatic, ...field.good, ...field.bad].map((v) => v.value);
-  const waiting = (info ? suggestValues(info, rule) : []).filter(
-    ({ value }) =>
-      !placed.some((v) => sameValue(v, value)) && !field.dismissed?.includes(JSON.stringify(value))
-  );
+  const waiting = waitingValues(parsed, field, info);
   const edit = (change: (f: CaseField) => CaseField) => onChange(editField(parsed, place, change));
   const add = (group: "good" | "bad") => (values: CaseValue[]) =>
     edit((f) => values.reduce((out, value) => addValue(out, value, group), f));

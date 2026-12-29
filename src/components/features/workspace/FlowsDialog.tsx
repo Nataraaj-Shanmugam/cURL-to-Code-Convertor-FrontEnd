@@ -26,7 +26,13 @@ import type { BatchItem } from "@/types/batch";
 import type { Flow, FlowLink, FlowStep, LinkSource, StepKind } from "@/types/design";
 import { forLinks, readAnswer } from "@/lib/design/answer";
 import { answerOf, rememberAnswer } from "@/lib/design/answers";
-import { findLinks, flowIssues, linkIsSecret, looksLikeSignIn, type LinkOffer } from "@/lib/design/flows";
+import {
+  findLinks,
+  flowIssues,
+  linkIsSecret,
+  looksLikeSignIn,
+  type LinkOffer,
+} from "@/lib/design/flows";
 import { linkName, newId } from "@/lib/design/importDesign";
 import { readPath, showPath } from "@/lib/design/paths";
 import { placeLabel, placePath } from "@/lib/design/places";

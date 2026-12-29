@@ -8,6 +8,8 @@ import { expandCases, hasRows } from "./cases";
 import { requestCredentials } from "./credentials";
 import { flowIssues } from "./flows";
 import { bodyKind, listPlaces } from "./places";
+import { suiteSecrets } from "./settings";
+import { notPlaced } from "./waiting";
 import { rejectedStatus } from "./status";
 
 export type ReadyKind = "stops" | "supply" | "weak" | "data";
@@ -79,9 +81,13 @@ export function readyList(
       tab: "request",
     });
 
+  const readers = new Map(suiteSecrets(items).map((s) => [s.name, s.used.length]));
   for (const name of generated?.needs ?? []) {
     const isSetting = suiteHasSetting(items, suite, name);
-    add("supply", isSetting ? `${name}, which has no default` : `${name}, a secret`);
+    const count = readers.get(name) ?? 0;
+    const used =
+      count && items.length > 1 ? ` in ${count} ${count === 1 ? "request" : "requests"}` : "";
+    add("supply", isSetting ? `${name}, which has no default` : `${name}, a secret${used}`);
   }
   const files = new Map<string, string[]>();
   for (const item of items) {
@@ -118,6 +124,15 @@ export function readyList(
       item: vague[0]!.id,
       tab: "cases",
     });
+  for (const item of items) {
+    const waiting = notPlaced(item.parsed);
+    if (waiting)
+      add(
+        "weak",
+        `${item.name}: ${waiting} suggested ${waiting === 1 ? "value is" : "values are"} in neither group`,
+        { item: item.id, tab: "cases" }
+      );
+  }
   for (const item of items) {
     const parked = item.parsed.test_design?.parked;
     const count = parked ? parked.fields.length + parked.checks.length + parked.pinned.length : 0;

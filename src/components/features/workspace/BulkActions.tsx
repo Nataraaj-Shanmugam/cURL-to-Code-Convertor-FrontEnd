@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { Check, EyeOff, Flag, Heading, Tag, Trash2, Workflow, X } from "lucide-react";
+import { Braces, Check, EyeOff, Flag, Heading, Tag, Trash2, Workflow, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ParsedCurl } from "@/types/curl";
-import type { TestDesign } from "@/types/design";
+import type { BatchItem } from "@/types/batch";
+import type { Place, TestDesign } from "@/types/design";
+import { plainText } from "@/lib/design/sources";
 import { statusCodeError } from "@/lib/utils/codegenValidation";
-import { plural } from "./counts";
+import { MASK } from "@/lib/utils/redaction";
+import { placesOf, plural } from "./counts";
 import { useWorkspaceApi } from "./WorkspaceContext";
 
 const withDesign = (parsed: ParsedCurl, patch: Partial<TestDesign>): ParsedCurl => ({
@@ -32,7 +35,43 @@ export function readStatuses(text: string): number[] | string {
   return list.length ? list.map(Number) : "Enter a status, like 201";
 }
 
-type Form = "status" | "tag" | "header" | null;
+interface SharedValue {
+  item: string;
+  place: Place;
+  label: string;
+  shown: string;
+  requests: number;
+}
+
+/** The values of the ticked requests, the ones that most of them share first. */
+function sharedValues(items: readonly BatchItem[], ticked: ReadonlySet<string>): SharedValue[] {
+  const found = new Map<string, SharedValue & { in: Set<string> }>();
+  for (const item of items) {
+    if (!ticked.has(item.id)) continue;
+    for (const p of placesOf(item.parsed)) {
+      if (["object", "list", "file", "null"].includes(p.type) || p.json === '""') continue;
+      const value = plainText(p.json);
+      const key = `${p.label.toLowerCase()} ${value}`;
+      const known = found.get(key);
+      if (known) known.in.add(item.id);
+      else
+        found.set(key, {
+          item: item.id,
+          place: p.place,
+          label: p.label,
+          shown: p.secret ? MASK : value.length > 24 ? `${value.slice(0, 23)}…` : value,
+          requests: 1,
+          in: new Set([item.id]),
+        });
+    }
+  }
+  return [...found.values()]
+    .map(({ in: requests, ...v }) => ({ ...v, requests: requests.size }))
+    .sort((a, b) => b.requests - a.requests)
+    .slice(0, 100);
+}
+
+type Form = "status" | "tag" | "header" | "variable" | null;
 
 /** What can be done to every ticked request at once; each action is one step of undo. */
 export default function BulkActions({
@@ -88,6 +127,8 @@ export default function BulkActions({
     }
   };
 
+  const shared = form === "variable" ? sharedValues(workspace.items, ticked) : [];
+
   const allOff = workspace.items
     .filter((i) => ticked.has(i.id))
     .every((i) => i.parsed.test_design?.off);
@@ -110,6 +151,7 @@ export default function BulkActions({
             ["status", Flag, "Status"],
             ["tag", Tag, "Tag"],
             ["header", Heading, "Header"],
+            ["variable", Braces, "Variable"],
           ] as const
         ).map(([kind, Icon, label]) => (
           <Button
@@ -157,7 +199,7 @@ export default function BulkActions({
         <Button
           variant="outline"
           size="sm"
-          className="h-8 gap-1 px-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+          className="col-span-3 h-8 gap-1 px-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
           onClick={() => {
             workspace.remove(ticked);
             announce(`Deleted ${count}. Undo brings them back.`);
@@ -168,7 +210,35 @@ export default function BulkActions({
           Delete
         </Button>
       </div>
-      {form && (
+      {form === "variable" && (
+        <div className="space-y-1">
+          <label htmlFor="bulk-value" className="block text-xs">
+            Which value should come from a variable?
+          </label>
+          <select
+            id="bulk-value"
+            autoFocus
+            className="h-8 w-full rounded-md border border-input bg-background px-1 text-xs"
+            value=""
+            onChange={(e) => {
+              const pick = shared[Number(e.target.value)];
+              if (!pick) return;
+              show(null);
+              open({ kind: "source", item: pick.item, place: pick.place, among: [...ticked] });
+            }}
+          >
+            <option value="">
+              {shared.length ? "Choose a value" : "These requests have no values"}
+            </option>
+            {shared.map((v, i) => (
+              <option key={`${v.item} ${v.place}`} value={i}>
+                {v.label} = {v.shown} ({plural(v.requests, "request")})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {form && form !== "variable" && (
         <form
           className="space-y-1.5"
           onSubmit={(e) => {

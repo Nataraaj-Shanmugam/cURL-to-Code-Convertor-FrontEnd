@@ -23,6 +23,7 @@ import { nameSecrets } from "@/lib/design/secretNames";
 import { variableProblem } from "@/lib/design/settings";
 import {
   UNIQUE_NAMES,
+  digitsIn,
   plainText,
   sameValues,
   suggestUnique,
@@ -35,14 +36,22 @@ import { useWorkspaceApi } from "./WorkspaceContext";
 
 type Kind = Source["kind"];
 
+const keyOf = (at: { item: string; place: Place }) => `${at.item} ${at.place}`;
+
+/** What fits a field that holds a number. */
+const NUMERIC: readonly UniqueKind[] = ["digits", "epoch", "seconds"];
+
 /** Where the test gets one value from, and the other places that hold the same one. */
 export default function SourceDialog({
   item: itemId,
   place,
+  among,
   onOpenChange,
 }: {
   item: string;
   place: Place;
+  /** The requests ticked in the list, when the dialog was opened for them. */
+  among?: readonly string[];
   onOpenChange: (open: boolean) => void;
 }) {
   const { workspace, announce, goTo } = useWorkspaceApi()!;
@@ -65,24 +74,29 @@ export default function SourceDialog({
     current && "name" in current ? current.name : (usual ?? settingName(label))
   );
   const [required, setRequired] = useState(current?.kind === "setting" && !!current.required);
-  const [unique, setUnique] = useState<Extract<Source, { kind: "unique" }>>(
-    current?.kind === "unique"
-      ? current
-      : (suggested ?? { kind: "unique", make: "text", prefix: "test-" })
-  );
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const [unique, setUnique] = useState<Extract<Source, { kind: "unique" }>>(() => {
+    const given = current?.kind === "unique" ? current : suggested;
+    // Text in a number's place would break the body.
+    if (info?.type === "number")
+      return given && NUMERIC.includes(given.make)
+        ? given
+        : { kind: "unique", make: "digits", length: digitsIn(info.json) };
+    return given ?? { kind: "unique", make: "text", prefix: "test-" };
+  });
   const [attempted, setAttempted] = useState(false);
 
   const same = useMemo(
     () => (info ? sameValues(workspace.items, { item: itemId, place }, info.json) : []),
     [workspace.items, itemId, place, info]
   );
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(
+    () => new Set(among ? same.filter((s) => !among.includes(s.item)).map(keyOf) : [])
+  );
   if (!item || !info) return null;
 
   const shared = kind === "setting" || kind === "secret";
   const problem = shared ? variableProblem(name) : null;
-  const key = (at: { item: string; place: Place }) => `${at.item} ${at.place}`;
-  const others = shared ? same.filter((s) => !skipped.has(key(s))) : [];
+  const others = shared ? same.filter((s) => !skipped.has(keyOf(s))) : [];
   const value = plainText(info.json);
   const requests = new Set(same.map((s) => s.item)).size;
   const varied = isVaried(item.parsed, place);
@@ -246,16 +260,16 @@ export default function SourceDialog({
                   <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border bg-background p-2">
                     {same.map((s) => (
                       <label
-                        key={key(s)}
+                        key={keyOf(s)}
                         className="flex cursor-pointer items-center gap-2 text-xs"
                       >
                         <Checkbox
-                          checked={!skipped.has(key(s))}
+                          checked={!skipped.has(keyOf(s))}
                           onCheckedChange={(c) =>
                             setSkipped((prev) => {
                               const next = new Set(prev);
-                              if (c) next.delete(key(s));
-                              else next.add(key(s));
+                              if (c) next.delete(keyOf(s));
+                              else next.add(keyOf(s));
                               return next;
                             })
                           }
@@ -314,7 +328,7 @@ function UniqueForm({
   number: boolean;
 }) {
   const kinds = (Object.keys(UNIQUE_NAMES) as UniqueKind[]).filter(
-    (k) => !number || k === "digits" || k === "epoch" || k === "seconds"
+    (k) => !number || NUMERIC.includes(k)
   );
   const make = kinds.includes(value.make) ? value.make : "digits";
   const whole = (text: string) => {

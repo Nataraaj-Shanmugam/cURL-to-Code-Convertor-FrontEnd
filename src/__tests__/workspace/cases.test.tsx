@@ -155,10 +155,48 @@ describe("Data cases", () => {
     );
     expect(JSON.stringify(cases(world).pinned.map((r) => r.set))).toContain("AU");
 
+    // The focus goes along with the row that was pasted over.
+    await waitFor(() => expect(document.activeElement?.matches("[data-cell]")).toBe(true));
     await world.user.keyboard("{End}{Enter}");
     const status = within(table).getByRole("textbox", { name: "Expected status" });
     await world.user.type(status, "201{Enter}");
     expect(cases(world).pinned.some((r) => r.expected?.join() === "201")).toBe(true);
+  });
+
+  it("digits in a text field are edited without quotes, and quotes say text in a number field", async () => {
+    const world = await openCases(
+      `curl https://a.io -H 'Content-Type: application/json' -d '{"phone":"98450","amount":1}'`,
+      {
+        cases: {
+          fields: [
+            { place: "/phone", good: [{ value: { json: '"98451"' } }], bad: [] },
+            { place: "/amount", good: [{ value: { json: '"12"' } }], bad: [] },
+          ],
+          combine: "each",
+          rules: [],
+          pinned: [],
+          deleted: [],
+        },
+      }
+    );
+    const table = await grid();
+    const cell = (r: number, c: number) =>
+      table.querySelector<HTMLElement>(`[data-cell="${r}-${c}"]`)!;
+    expect(cell(0, 1)).toHaveTextContent(/^98450$/);
+    expect(cell(1, 1)).toHaveTextContent(/^98451$/);
+    expect(cell(1, 2)).toHaveTextContent(/^"12"$/);
+    const edit = async (r: number, c: number, text: string) => {
+      await world.user.dblClick(cell(r, c));
+      const box = within(table).getByRole("textbox");
+      await world.user.clear(box);
+      await world.user.type(box, `${text}{Enter}`);
+    };
+    await edit(1, 1, "98452");
+    const sets = () => JSON.stringify(cases(world).pinned.map((r) => r.set));
+    expect(sets()).toContain(JSON.stringify({ place: "/phone", value: { json: '"98452"' } }));
+    const at = [0, 1, 2].find((r) => cell(r, 2)?.textContent === '"12"')!;
+    await edit(at, 2, '"13"');
+    expect(sets()).toContain(JSON.stringify({ place: "/amount", value: { json: '"13"' } }));
   });
 
   it("rows can be renamed, kept, copied, deleted and brought back", async () => {

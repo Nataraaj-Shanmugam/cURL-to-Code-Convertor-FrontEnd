@@ -228,7 +228,7 @@ export default function CompareDialog({ onOpenChange }: { onOpenChange: (open: b
                           {c.kind === "changed" && c.path && <li>The address is now {c.path}</li>}
                           {c.fields.map((f) => (
                             <li
-                              key={`${f.kind}${f.place}`}
+                              key={f.kind === "body" ? "body" : `${f.kind}${f.place}`}
                               className="flex flex-wrap items-center gap-2"
                             >
                               {f.kind === "gone" && f.renamedTo ? (

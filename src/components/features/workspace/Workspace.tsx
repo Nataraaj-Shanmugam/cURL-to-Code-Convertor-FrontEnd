@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, ListOrdered, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import EditorShell from "@/components/layout/EditorShell";
@@ -58,8 +58,6 @@ export interface WorkspaceProps {
   /** The Generate settings, as a file or the last run left them. */
   settings: Record<string, unknown> | null;
   onSettings: (settings: Record<string, unknown> | null) => void;
-  /** The suite came from a file of a newer version of the app. */
-  newer?: boolean;
   persistence?: PersistenceNote;
   /** Above the list: commands that could not be read. */
   banner?: ReactNode;
@@ -76,7 +74,6 @@ export default function Workspace({
   workspace,
   settings,
   onSettings: setSettings,
-  newer = false,
   persistence,
   banner,
   loading,
@@ -93,6 +90,7 @@ export default function Workspace({
   const [note, setNote] = useState({ text: "", n: 0 });
   const [operations, setOperations] = useState<SpecOperation[] | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [unfolded, setUnfolded] = useState(false);
   const lastTicked = useRef<string | null>(null);
 
   const announce = useCallback((text: string) => setNote((p) => ({ text, n: p.n + 1 })), []);
@@ -191,6 +189,7 @@ export default function Workspace({
     addIncoming(readCommands(curls.map((curl, i) => ({ curl, from: requests[i] }))));
     if (environment) setSuite((s) => withEnvironment(s, environment));
   };
+  const [files, setFiles] = useState(0);
   const openFile = ({
     items: next,
     suite: nextSuite,
@@ -198,6 +197,8 @@ export default function Workspace({
   }: SuiteFileContent) => {
     workspace.open({ items: next, suite: nextSuite });
     setSettings(nextSettings);
+    // The Generate dialog keeps what it was last given, so it starts again with the file's settings.
+    setFiles((n) => n + 1);
     toast.success(`Opened ${nextSuite.name || "the suite"}`, {
       action: { label: "Undo", onClick: undo },
     });
@@ -246,7 +247,8 @@ export default function Workspace({
 
   const editors = items.map((item) =>
     visited.has(item.id) || item.id === selectedId ? (
-      <div key={item.id} hidden={item.id !== selectedId}>
+      // An opened file starts every editor again, also when it holds the same requests.
+      <div key={`${files} ${item.id}`} hidden={item.id !== selectedId}>
         <Suspense fallback={item.id === selectedId ? loading : null}>
           <SuiteEditor
             id={item.id}
@@ -313,7 +315,7 @@ export default function Workspace({
                     Back to Playground
                   </Button>
                 </div>
-                {/* Small screens: pick the request from a native select and remove it with a visible button. */}
+                {/* Small screens: a native select picks the request, and a button unfolds the list to work on it. */}
                 <div className="flex items-center gap-2 px-3 py-2 md:hidden">
                   <label htmlFor="batch-request-select" className="sr-only">
                     Request
@@ -343,12 +345,25 @@ export default function Workspace({
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   )}
+                  <Button
+                    type="button"
+                    variant={unfolded ? "default" : "outline"}
+                    size="icon"
+                    className="h-10 w-10 shrink-0"
+                    aria-expanded={unfolded}
+                    aria-controls="request-list"
+                    aria-label="Arrange the requests"
+                    onClick={() => setUnfolded(!unfolded)}
+                  >
+                    <ListOrdered className="h-4 w-4" aria-hidden="true" />
+                  </Button>
                 </div>
                 <RequestList
                   ticked={ticked}
                   onTick={onTick}
                   onRemove={handleRemove}
                   incomplete={incomplete}
+                  unfolded={unfolded}
                 />
                 {ticked.size > 0 && (
                   <BulkActions ticked={ticked} onClear={() => setTicked(new Set())} />
@@ -397,16 +412,22 @@ export default function Workspace({
           <SaveSuiteDialog
             onOpenChange={close}
             settings={settings}
-            newer={newer}
+            newer={!!workspace.suite.newer}
             onSaved={() => onSaved(workspace.doc)}
           />
         )}
         {shown("headers") && <BrowserHeadersDialog onOpenChange={close} />}
         {panel?.kind === "source" && (
-          <SourceDialog onOpenChange={close} item={panel.item} place={panel.place} />
+          <SourceDialog
+            onOpenChange={close}
+            item={panel.item}
+            place={panel.place}
+            among={panel.among}
+          />
         )}
         {generateUsed && many && (
           <GenerateDialog
+            key={files}
             open={shown("generate")}
             onOpenChange={close}
             settings={settings}

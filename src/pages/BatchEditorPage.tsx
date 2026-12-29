@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, Layers } from "lucide-react";
+import { ArrowLeft, Layers, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import UnsavedChangesDialog from "@/components/features/curl/UnsavedChangesDialog";
 import EditorSkeleton from "@/components/features/workspace/EditorSkeleton";
@@ -38,7 +38,7 @@ export default function BatchEditorPage() {
     redactBatchHistoryState();
   }, [restore]);
 
-  const { newer, opened } = restore;
+  const { opened } = restore;
   const save = useCallback(
     ({ items, suite, selectedId, settings }: WorkingCopy) =>
       saveBatchCopy({
@@ -48,9 +48,8 @@ export default function BatchEditorPage() {
         ...(selectedId && { selectedId }),
         ...(settings && { settings }),
         ...(opened && { opened }),
-        ...(newer && { newer }),
       }),
-    [failures, opened, newer]
+    [failures, opened]
   );
   const { workspace, settings, setSettings, dirty, setPending, markSaved } = useWorkspacePage(
     restore,
@@ -81,10 +80,18 @@ export default function BatchEditorPage() {
         <p className="text-sm text-muted-foreground">
           Import multiple cURL commands to use the Batch Editor.
         </p>
-        <Button onClick={() => navigate("/playground")} className="gap-2">
-          <ArrowLeft className="h-4 w-4" />
-          Go to Playground
-        </Button>
+        <div className="flex flex-wrap justify-center gap-2">
+          {workspace.canUndo && (
+            <Button variant="outline" onClick={workspace.undo} className="gap-2">
+              <Undo2 className="h-4 w-4" aria-hidden="true" />
+              Bring them back
+            </Button>
+          )}
+          <Button onClick={() => navigate("/playground")} className="gap-2">
+            <ArrowLeft className="h-4 w-4" />
+            Go to Playground
+          </Button>
+        </div>
       </div>
     );
 
@@ -94,7 +101,6 @@ export default function BatchEditorPage() {
         workspace={workspace}
         settings={settings}
         onSettings={setSettings}
-        newer={newer}
         banner={banner}
         loading={<EditorSkeleton />}
         onBack={() => navigate("/playground")}

@@ -247,6 +247,46 @@ describe("files read by the import dialog", () => {
   });
 });
 
+describe("a file opened over a suite in use", () => {
+  it("its Generate settings win over the ones used before, and a newer version's file stays newer", async () => {
+    const second = CREATE.replace("/accounts", "/other");
+    const world = await openWorkspace([
+      { id: "a", curl: CREATE },
+      { id: "b", curl: second },
+    ]);
+    let generate = await openPanel("Generate");
+    choose(
+      await within(generate).findByRole("combobox", { name: /Language|Generate/ }),
+      "playwright-ts"
+    );
+    expect(world.settings()).toMatchObject({ target: "playwright-ts" });
+    fireEvent.keyDown(generate, { key: "Escape" });
+    await closed();
+    const items = ["1", "2"].map((n, i) => {
+      const curl = `curl https://b.io/${n}`;
+      return itemFromEntry({ id: n, originalCurl: curl, parsed: parseCurl(curl) }, i);
+    });
+    const file = writeSuiteFile(items, emptySuite("Saved"), { target: "python-pytest" });
+    const dialog = await openPanel("Open");
+    fireEvent.change(
+      await within(dialog).findByLabelText("File content", {}, { timeout: 15_000 }),
+      { target: { value: file.replace('"curlcraft": 1', '"curlcraft": 9') } }
+    );
+    await within(dialog).findByText(/2 requests/);
+    press("Open suite", dialog);
+    await waitFor(() => expect(world.state().suite.newer).toBe(true));
+    generate = await openPanel("Generate");
+    expect(
+      await within(generate).findByRole("combobox", { name: /Language|Generate/ })
+    ).toHaveValue("python-pytest");
+    fireEvent.keyDown(generate, { key: "Escape" });
+    await closed();
+    expect(
+      await within(await openPanel("Save")).findByText(/newer version of the app/)
+    ).toBeInTheDocument();
+  });
+});
+
 describe("comparing when it isn't clear which request is which", () => {
   it("asks, and keeps a field's cases where they are when the rename is refused", async () => {
     const world = await openWorkspace([

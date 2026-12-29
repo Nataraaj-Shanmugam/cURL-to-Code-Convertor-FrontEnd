@@ -1,0 +1,150 @@
+/** Adds, renames and removes single values of a request; the rest of it stays as it was typed. */
+import type { ParsedCurl } from "@/types/curl";
+import type { Place } from "@/types/design";
+import { locateJson, pointerKey, pointerParts } from "@/lib/codegen/bodyText";
+import { bodyText, isFormUrlencoded } from "@/lib/codegen/model";
+import { jsonLosesDigits } from "@/lib/codegen/values";
+import { setValue } from "./setValue";
+import { plainText } from "./sources";
+
+const isBody = (place: Place) => place.startsWith("/");
+const nameOf = (place: Place) => place.slice(place.indexOf(" ") + 1).replace(/#\d+$/, "");
+const kindOf = (place: Place) => place.slice(0, place.indexOf(" "));
+
+const parentOf = (place: Place) => place.slice(0, place.lastIndexOf("/"));
+
+function withBody(parsed: ParsedCurl, body: string): ParsedCurl {
+  const asObject = typeof parsed.data === "object" && parsed.data !== null;
+  return {
+    ...parsed,
+    data: asObject && !jsonLosesDigits(body) ? (JSON.parse(body) as object) : body,
+    ...(typeof parsed.data_raw === "string" && { data_raw: body }),
+  };
+}
+
+/** A place inside a list stands for the same field of every item: /lines/0/sku and /lines/1/sku. */
+function everywhere(body: string, place: Place): Place[] {
+  const spans = locateJson(body);
+  let found: Place[] = [""];
+  for (const part of place.split("/").slice(1)) {
+    found = found.flatMap((at) => {
+      const span = spans.get(at);
+      if (!/^\d+$/.test(part) || !span || body[span.start] !== "[") return [`${at}/${part}`];
+      const items: Place[] = [];
+      for (let i = 0; spans.has(`${at}/${i}`); i++) items.push(`${at}/${i}`);
+      return items;
+    });
+  }
+  return found;
+}
+
+/** Where a member of an object stands, its name included. */
+function memberStart(body: string, valueStart: number): number {
+  let i = valueStart - 1;
+  while (/[\s:]/.test(body[i]!)) i--;
+  do i--;
+  while (body[i] !== '"' || /(?:^|[^\\])(?:\\\\)*\\$/.test(body.slice(0, i)));
+  return i;
+}
+
+function dropMember(body: string, place: Place): string {
+  const span = locateJson(body).get(place);
+  if (!span) return body;
+  let start = /^\d+$/.test(pointerParts(place).pop()!) ? span.start : memberStart(body, span.start);
+  let end = span.end;
+  const after = /^\s*,/.exec(body.slice(end));
+  if (after) {
+    end += after[0].length;
+    end += /^\s*/.exec(body.slice(end))![0].length;
+  } else start = body.slice(0, start).replace(/\s*,\s*$/, "").length;
+  return body.slice(0, start) + body.slice(end);
+}
+
+function addMember(body: string, place: Place, json: string): string {
+  const spans = locateJson(body);
+  const known = spans.get(place);
+  if (known) return body.slice(0, known.start) + json + body.slice(known.end);
+  const parent = spans.get(parentOf(place));
+  if (!parent || body[parent.start] !== "{") return body;
+  const inner = body.slice(parent.start + 1, parent.end - 1);
+  const member = `${JSON.stringify(pointerParts(place).pop())}: ${json}`;
+  if (!inner.trim()) return `${body.slice(0, parent.start)}{${member}}${body.slice(parent.end)}`;
+  const text = inner.trimEnd();
+  const line = /^\s*\n\s*/.exec(inner)?.[0];
+  return (
+    body.slice(0, parent.start + 1) +
+    `${text},${line ?? " "}${member}${inner.slice(text.length)}` +
+    body.slice(parent.end - 1)
+  );
+}
+
+const without = <T>(record: Record<string, T> | undefined, name: string) =>
+  record && Object.fromEntries(Object.entries(record).filter(([key]) => key !== name));
+
+export function dropPlace(parsed: ParsedCurl, place: Place): ParsedCurl {
+  if (isBody(place)) {
+    const body = bodyText(parsed.data);
+    return withBody(parsed, everywhere(body, place).reduce(dropMember, body));
+  }
+  const name = nameOf(place);
+  switch (kindOf(place)) {
+    case "header":
+      return { ...parsed, headers: without(parsed.headers, name) };
+    case "cookie":
+      return { ...parsed, cookies: without(parsed.cookies, name) };
+    case "query":
+      return { ...parsed, query_params: without(parsed.query_params, name) };
+    case "part":
+      return {
+        ...parsed,
+        form_data: without(parsed.form_data, name),
+        form_files: without(parsed.form_files, name),
+      };
+    case "form":
+      return withBody(
+        parsed,
+        bodyText(parsed.data)
+          .split("&")
+          .filter((pair) => new URLSearchParams(pair).keys().next().value !== name)
+          .join("&")
+      );
+    default:
+      return parsed;
+  }
+}
+
+/** The value at a place that may be new; `like` is a request that has it, for a file part. */
+export function putPlace(
+  parsed: ParsedCurl,
+  place: Place,
+  json: string,
+  like?: ParsedCurl
+): ParsedCurl {
+  if (isBody(place)) {
+    const body = bodyText(parsed.data);
+    return withBody(
+      parsed,
+      everywhere(body, parentOf(place)).reduce(
+        (text, at) => addMember(text, `${at}/${pointerKey(pointerParts(place).pop()!)}`, json),
+        body
+      )
+    );
+  }
+  const name = nameOf(place);
+  switch (kindOf(place)) {
+    case "part":
+      return like?.form_files && name in like.form_files
+        ? { ...parsed, form_files: { ...parsed.form_files, [name]: like.form_files[name]! } }
+        : { ...parsed, form_data: { ...parsed.form_data, [name]: plainText(json) } };
+    case "form": {
+      if (!isFormUrlencoded(parsed)) return parsed;
+      const pair = new URLSearchParams([[name, plainText(json)]]).toString();
+      const body = bodyText(parsed.data);
+      return new URLSearchParams(body).has(name)
+        ? setValue(parsed, place, json)
+        : withBody(parsed, body ? `${body}&${pair}` : pair);
+    }
+    default:
+      return setValue(parsed, place, json);
+  }
+}

@@ -32,7 +32,7 @@ export interface World {
 export async function openWorkspace(
   given: Given[],
   suite?: SuiteDesign,
-  options: { newer?: boolean; settings?: Record<string, unknown> } = {}
+  options: { settings?: Record<string, unknown> } = {}
 ): Promise<World> {
   let state!: State;
   let settings: Record<string, unknown> | null = options.settings ?? null;
@@ -57,7 +57,6 @@ export async function openWorkspace(
         workspace={workspace}
         settings={now}
         onSettings={setNow}
-        newer={options.newer}
         loading={<p>Loading</p>}
         onBack={() => {}}
         onPendingChange={() => {}}

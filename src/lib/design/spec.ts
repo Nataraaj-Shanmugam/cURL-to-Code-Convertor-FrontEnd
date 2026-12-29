@@ -5,7 +5,7 @@
 import type { ParsedCurl } from "@/types/curl";
 import type { CaseTable, FieldRule, SpecRules } from "@/types/design";
 import type { OpenApiSpec } from "@/types/import";
-import { pointerKey } from "@/lib/codegen/bodyText";
+import { pointerKey, pointerParts } from "@/lib/codegen/bodyText";
 import {
   collectParameters,
   deref,
@@ -19,7 +19,7 @@ import {
   schemaProperties,
   type Obj,
 } from "@/lib/parsers/openApiParser";
-import { EMPTY_TABLE } from "./cases";
+import { EMPTY_TABLE, rowKey } from "./cases";
 import { requestCredentials } from "./credentials";
 import { listPlaces, type PlaceInfo } from "./places";
 import { withRule } from "./suggest";
@@ -589,4 +589,60 @@ export function coverage(
         })),
     };
   });
+}
+
+// ── bodies of several kinds ──────────────────────────────────────────────────
+
+const SAMPLES: Record<string, string> = {
+  string: '"text"',
+  integer: "1",
+  number: "1",
+  boolean: "true",
+  array: "[]",
+};
+
+/** The smallest body of one kind: its required fields, with this request's own values where they are the same. */
+function variantBody(parsed: ParsedCurl, fields: readonly FieldRule[]): string {
+  const own = new Map(listPlaces(parsed).map((p) => [p.place, p]));
+  const under = (place: string) =>
+    fields.filter((f) => {
+      const rest = f.place.slice(place.length);
+      return f.place.startsWith(`${place}/`) && !rest.slice(1).includes("/");
+    });
+  const value = (rule: FieldRule): string => {
+    const here = own.get(rule.place);
+    const allowed = !rule.enum || (!!here && rule.enum.includes(here.json));
+    const plain = rule.type !== "object" && rule.type !== "array";
+    const type = here && { text: "string", number: "number", bool: "boolean" }[here.type as string];
+    if (here && plain && allowed && (!rule.type || rule.type.replace("integer", "number") === type))
+      return here.json;
+    if (rule.type === "object" || (!rule.type && under(rule.place).length))
+      return object(rule.place);
+    return rule.example ?? rule.enum?.[0] ?? rule.min ?? SAMPLES[rule.type ?? "string"]!;
+  };
+  const object = (place: string): string =>
+    `{${under(place)
+      .filter((f) => f.required)
+      .map((f) => `${JSON.stringify(pointerParts(f.place).pop())}: ${value(f)}`)
+      .join(", ")}}`;
+  return object("");
+}
+
+/** The other kinds of body the spec allows, as rows that should work. One that is there already stays as it is. */
+export function withVariantRows(parsed: ParsedCurl): ParsedCurl {
+  const design = parsed.test_design;
+  const variants = design?.spec?.variants ?? [];
+  const table = design?.cases ?? EMPTY_TABLE;
+  const rows = variants.flatMap(({ name, fields }, i) => {
+    const title = name || `kind ${i + 1}`;
+    if (i === (design?.spec?.variant ?? 0) || table.pinned.some((r) => r.name === title)) return [];
+    const set = [{ place: "", value: { json: variantBody(parsed, fields) } }];
+    return [{ id: rowKey("good", set), name: title, group: "good" as const, set }];
+  });
+  return rows.length
+    ? {
+        ...parsed,
+        test_design: { ...design, cases: { ...table, pinned: [...table.pinned, ...rows] } },
+      }
+    : parsed;
 }

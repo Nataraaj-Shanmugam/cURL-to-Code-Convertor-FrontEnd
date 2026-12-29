@@ -24,9 +24,8 @@ export interface BatchSnapshot {
   selectedId?: string;
   /** The Generate settings of an opened file. */
   settings?: Record<string, unknown>;
-  /** The suite came from a file, which a newer version of the app may have made. */
+  /** The suite came from a file. */
   opened?: boolean;
-  newer?: boolean;
 }
 
 interface BatchRouteState {
@@ -36,7 +35,6 @@ interface BatchRouteState {
   selectedId?: unknown;
   settings?: unknown;
   opened?: unknown;
-  newer?: unknown;
   /** Set on the copy left in history.state; never on a fresh navigation payload. */
   redacted?: boolean;
   savedAt?: number;
@@ -63,7 +61,6 @@ function snapshotOf(state: BatchRouteState | null): BatchSnapshot {
     ...(typeof state?.selectedId === "string" && { selectedId: state.selectedId }),
     ...(isPlain(state?.settings) && { settings: state.settings }),
     ...(state?.opened === true && { opened: true }),
-    ...(state?.newer === true && { newer: true }),
   };
 }
 

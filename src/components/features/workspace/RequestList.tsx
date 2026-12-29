@@ -36,9 +36,17 @@ interface RequestListProps {
   onRemove: (id: string) => void;
   /** Requests with something still to fill in. */
   incomplete: ReadonlySet<string>;
+  /** On a small screen the list stands under the picker, and only when it is asked for. */
+  unfolded: boolean;
 }
 
-export default function RequestList({ ticked, onTick, onRemove, incomplete }: RequestListProps) {
+export default function RequestList({
+  ticked,
+  onTick,
+  onRemove,
+  incomplete,
+  unfolded,
+}: RequestListProps) {
   const { workspace, announce } = useWorkspaceApi()!;
   const { items, suite, selectedId, select, move, duplicate, rename, updateRequests } = workspace;
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -90,7 +98,8 @@ export default function RequestList({ ticked, onTick, onRemove, incomplete }: Re
   return (
     <ul
       ref={boxRef}
-      className="hidden md:block flex-1 min-h-0 overflow-y-auto py-1"
+      id="request-list"
+      className={`${unfolded ? "max-h-[45vh] border-t shadow-inner" : "hidden"} min-h-0 flex-1 overflow-y-auto py-1 md:block md:max-h-none md:border-t-0 md:shadow-none`}
       aria-label="Requests"
     >
       {from > 0 && <li aria-hidden="true" style={{ height: from * ROW }} />}

@@ -10,6 +10,7 @@ import { emptySuite } from "./defaults";
 import { newId } from "./importDesign";
 import { hideChosen, safeName } from "./setValue";
 import { safeSuite } from "./safeSuite";
+import { readRequest, readSuite } from "./shape";
 import { nameSecrets } from "./secretNames";
 
 export const FILE_VERSION = 1;
@@ -116,7 +117,7 @@ function withNames(parsed: ParsedCurl, names: ReadonlyMap<Place, string>): Parse
 }
 
 /** `${NAME}` of a file as the app's own mark for a value it doesn't have, wherever a name is written down. */
-function opened(request: Record<string, unknown>, names: ReadonlySet<string>): ParsedCurl {
+function opened(request: ParsedCurl, names: ReadonlySet<string>): ParsedCurl {
   const walk = (value: unknown): unknown => {
     if (typeof value === "string")
       return value.replace(/\$\{(\w+)\}/g, (whole, name: string) =>
@@ -127,9 +128,8 @@ function opened(request: Record<string, unknown>, names: ReadonlySet<string>): P
       return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v)]));
     return value;
   };
-  const { test_design, ...rest } = request;
+  const { test_design: design, ...rest } = request;
   const parsed = walk(rest) as ParsedCurl;
-  const design = test_design as ParsedCurl["test_design"];
   return {
     ...parsed,
     url: `${parsed.base_url ?? ""}${parsed.endpoint ?? ""}`,
@@ -173,7 +173,7 @@ export function writeSuiteFile(
   suite: SuiteDesign,
   settings: object | null
 ): string {
-  const { name, ...rest } = safeSuite(suite);
+  const { name, newer: _newer, ...rest } = safeSuite(suite);
   return `${tidyJson({
     curlcraft: FILE_VERSION,
     name,
@@ -234,7 +234,8 @@ export function readSuiteFile(text: string): OpenedFile {
       };
   }
   const base = emptySuite(typeof file.name === "string" ? file.name : "");
-  const suite = isObj(file.suite) ? (file.suite as Partial<SuiteDesign>) : {};
+  const suite = readSuite(file.suite) ?? {};
+  const newer = file.curlcraft > FILE_VERSION;
   const items = requests.map((entry, i) => itemOf(entry as Record<string, unknown>, i));
   const ids = new Set(items.map((item) => item.id));
   return {
@@ -244,18 +245,21 @@ export function readSuiteFile(text: string): OpenedFile {
         ...base,
         ...suite,
         name: base.name,
+        environments: suite.environments?.length ? suite.environments : base.environments,
+        badValueStatus: suite.badValueStatus?.length ? suite.badValueStatus : base.badValueStatus,
         framework: { ...base.framework, ...suite.framework },
         flows: (suite.flows ?? []).filter((f) => f.steps.every((s) => ids.has(s.item))),
+        ...(newer && { newer }),
       },
       settings: isObj(file.settings) ? file.settings : null,
-      newer: file.curlcraft > FILE_VERSION,
+      newer,
     },
   };
 }
 
 function itemOf(entry: Record<string, unknown>, index: number): BatchItem {
-  const request = entry.request as Record<string, unknown>;
-  const design = (request.test_design ?? {}) as NonNullable<ParsedCurl["test_design"]>;
+  const request = readRequest(entry.request as Record<string, unknown>);
+  const design = request.test_design ?? {};
   const names = new Set([
     ...Object.values(design.secretNames ?? {}),
     ...Object.values(design.sources ?? {}).flatMap((s) => (s.kind === "secret" ? [s.name] : [])),

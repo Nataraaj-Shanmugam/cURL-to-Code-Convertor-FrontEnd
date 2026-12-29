@@ -288,9 +288,9 @@ function CurlPlayground() {
   const pickTarget =
     isMulti && (examplesAlwaysShown || showExamples) ? exampleTarget(entries, activeId) : undefined;
 
-  const openSuite = ({ items, suite, settings, newer }: SuiteFileContent) =>
+  const openSuite = ({ items, suite, settings }: SuiteFileContent) =>
     navigate("/batch-editor", {
-      state: { items, failures: [], suite, settings, ...(newer && { newer }), opened: true },
+      state: { items, failures: [], suite, settings, opened: true },
     });
   const openExampleSuite = async () => {
     const [{ readSuiteFile }, { default: text }] = await Promise.all([

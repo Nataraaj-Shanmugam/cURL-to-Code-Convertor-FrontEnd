@@ -13,7 +13,8 @@ export type Panel =
   | { kind: "ready" }
   | { kind: "save" }
   | { kind: "headers" }
-  | { kind: "source"; item: string; place: Place }
+  /** `among`: only these requests are ticked to take the same source. */
+  | { kind: "source"; item: string; place: Place; among?: readonly string[] }
   | { kind: "generate" };
 
 export type EditorTab = "request" | "cases" | "checks";

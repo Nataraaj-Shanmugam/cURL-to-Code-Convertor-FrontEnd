@@ -302,4 +302,6 @@ export interface SuiteDesign {
   /** What the API says to a bad value. */
   badValueStatus: number[];
   framework: FrameworkForm;
+  /** Opened from a file of a newer version of the app, whose file must not be written over. Never saved in one. */
+  newer?: boolean;
 }

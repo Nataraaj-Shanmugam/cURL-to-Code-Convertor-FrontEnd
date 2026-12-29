@@ -12,7 +12,7 @@ import { MANY_ROWS, showValue } from "@/lib/design/cases";
 import { requestCredentials } from "@/lib/design/credentials";
 import { addRow, restoreRows, tableOf, withTable } from "@/lib/design/editCases";
 import { bodyKind, placePath } from "@/lib/design/places";
-import { nameSpecPath, specCases, unknownId } from "@/lib/design/spec";
+import { nameSpecPath, specCases, unknownId, withVariantRows } from "@/lib/design/spec";
 import { rejectedStatus } from "@/lib/design/status";
 import { variableProblem } from "@/lib/design/settings";
 import { Input } from "@/components/ui/input";
@@ -148,9 +148,12 @@ export default function CasesTab({ parsed, onChange }: CasesTabProps) {
             </Alert>
           )}
           {design?.spec?.variants && design.spec.variants.length > 1 && (
-            <label className="flex flex-wrap items-center gap-2 text-sm">
-              The spec allows several kinds of body. This request is
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <label htmlFor={`${headingId}-kind`}>
+                The spec allows several kinds of body. This request is
+              </label>
               <select
+                id={`${headingId}-kind`}
                 className="h-8 rounded-md border border-input bg-background px-2 text-sm"
                 value={design.spec.variant ?? 0}
                 onChange={(e) =>
@@ -169,7 +172,15 @@ export default function CasesTab({ parsed, onChange }: CasesTabProps) {
                   </option>
                 ))}
               </select>
-            </label>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={withVariantRows(parsed) === parsed}
+                onClick={() => onChange(withVariantRows(parsed))}
+              >
+                Add the other kinds as rows
+              </Button>
+            </div>
           )}
 
           <section aria-labelledby={`${headingId}-fields`} className="space-y-2">

@@ -299,6 +299,10 @@ describe("flows", () => {
     expect(link().source).toEqual({ kind: "cookie", name: "sid" });
     choose(field("Where in the answer", card), "body");
     fill(field("Path of the field", card), "data[0].id");
+    tick(/A secret/, card);
+    expect(link().secret).toBe(true);
+    tick(/A secret/, card);
+    expect(link().secret).toBeUndefined();
     press("Pick an entry of a list by one of its fields", card);
     fill(field("Field of the entry", card), "type");
     fill(field("Value of that field", card), "HOME");
@@ -319,8 +323,10 @@ describe("flows", () => {
     expect(link().uses).toEqual([
       { step: steps[2]!.id, place: "header Authorization", before: "Bearer " },
     ]);
-    tick(/A secret/, card);
-    expect(link().secret).toBe(true);
+    // What signs a request in is hidden whatever it is called, and there is nothing to choose.
+    const secret = within(card).getByRole("checkbox", { name: /A secret/ });
+    expect(secret).toBeChecked();
+    expect(secret).toBeDisabled();
     choose(field("Step that gives it", card), steps[3]!.id);
     expect(within(dialog).getAllByText(/runs before/).length).toBeGreaterThan(0);
     press(/^Don't use orderCode in/, card);
@@ -329,6 +335,38 @@ describe("flows", () => {
     expect(world.state().suite.flows[0]!.links).toEqual([]);
     press("New flow", dialog);
     press("Cancel", dialog);
+  });
+
+  it("one value of several ticked requests becomes a variable in them, and not in the others", async () => {
+    const same = (id: string, path: string) => ({
+      id,
+      curl: `curl https://a.io/${path} -H 'X-Channel: mobile' -H 'X-Trace: ${id}'`,
+    });
+    const world = await openWorkspace([same("a", "one"), same("b", "two"), same("c", "three")]);
+    fireEvent.click(within(rows()[0]!).getByRole("checkbox"));
+    fireEvent.click(within(rows()[1]!).getByRole("checkbox"));
+    const bulk = screen.getByRole("region", { name: "Ticked requests" });
+    press("Variable", bulk);
+    const pick = field("Which value should come from a variable?", bulk);
+    const option = within(pick).getByRole("option", { name: "X-Channel = mobile (2 requests)" });
+    choose(pick, (option as HTMLOptionElement).value);
+    const dialog = await screen.findByRole("dialog");
+    await world.user.click(within(dialog).getByRole("radio", { name: /^Setting/ }));
+    press(/^Use in 2 places/, dialog);
+    const sources = (id: string) => world.design(id).sources;
+    expect(sources("a")).toEqual({ "header X-Channel": { kind: "setting", name: "X_CHANNEL" } });
+    expect(sources("b")).toEqual(sources("a"));
+    expect(sources("c")).toBeUndefined();
+  });
+
+  it("on a small screen the list unfolds, to order, copy and tick requests", async () => {
+    await openWorkspace(ALL);
+    const list = screen.getByRole("list", { name: "Requests" });
+    expect(list).toHaveClass("hidden");
+    press("Arrange the requests");
+    expect(list).not.toHaveClass("hidden");
+    press("Arrange the requests");
+    expect(list).toHaveClass("hidden");
   });
 
   it("starts from the ticked requests of the list", async () => {
@@ -465,7 +503,7 @@ describe("saving and opening the suite as a file", () => {
   });
 
   it("a personal value the user keeps is kept, and a newer file is never written over", async () => {
-    const world = await openWorkspace([CREATE], emptySuite("O"), { newer: true });
+    const world = await openWorkspace([CREATE], { ...emptySuite("O"), newer: true });
     const dialog = await openPanel("Save file");
     expect(within(dialog).getByText(/newer version of the app/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("checkbox"));

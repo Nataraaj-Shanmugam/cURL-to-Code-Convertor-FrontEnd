@@ -10,7 +10,7 @@ import {
 import { Input } from "@/components/ui/input";
 import type { ParsedCurl } from "@/types/curl";
 import type { CaseRow, CaseValue, Place } from "@/types/design";
-import { showValue, type ExpandedCases } from "@/lib/design/cases";
+import { showIn, type ExpandedCases } from "@/lib/design/cases";
 import { cellValue, cells as readCells } from "@/lib/design/csv";
 import { addRow, deleteRows, editRow, setCell } from "@/lib/design/editCases";
 import { placePath, type PlaceInfo } from "@/lib/design/places";
@@ -28,14 +28,23 @@ interface RowsProps {
   announce: (text: string) => void;
 }
 
-const said = (value: CaseValue, secret: boolean): string =>
-  "absent" in value ? "not sent" : showValue(value, secret);
+const said = (value: CaseValue, info: PlaceInfo | undefined): string =>
+  "absent" in value ? "not sent" : showIn(value, info?.type, !!info?.secret);
 
 /** What a cell's text means when it is typed or pasted in the grid. */
 function typed(text: string, info: PlaceInfo | undefined): CaseValue {
   const plain = text.trim();
   if (/^not sent$/i.test(plain)) return { absent: true };
   if (plain === "null" && info?.place.startsWith("/")) return { json: "null" };
+  // Quotes say "this is text": as a cell shows the text "12" of a number field, or an empty one.
+  if (/^"(?:[^"\\]|\\.)*"$/.test(plain)) {
+    try {
+      JSON.parse(plain);
+      return { json: plain };
+    } catch {
+      // Not JSON's quotes: it is the text itself.
+    }
+  }
   return cellValue(plain, info);
 }
 
@@ -110,8 +119,8 @@ export function AcceptedRows({ parsed, rows, onChange, announce }: RowsProps) {
     if (column === last) return row.expected?.join(", ") ?? "";
     const { place, info } = columns[column - 1]!;
     const value = valueOf(row, place);
-    if (value) return said(value, !!info?.secret);
-    return info && !info.secret ? showValue({ json: info.json }) : info ? "•••" : "not sent";
+    if (value) return said(value, info);
+    return info && !info.secret ? said({ json: info.json }, info) : info ? "•••" : "not sent";
   };
 
   const write = (row: CaseRow, column: number, text: string, from: ParsedCurl): ParsedCurl => {
@@ -548,9 +557,7 @@ export function RowMaker({
         <p className="font-mono text-muted-foreground">
           {set.length
             ? set
-                .map(
-                  (s) => `${placePath(s.place)}=${said(s.value, !!infoOf(parsed, s.place)?.secret)}`
-                )
+                .map((s) => `${placePath(s.place)}=${said(s.value, infoOf(parsed, s.place))}`)
                 .join(", ")
             : "as in the request"}
         </p>

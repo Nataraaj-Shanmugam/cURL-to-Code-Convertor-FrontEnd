@@ -121,16 +121,27 @@ export function uniqueExample(
   }
 }
 
+const NEW_BY_NAME = /idempotency|request.?id|correlation|trace.?id/i;
+const REFERENCE = /^(user|login).?name$|reference|(^|[^a-z])ref($|[^a-z])/i;
+
+/** As many digits as the number has, and enough to be new each time. */
+export const digitsIn = (json: string): number =>
+  Math.min(15, Math.max(6, json.replace(/\D/g, "").length));
+
 /** What a value looks like it should be made as, or null when nothing speaks for making it new. */
 export function suggestUnique(info: PlaceInfo): Extract<Source, { kind: "unique" }> | null {
   if (info.type !== "text" && info.type !== "number") return null;
   const text = plainText(info.json);
+  // Only digits fit where a number stands.
+  if (info.type === "number")
+    return NEW_BY_NAME.test(info.label) || REFERENCE.test(info.label)
+      ? { kind: "unique", make: "digits", length: digitsIn(info.json) }
+      : null;
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text))
     return { kind: "unique", make: "uuid" };
   if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(text)) return { kind: "unique", make: "email" };
-  if (/idempotency|request.?id|correlation|trace.?id/i.test(info.label))
-    return { kind: "unique", make: "uuid" };
-  if (/^(user|login).?name$|reference|(^|[^a-z])ref($|[^a-z])/i.test(info.label))
+  if (NEW_BY_NAME.test(info.label)) return { kind: "unique", make: "uuid" };
+  if (REFERENCE.test(info.label))
     return /^\d+$/.test(text)
       ? { kind: "unique", make: "digits", length: text.length }
       : { kind: "unique", make: "text", prefix: /^[A-Za-z]+[-_]?/.exec(text)?.[0] ?? "test-" };

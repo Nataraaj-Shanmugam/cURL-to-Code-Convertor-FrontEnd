@@ -88,6 +88,15 @@ export function showValue(value: CaseValue, secret = false): string {
     : text;
 }
 
+/** A value in a cell of a field that holds text: digits need no quotes there, only what would read as nothing does. */
+export function showIn(value: CaseValue, type: string | undefined, secret = false): string {
+  if (!secret && type === "text" && "json" in value && value.json.startsWith('"')) {
+    const text = JSON.parse(value.json) as string;
+    return text.trim() === "" || /^(null|not sent)$|^"/i.test(text) ? value.json : text;
+  }
+  return showValue(value, secret);
+}
+
 const testHolds = (test: RuleTest, value: CaseValue): boolean =>
   "values" in test
     ? test.values.some((v) => sameValue(v, value))

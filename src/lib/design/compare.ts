@@ -1,18 +1,21 @@
 /** What a new version of the API changes in a suite: its requests matched up, field by field, with what each touches. */
 import type { ParsedCurl } from "@/types/curl";
-import type { CaseField, Place, SuiteDesign } from "@/types/design";
+import type { CaseField, Place, SpecRules, SuiteDesign } from "@/types/design";
 import type { BatchItem } from "@/types/batch";
-import { matchOperation, type SpecOperation } from "./spec";
+import { matchOperation, nameSpecPath, type SpecOperation } from "./spec";
 import { EMPTY_TABLE } from "./cases";
 import { newId } from "./importDesign";
 import { parkMissing, renameInFlow, renamePlace, touches } from "./moves";
-import { listPlaces, placePath, type PlaceInfo } from "./places";
+import { dropPlace, putPlace } from "./editRequest";
+import { bodyKind, listPlaces, placePath, type PlaceInfo } from "./places";
 
 export type FieldChange =
   | { kind: "gone"; place: Place; cases: number; checks: number; renamedTo?: Place }
   | { kind: "new"; place: Place; required: boolean }
   | { kind: "type"; place: Place; from: string; to: string }
-  | { kind: "value"; place: Place };
+  | { kind: "value"; place: Place }
+  /** Another kind of body altogether, with nothing in it to name. */
+  | { kind: "body" };
 
 export type RequestChange =
   | { kind: "same"; item: string; name: string }
@@ -70,9 +73,19 @@ export function compareSuites(
   const changes: RequestChange[] = [];
   const pairs: Array<{ item: BatchItem; next: Incoming }> = [];
   const open: BatchItem[] = [];
+  const all = incoming.map((_, i) => i);
+  const alike = (item: BatchItem, among: readonly number[]) => {
+    const operations = among.flatMap((i) => {
+      const rules = incoming[i]!.parsed.test_design?.spec;
+      return rules?.operation ? [{ ...operationOf(rules), index: i }] : [];
+    });
+    // A spec says which part of an address is a variable: /accounts/{id} is /accounts/acc-778 here.
+    const own = operations.length ? matchOperation(item.parsed, operations) : null;
+    if (own) return [(own as (typeof operations)[number]).index];
+    return among.filter((i) => pattern(incoming[i]!.parsed) === pattern(item.parsed));
+  };
   for (const item of items) {
-    const key = pattern(item.parsed);
-    const fits = left.filter((i) => pattern(incoming[i]!.parsed) === key);
+    const fits = alike(item, left);
     const named = fits.filter((i) => incoming[i]!.name === item.name);
     const pick = named.length === 1 ? named[0] : fits.length === 1 ? fits[0] : undefined;
     if (pick !== undefined) {
@@ -81,8 +94,9 @@ export function compareSuites(
     } else open.push(item);
   }
   for (const item of open) {
-    const fits = left.filter((i) => pattern(incoming[i]!.parsed) === pattern(item.parsed));
-    // Several alike in the same number and order on both sides: the order decides.
+    const free = alike(item, left);
+    // A request that is in the suite twice, say with other data, is compared with the same new one.
+    const fits = free.length ? free : alike(item, all);
     const byName = left.filter(
       (i) => incoming[i]!.name === item.name && incoming[i]!.parsed.method === item.parsed.method
     );
@@ -93,7 +107,10 @@ export function compareSuites(
         name: item.name,
         options: fits.map((index) => ({ name: incoming[index]!.name, index })),
       });
-    else if (byName.length === 1) {
+    else if (fits.length === 1) {
+      pairs.push({ item, next: incoming[fits[0]!]! });
+      if (free.length) take(fits[0]!);
+    } else if (byName.length === 1) {
       pairs.push({ item, next: incoming[byName[0]!]! });
       take(byName[0]!);
     } else changes.push({ kind: "gone", item: item.id, name: item.name });
@@ -132,21 +149,107 @@ export function compareSuites(
   };
 }
 
+/** A spec says what an API takes, not what this request sends: its values and hosts are only samples. */
+const isSpec = (parsed: ParsedCurl): boolean => !!parsed.test_design?.spec?.operation;
+
+const operationOf = (rules: SpecRules): SpecOperation => {
+  const [method = "", path = ""] = rules.operation.split(" ");
+  return { name: rules.operation, method, path, rules };
+};
+
+/** Both sides with the variable parts of the address named: by the spec, then by this suite. */
+function aligned(own: ParsedCurl, given: ParsedCurl): { own: ParsedCurl; next: ParsedCurl } {
+  const spec = given.test_design?.spec;
+  if (!spec?.operation) return { own, next: withOwnNames(given, own) };
+  const named = nameSpecPath(given, spec.operation);
+  const { pathValues: _sample, ...design } = named.test_design ?? {};
+  const next = { ...named, test_design: design };
+  const mine = matchOperation(own, [operationOf(spec)]) ? nameSpecPath(own, spec.operation) : own;
+  return { own: mine, next: withOwnNames(next, mine) };
+}
+
+const varOf = (part: string): string | null => /^\{([^{}]+)\}$/.exec(part)?.[1] ?? null;
+
+/**
+ * The new address with the names this suite gave to its variable parts: /users/{userId} here and /users/{id} there
+ * are the same part, and so are cases, checks and links of it.
+ */
+export function withOwnNames(next: ParsedCurl, own: ParsedCurl): ParsedCurl {
+  const mine = parts(own);
+  const theirs = parts(next);
+  const slots = (list: readonly string[]) => list.flatMap((p, i) => (isId(p) ? [i] : []));
+  const [a, b] = [slots(mine), slots(theirs)];
+  const used = new Set<number>();
+  const partner = (at: number): number | undefined => {
+    const name = varOf(theirs[at]!);
+    const free = a.filter((i) => !used.has(i));
+    return (
+      free.find((i) => name !== null && varOf(mine[i]!) === name) ??
+      free.find((i) => mine[i - 1] === theirs[at - 1]) ??
+      (a.length === b.length ? a[b.indexOf(at)] : undefined)
+    );
+  };
+  const values: Record<string, string> = {};
+  const given = next.test_design?.pathValues ?? {};
+  const out = theirs.map((part, i) => {
+    if (!isId(part)) return part;
+    const at = partner(i);
+    if (at === undefined || used.has(at)) return part;
+    used.add(at);
+    const theirName = varOf(part);
+    const name = varOf(mine[at]!);
+    const value = theirName ? (given[theirName] ?? "") : decodeURIComponent(part);
+    if (name) {
+      if (value) values[name] = value;
+      return mine[at]!;
+    }
+    // A plain ID here stays one.
+    return theirName ? (value ? encodeURIComponent(value) : mine[at]!) : part;
+  });
+  const names = out.flatMap((p) => varOf(p) ?? []);
+  for (const name of names) if (given[name] && !(name in values)) values[name] = given[name]!;
+  const template = `/${out.join("/")}`;
+  const { path_template: _t, path_parameters: _p, ...rest } = next;
+  const { pathValues: _v, ...design } = next.test_design ?? {};
+  return {
+    ...rest,
+    endpoint: `/${out
+      .map((p) => {
+        const name = varOf(p);
+        return name && values[name] ? encodeURIComponent(values[name]!) : p;
+      })
+      .join("/")}`,
+    ...(names.length && { path_template: template, path_parameters: names }),
+    test_design: { ...design, ...(names.length && { pathValues: values }) },
+  };
+}
+
 export function compareRequest(
   item: BatchItem,
-  next: ParsedCurl,
+  given: ParsedCurl,
   versionKnown = false
 ): RequestChange {
-  const before = listPlaces(item.parsed);
+  const { own, next } = aligned(item.parsed, given);
+  const fromSpec = isSpec(next);
+  const documented = new Set(own.test_design?.spec?.fields.map((f) => f.place));
+  const before = listPlaces(own);
   const after = listPlaces(next);
   const now = new Map(after.map((p) => [p.place, p]));
   const then = new Map(before.map((p) => [p.place, p]));
-  const design = item.parsed.test_design;
+  const design = own.test_design;
   const spec = next.test_design?.spec;
   const required = new Set((spec?.fields ?? []).filter((f) => f.required).map((f) => f.place));
-  const isPart = (p: PlaceInfo) => p.place !== "" && !/\/\d+(\/|$)/.test(p.place);
-  const gone = before.filter((p) => isPart(p) && !now.has(p.place));
-  const come = after.filter((p) => isPart(p) && !then.has(p.place));
+  // The first item of a list speaks for all of them; how many there are is data.
+  const isPart = (p: PlaceInfo) =>
+    p.place !== "" && !(p.place.startsWith("/") && /\/([1-9]\d*)(\/|$)|\/0$/.test(p.place));
+  // A spec seldom lists every header: one it never listed isn't gone.
+  const leaves = (p: PlaceInfo) =>
+    !fromSpec || !/^(header|cookie) /.test(p.place) || documented.has(p.place);
+  const comes = (p: PlaceInfo) =>
+    !fromSpec || !/^(header|cookie) /.test(p.place) || required.has(p.place);
+  const otherBody = bodyKind(own) !== bodyKind(next) || then.get("")?.type !== now.get("")?.type;
+  const gone = before.filter((p) => isPart(p) && !now.has(p.place) && leaves(p));
+  const come = after.filter((p) => isPart(p) && !then.has(p.place) && comes(p));
   const fields: FieldChange[] = [];
   const top = (list: PlaceInfo[]) =>
     list.filter((p) => !list.some((o) => o !== p && p.place.startsWith(`${o.place}/`)));
@@ -177,18 +280,26 @@ export function compareRequest(
     if (!c || !isPart(p)) continue;
     if (c.type !== p.type && p.type !== "null" && c.type !== "null")
       fields.push({ kind: "type", place: p.place, from: p.type, to: c.type });
-    else if (c.type !== "object" && c.type !== "list" && c.json !== p.json && !p.secret) {
+    else if (
+      !fromSpec &&
+      c.type !== "object" &&
+      c.type !== "list" &&
+      c.json !== p.json &&
+      !(c.kind === "path" && c.json === `""`) &&
+      !p.secret &&
+      !c.secret
+    ) {
       fields.push({ kind: "value", place: p.place });
       values++;
     }
   }
   const real = fields.length - values;
   const path =
-    item.parsed.method !== next.method ||
-    fixedPath(item.parsed, versionKnown) !== fixedPath(next, versionKnown)
+    own.method !== next.method || fixedPath(own, versionKnown) !== fixedPath(next, versionKnown)
       ? `${next.method} ${next.path_template || next.endpoint}`
       : undefined;
-  if (real || path)
+  if (otherBody && !real) fields.push({ kind: "body" });
+  if (real || path || otherBody)
     return { kind: "changed", item: item.id, name: item.name, next, fields, ...(path && { path }) };
   if (values) return { kind: "values", item: item.id, name: item.name, next, fields };
   return { kind: "same", item: item.id, name: item.name };
@@ -213,6 +324,7 @@ export function matchSpec(
 }
 
 export const describeField = (change: FieldChange): string => {
+  if (change.kind === "body") return "The body is of another kind";
   const name = placePath(change.place);
   switch (change.kind) {
     case "gone": {
@@ -263,7 +375,10 @@ export function applyComparison(
     const change = byItem.get(item.id);
     const kept = accepted.update.get(item.id);
     if (!kept || !change || (change.kind !== "changed" && change.kind !== "values")) return item;
-    let design = item.parsed.test_design ?? {};
+    const { next } = change;
+    const { own } = aligned(item.parsed, next);
+    let parsed = updated(own, next, change, kept);
+    let design = own.test_design ?? {};
     for (const field of change.fields) {
       if (field.kind !== "gone" || !field.renamedTo || !kept.has(field.place)) continue;
       design = renamePlace(design, field.place, field.renamedTo);
@@ -276,10 +391,15 @@ export function applyComparison(
         )
       );
     }
-    const after = listPlaces(change.next).map((p) => p.place);
-    const here = new Set(after);
+    const pathValues = parsed.test_design?.pathValues;
+    design = {
+      ...design,
+      ...(pathValues ? { pathValues: { ...design.pathValues, ...pathValues } } : {}),
+    };
+    parsed = { ...parsed, test_design: design };
+    const here = new Set(listPlaces(parsed).map((p) => p.place));
     const gone = new Set(
-      listPlaces(item.parsed)
+      listPlaces(own)
         .map((p) => p.place)
         .filter((p) => !here.has(p))
     );
@@ -302,20 +422,9 @@ export function applyComparison(
         },
       };
     }
-    const spec = change.next.test_design?.spec;
-    return {
-      ...item,
-      parsed: {
-        // Path values the user named stay named when the new address has none of its own.
-        ...change.next,
-        test_design: {
-          ...design,
-          ...(spec && { spec }),
-          pathValues: { ...design.pathValues, ...change.next.test_design?.pathValues },
-        },
-      },
-      baseline: change.next,
-    };
+    const spec = next.test_design?.spec;
+    parsed = { ...parsed, test_design: { ...design, ...(spec && { spec }) } };
+    return { ...item, parsed, baseline: parsed };
   });
   comparison.changes.forEach((change, i) => {
     if (change.kind !== "added" || !accepted.add.has(i)) return;
@@ -336,6 +445,83 @@ export function applyComparison(
     },
   };
 }
+
+/**
+ * The user's own request with the differences that were shown, and nothing else: its host, its sign-in and its other
+ * values stay as they are.
+ */
+function updated(
+  own: ParsedCurl,
+  next: ParsedCurl,
+  change: Extract<RequestChange, { fields: FieldChange[] }>,
+  kept: ReadonlySet<Place>
+): ParsedCurl {
+  const fromSpec = isSpec(next);
+  const mine = new Map(listPlaces(own).map((p) => [p.place, p]));
+  const theirs = new Map(listPlaces(next).map((p) => [p.place, p]));
+  let out: ParsedCurl = own;
+  if (bodyKind(own) !== bodyKind(next) || mine.get("")?.type !== theirs.get("")?.type) {
+    const type = Object.entries(next.headers ?? {}).filter(([n]) => /^content-type$/i.test(n));
+    const headers = Object.entries(own.headers ?? {}).filter(([n]) => !/^content-type$/i.test(n));
+    const body = Object.fromEntries(
+      BODY_FIELDS.flatMap((key) => (next[key] === undefined ? [] : [[key, next[key]]]))
+    );
+    out = Object.fromEntries(
+      Object.entries(own).filter(([key]) => !(BODY_FIELDS as readonly string[]).includes(key))
+    ) as unknown as ParsedCurl;
+    out = { ...out, ...body, headers: Object.fromEntries([...headers, ...type]) };
+  }
+  if (own.method !== next.method || fixedPath(own, false) !== fixedPath(next, false)) {
+    const { path_template: _t, path_parameters: _p, ...rest } = out;
+    const names = (next.path_parameters ?? []).map(String);
+    const known = own.test_design?.pathValues ?? {};
+    const given = next.test_design?.pathValues ?? {};
+    const pathValues = Object.fromEntries(
+      names.flatMap((n) => (known[n] || given[n] ? [[n, (known[n] || given[n])!]] : []))
+    );
+    out = {
+      ...rest,
+      method: next.method,
+      endpoint: (next.path_template ?? next.endpoint ?? "/").replace(
+        /\{([^{}]+)\}/g,
+        (whole, name: string) => (pathValues[name] ? encodeURIComponent(pathValues[name]) : whole)
+      ),
+      ...(names.length && { path_template: next.path_template, path_parameters: names }),
+      test_design: { ...own.test_design, pathValues },
+    };
+  }
+  for (const field of change.fields) {
+    if (field.kind === "body") continue;
+    const { place } = field;
+    if (field.kind === "gone") {
+      const value = mine.get(place)?.json;
+      out = dropPlace(out, place);
+      if (field.renamedTo && kept.has(place) && value !== undefined)
+        out = putPlace(out, field.renamedTo, value, next);
+    } else if (field.kind !== "new" || !fromSpec || field.required) {
+      const value = theirs.get(place)?.json;
+      if (value !== undefined && !(field.kind === "new" && has(out, place)))
+        out = putPlace(out, place, value, next);
+    }
+  }
+  const url = `${out.base_url ?? ""}${out.endpoint ?? ""}`;
+  return { ...out, ...(typeof out.url === "string" && { url }) };
+}
+
+const has = (parsed: ParsedCurl, place: Place) => listPlaces(parsed).some((p) => p.place === place);
+
+const BODY_FIELDS = [
+  "data",
+  "data_raw",
+  "data_type",
+  "form_data",
+  "form_data_types",
+  "form_data_literal",
+  "form_files",
+  "form_file_types",
+  "data_binary_files",
+  "data_file",
+] as const satisfies ReadonlyArray<keyof ParsedCurl>;
 
 /** A flow without the steps of requests that are gone, and without the links that needed them. */
 export function withoutItems(
