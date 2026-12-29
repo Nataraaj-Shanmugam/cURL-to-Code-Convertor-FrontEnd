@@ -54,11 +54,11 @@ try {
     }
   }
   if (mode === 'stress' || mode === 'all') {
-    for (const name of [...Object.keys(SCENARIOS), 'batch25']) {
+    for (const name of [...Object.keys(SCENARIOS), 'batch25', 'batch200']) {
       if (names.length && !names.includes(name)) continue;
       const runs = [];
       for (let i = 0; i < STRESS_RUNS; i++) {
-        runs.push(name === 'batch25' ? await stressBatch(browser, CFG) : await stressSingle(browser, name, CFG));
+        runs.push(name.startsWith('batch') ? await stressBatch(browser, CFG, undefined, Number(name.slice(5))) : await stressSingle(browser, name, CFG));
         if (runs.at(-1).fatal) break;
       }
       results.stress[name] = aggregate(runs);

@@ -140,6 +140,32 @@ test.describe("The workspace", () => {
     expect(all).toContain("signInToken");
     expect(all).not.toContain("[REDACTED]");
   });
+
+  test("WSP-07 two hundred requests: only the rows in view are drawn, and a choice shows at once", async ({
+    mockPage: page,
+  }) => {
+    test.setTimeout(60_000);
+    const curls = Array.from(
+      { length: 200 },
+      (_, i) =>
+        `curl -X POST "https://bank.example.com/items/${i}" -H "Content-Type: application/json" -d '{"id":${i}}'`
+    );
+    await page.goto("/playground");
+    await page.getByRole("textbox", { name: "cURL command" }).fill(curls.join("\n\n"));
+    await page.getByRole("button", { name: /^Parse/ }).click();
+    const rows = requests(page).getByRole("listitem");
+    await expect(rows.first()).toHaveAttribute("aria-setsize", "200");
+    expect(await rows.count()).toBeLessThan(60);
+    const started = Date.now();
+    await rows.nth(5).getByRole("button").first().click();
+    await expect(page.locator("main")).toContainText("/items/5");
+    // Generous for a busy build machine; the performance check measures it properly.
+    expect(Date.now() - started).toBeLessThan(3000);
+    await requests(page).evaluate((list) => (list.scrollTop = list.scrollHeight));
+    await expect(requests(page).getByText("/items/199")).toBeVisible();
+    const { files } = await project(page, "python-pytest");
+    expect([...files.values()].join("\n")).toContain("/items/199");
+  });
 });
 
 test.describe("Where values come from", () => {

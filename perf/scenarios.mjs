@@ -136,32 +136,36 @@ export async function stressSingle(browser, name, cfg, phase) {
   return m;
 }
 
-export async function stressBatch(browser, cfg, phase) {
+/** `size` requests: up to 25 are typed a box each, as a person would; more are pasted together into the first box. */
+export async function stressBatch(browser, cfg, phase, size = BATCH_SIZE) {
   const { page, cdp, context, backendCalls } = await newPage(browser, { cpuThrottle: cfg.cpuThrottle });
   const m = {};
   const userPhase = phase ?? ((_n, f) => f());
   const ph = (n, f) => userPhase(n, f, { cdp, page });
   try {
     await page.goto(`${ORIGIN}/playground`, { waitUntil: 'load' });
-    for (let i = 1; i < BATCH_SIZE; i++) await page.getByText('Add another cURL').click();
     const boxes = page.locator('textarea');
-    await boxes.nth(BATCH_SIZE - 1).waitFor();
-    for (let i = 0; i < BATCH_SIZE; i++) await boxes.nth(i).fill(batchCurl(i));
-    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /Parse All \(25\)/.test(b.textContent) && !b.disabled));
+    if (size > BATCH_SIZE) await boxes.first().fill(Array.from({ length: size }, (_, i) => batchCurl(i)).join('\n\n'));
+    else {
+      for (let i = 1; i < size; i++) await page.getByText('Add another cURL').click();
+      await boxes.nth(size - 1).waitFor();
+      for (let i = 0; i < size; i++) await boxes.nth(i).fill(batchCurl(i));
+    }
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /Parse (All|cURL)/.test(b.textContent) && !b.disabled));
     m.heapBefore = await heap(cdp);
-    m.parseToEditorMs = round(await ph('parse', () => page.evaluate(async () => {
+    m.parseToEditorMs = round(await ph('parse', () => page.evaluate(async (size) => {
       const t0 = performance.now();
-      [...document.querySelectorAll('button')].find((b) => /Parse All/.test(b.textContent)).click();
-      await window.__until(() => location.pathname === '/batch-editor' && document.querySelectorAll('ul[aria-label="Requests"] li').length === 25 && document.querySelector('button[title^="Generate Code"]'));
+      [...document.querySelectorAll('button')].find((b) => /Parse (All|cURL)/.test(b.textContent)).click();
+      await window.__until(() => location.pathname === '/batch-editor' && document.querySelector(`ul[aria-label="Requests"] li[aria-setsize="${size}"]`) && document.querySelector('button[title^="Generate Code"]'));
       await window.__paint();
       return performance.now() - t0;
-    })));
+    }, size)));
     await page.waitForTimeout(500);
     m.heapAfterRender = await heap(cdp);
     try {
       const sw = [];
       for (let i = 1; i < 11; i++) {
-        sw.push(await timed(page, `(async (i) => { document.querySelectorAll('ul[aria-label="Requests"] li')[i].querySelector('button').click(); await window.__until(() => document.body.textContent.includes('/items/' + i)); })`, i));
+        sw.push(await timed(page, `(async (i) => { document.querySelectorAll('ul[aria-label="Requests"] li')[i].querySelector('button:not([role="checkbox"])').click(); await window.__until(() => document.body.textContent.includes('/items/' + i)); })`, i));
       }
       m.switchRequestMs = round(median(sw)); m.switchRequestMaxMs = round(Math.max(...sw));
     } catch (e) { (m.errors ??= {}).switch = String(e.message).split('\n')[0]; }
