@@ -6,7 +6,8 @@ import { matchOperation, nameSpecPath, type SpecOperation } from "./spec";
 import { EMPTY_TABLE } from "./cases";
 import { newId } from "./importDesign";
 import { parkMissing, renameInFlow, renamePlace, touches } from "./moves";
-import { dropPlace, putPlace } from "./editRequest";
+import { dropPlace, putPlace, renameField } from "./editRequest";
+import { setValue } from "./setValue";
 import { bodyKind, listPlaces, placePath, type PlaceInfo } from "./places";
 
 export type FieldChange =
@@ -278,6 +279,8 @@ export function compareRequest(
   for (const p of before) {
     const c = now.get(p.place);
     if (!c || !isPart(p)) continue;
+    // What a hidden value was is not known for sure: a number that was left out of a file comes back as text.
+    if ((p.secret || c.secret) && c.type !== "object" && p.type !== "object") continue;
     if (c.type !== p.type && p.type !== "null" && c.type !== "null")
       fields.push({ kind: "type", place: p.place, from: p.type, to: c.type });
     else if (
@@ -490,18 +493,58 @@ function updated(
       test_design: { ...own.test_design, pathValues },
     };
   }
-  for (const field of change.fields) {
-    if (field.kind === "body") continue;
+  // XML has no single place to add an element at, so its new form is taken whole and gets the values it had here.
+  const xml = change.fields.some(
+    (f) => f.kind !== "body" && f.kind !== "value" && f.place.startsWith("xml ")
+  );
+  if (xml && bodyKind(own) === "xml" && bodyKind(next) === "xml") {
+    const moved = new Map(
+      change.fields.flatMap((f) =>
+        f.kind === "gone" && f.renamedTo && kept.has(f.place) ? [[f.place, f.renamedTo]] : []
+      )
+    );
+    const shown = new Set(change.fields.flatMap((f) => (f.kind === "value" ? [f.place] : [])));
+    out = {
+      ...out,
+      data: next.data,
+      ...(out.data_raw !== undefined && { data_raw: next.data_raw }),
+    };
+    for (const p of mine.values())
+      if (p.kind === "xml" && p.type !== "object" && !shown.has(p.place))
+        out = setValue(out, moved.get(p.place) ?? p.place, p.json);
+  }
+  // The last of several with one name goes first, so the ones before it keep their number.
+  const order = (f: FieldChange) =>
+    f.kind === "gone" ? -Number(/#(\d+)$/.exec(f.place)?.[1] ?? 1) : 0;
+  const fields = [...change.fields].sort(
+    (a, b) => Number(b.kind === "gone") - Number(a.kind === "gone") || order(a) - order(b)
+  );
+  for (const field of fields) {
+    if (field.kind === "body" || (xml && field.place.startsWith("xml "))) continue;
     const { place } = field;
     if (field.kind === "gone") {
       const value = mine.get(place)?.json;
+      const to = field.renamedTo && kept.has(place) ? field.renamedTo : undefined;
+      if (to?.startsWith("/") && !has(out, to)) {
+        out = renameField(out, place, to);
+        continue;
+      }
       out = dropPlace(out, place);
-      if (field.renamedTo && kept.has(place) && value !== undefined)
-        out = putPlace(out, field.renamedTo, value, next);
+      if (to && value !== undefined) out = putPlace(out, to, value, next);
     } else if (field.kind !== "new" || !fromSpec || field.required) {
       const value = theirs.get(place)?.json;
-      if (value !== undefined && !(field.kind === "new" && has(out, place)))
-        out = putPlace(out, place, value, next);
+      if (value === undefined || (field.kind === "new" && has(out, place))) continue;
+      out = putPlace(out, place, value, next);
+      if (!place.startsWith("/") || has(out, place)) continue;
+      // An empty list, or null where an object belongs, has no room for it: the new one takes its place.
+      let at = place;
+      while (at && !has(out, at)) at = at.slice(0, at.lastIndexOf("/"));
+      const room = theirs.get(at)?.json;
+      if (
+        room !== undefined &&
+        /^(\[\s*\]|\{\s*\}|null)$/.test(listPlaces(out).find((p) => p.place === at)?.json ?? "")
+      )
+        out = setValue(out, at, room);
     }
   }
   const url = `${out.base_url ?? ""}${out.endpoint ?? ""}`;

@@ -303,6 +303,7 @@ describe("comparing when it isn't clear which request is which", () => {
     });
     press("Compare", dialog);
     choose(await within(dialog).findByRole("combobox"), "1");
+    press("Use this one", dialog);
     const rename = await within(dialog).findByRole("checkbox", { name: /sku was renamed to code/ });
     fireEvent.click(rename);
     press(/^Take over/, dialog);
@@ -324,6 +325,7 @@ describe("comparing when it isn't clear which request is which", () => {
     });
     press("Compare", dialog);
     choose(await within(dialog).findByRole("combobox"), "-1");
+    press("Use this one", dialog);
     const values = within(dialog).getByRole("checkbox", { name: /^Only sample values/ });
     expect(values).not.toBeChecked();
     fireEvent.click(values);

@@ -90,7 +90,7 @@ describe("a spec with several kinds of body", () => {
     const [row] = withVariantRows(pay({ spec: other })).test_design!.cases!.pinned;
     expect(row!.name).toBe("Variant 1");
     expect(row!.set[0]!.value).toEqual({
-      json: '{"type": "CARD", "amount": 7.50, "card": {"token": "t", "tries": 1}}',
+      json: '{"type": "CARD", "amount": 7.50, "card": {"token": "text", "tries": 1}}',
     });
     const plain = pay({});
     expect(withVariantRows(plain)).toBe(plain);

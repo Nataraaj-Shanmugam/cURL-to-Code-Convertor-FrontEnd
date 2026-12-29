@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Clock, Terminal } from "lucide-react";
 import UnsavedChangesDialog from "@/components/features/curl/UnsavedChangesDialog";
+import EmptySuite from "@/components/features/workspace/EmptySuite";
 import EditorSkeleton from "@/components/features/workspace/EditorSkeleton";
 import Workspace from "@/components/features/workspace/Workspace";
 import { useUnsavedChangesGuard } from "@/lib/hooks/useUnsavedChangesGuard";
@@ -172,6 +173,15 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
     if (clearOnLeaveRef.current) clearEditorRestore();
     leave();
   }, [leave]);
+
+  // The prompt stays: an emptied suite is an unsaved change like any other.
+  if (!workspace.items.length)
+    return (
+      <>
+        <EmptySuite workspace={workspace} />
+        <UnsavedChangesDialog open={isBlocked} onStay={handleStay} onLeave={handleLeave} />
+      </>
+    );
 
   return (
     <>

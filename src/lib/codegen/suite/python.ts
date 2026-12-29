@@ -400,7 +400,8 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
   // ── requests as tests ──
 
   const marker = (tag: string) => {
-    const name = (snakeCase(tag) || "tagged").replace(/^(\d)/, "_$1");
+    // pytest takes no marker that starts with a digit or an underscore.
+    const name = (snakeCase(tag) || "tagged").replace(/^_*(?=\d)|^_+/, "tag_");
     return NOT_A_MARKER.test(name) ? `${name}_` : name;
   };
   const marks = (tags: readonly string[]): string[] =>

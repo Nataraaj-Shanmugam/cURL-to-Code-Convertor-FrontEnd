@@ -37,7 +37,7 @@ function saved(parsed: ParsedCurl): Record<string, unknown> {
     if (source.kind === "secret") hidden.set(place, source.name);
   const redacted = redactParsedCurl(parsed);
   keepUsers(parsed, redacted, hidden);
-  const chosen = hideChosen(redacted, (name) => mark(name));
+  const chosen = hideChosen(redacted, parsed, (name) => mark(name));
   const out = withNames(chosen, hidden) as unknown as Record<string, unknown>;
   for (const key of DERIVED) delete out[key];
   return out;
@@ -174,7 +174,7 @@ export function writeSuiteFile(
   suite: SuiteDesign,
   settings: object | null
 ): string {
-  const { name, newer: _newer, ...rest } = safeSuite(suite);
+  const { name, newer: _newer, ...rest } = safeSuite(suite, items);
   return `${tidyJson({
     curlcraft: FILE_VERSION,
     name,
@@ -237,8 +237,14 @@ export function readSuiteFile(text: string): OpenedFile {
   const base = emptySuite(typeof file.name === "string" ? file.name : "");
   const suite = readSuite(file.suite) ?? {};
   const newer = file.curlcraft > FILE_VERSION;
-  const items = requests.map((entry, i) => itemOf(entry as Record<string, unknown>, i));
-  const ids = new Set(items.map((item) => item.id));
+  // A file merged or copied by hand can hold an id twice; each request needs its own.
+  const ids = new Set<string>();
+  const items = requests.map((entry, i) => {
+    const item = itemOf(entry as Record<string, unknown>, i);
+    const own = ids.has(item.id) ? { ...item, id: newId("r") } : item;
+    ids.add(own.id);
+    return own;
+  });
   return {
     content: {
       items,

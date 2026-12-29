@@ -63,7 +63,7 @@ export function suggestValues(info: PlaceInfo, rule?: FieldRule): Suggestion[] {
   }
   if (info.type === "list") {
     add(raw("[]"), "empty list", "A list with no items");
-    const first = firstItem(own);
+    const first = info.holds ? null : firstItem(own);
     if (first) add(raw(`[${first},${first}]`), "same item twice", "Two copies of the first item");
   }
   if (info.type === "object") add(raw("{}"), "empty object", "No fields inside");
@@ -181,7 +181,8 @@ export function ruleValues(
     addBad(text("maybe"), "not true or false");
   }
   if (rule.type === "array" && !outside) {
-    const item = info && firstItem(info.json);
+    // A copy would carry the secrets inside along, into the code.
+    const item = info && !info.holds && firstItem(info.json);
     if (rule.minItems)
       addBad(
         raw(

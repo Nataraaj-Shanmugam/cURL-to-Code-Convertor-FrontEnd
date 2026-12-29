@@ -16,7 +16,7 @@ import { bodyText, isFormUrlencoded, isMultipart } from "@/lib/codegen/model";
 import { isSecretName } from "@/lib/utils/redaction";
 import { readAnswer, proposeChecks, shapeOf, checkKey, type Proposal } from "./answer";
 import { looksLikeSignIn } from "./flows";
-import { listPlaces } from "./places";
+import { bodyKind, listPlaces } from "./places";
 import { namePathPart, pathParts } from "./sources";
 
 export interface ImportedDesign {
@@ -178,7 +178,9 @@ function resolvePlaceholders(
   const secrets = (imported.secrets ?? []).filter((s) => s.value.length >= 4);
   // A secret in the address becomes a variable part of it.
   const addressed = secrets.reduce((now, { name, value }) => {
-    const part = pathParts(now).find((p) => !p.name && p.value === value);
+    const parts = pathParts(now).filter((p) => !p.name);
+    // /reset-abc123: the part as a whole goes, since no name can stand for a piece of it.
+    const part = parts.find((p) => p.value === value) ?? parts.find((p) => p.value.includes(value));
     return part ? namePathPart(now, part.index, linkName(name)) : now;
   }, pathVariables(parsed));
   const { parsed: filled, names } = numbersFor(addressed);
@@ -220,9 +222,35 @@ function resolvePlaceholders(
       sources[p.place] = { kind: "secret", name: settingName(name) };
     else sources[p.place] = { kind: "setting", name: settingName(name), required: true };
   }
+  out = namedAgain(out, secrets);
   return Object.keys(sources).length
     ? { ...out, test_design: { ...out.test_design, sources } }
     : out;
+}
+
+/**
+ * Where a value has no place of its own (a host, a body that is only text, the user of a sign-in) its secret goes back
+ * to {{name}}: the ready list then says what is missing, and the value stays out of the code and the saved copy.
+ */
+function namedAgain(
+  parsed: ParsedCurl,
+  secrets: ReadonlyArray<{ name: string; value: string }>
+): ParsedCurl {
+  const named = (text: string) =>
+    [...secrets]
+      .sort((a, b) => b.value.length - a.value.length)
+      .reduce((now, { name, value }) => now.split(value).join(`{{${name}}}`), text);
+  if (!secrets.length) return parsed;
+  const out = { ...parsed };
+  if (out.base_url) out.base_url = named(out.base_url);
+  if (typeof out.url === "string") out.url = named(out.url);
+  if (bodyKind(out) === "text" && typeof out.data === "string") {
+    out.data = named(out.data);
+    if (typeof out.data_raw === "string") out.data_raw = named(out.data_raw);
+  }
+  const user = out.auth_config?.user;
+  if (typeof user === "string") out.auth_config = { ...out.auth_config, user: named(user) };
+  return out;
 }
 
 let count = 0;

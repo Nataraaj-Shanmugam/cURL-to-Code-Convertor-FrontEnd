@@ -7,6 +7,7 @@ import type { BatchItem } from "@/types/batch";
 import type { Place, TestDesign } from "@/types/design";
 import { plainText } from "@/lib/design/sources";
 import { statusCodeError } from "@/lib/utils/codegenValidation";
+import PickAndAct from "./PickAndAct";
 import { MASK } from "@/lib/utils/redaction";
 import { placesOf, plural } from "./counts";
 import { useWorkspaceApi } from "./WorkspaceContext";
@@ -211,32 +212,22 @@ export default function BulkActions({
         </Button>
       </div>
       {form === "variable" && (
-        <div className="space-y-1">
-          <label htmlFor="bulk-value" className="block text-xs">
-            Which value should come from a variable?
-          </label>
-          <select
-            id="bulk-value"
-            autoFocus
-            className="h-8 w-full rounded-md border border-input bg-background px-1 text-xs"
-            value=""
-            onChange={(e) => {
-              const pick = shared[Number(e.target.value)];
-              if (!pick) return;
-              show(null);
-              open({ kind: "source", item: pick.item, place: pick.place, among: [...ticked] });
-            }}
-          >
-            <option value="">
-              {shared.length ? "Choose a value" : "These requests have no values"}
-            </option>
-            {shared.map((v, i) => (
-              <option key={`${v.item} ${v.place}`} value={i}>
-                {v.label} = {v.shown} ({plural(v.requests, "request")})
-              </option>
-            ))}
-          </select>
-        </div>
+        <PickAndAct
+          autoFocus
+          label="Which value should come from a variable?"
+          placeholder={shared.length ? "Choose a value" : "These requests have no values"}
+          action="Choose"
+          className="w-full"
+          options={shared.map((v, i) => ({
+            value: String(i),
+            text: `${v.label} = ${v.shown} (${plural(v.requests, "request")})`,
+          }))}
+          onPick={(value) => {
+            const pick = shared[Number(value)]!;
+            show(null);
+            open({ kind: "source", item: pick.item, place: pick.place, among: [...ticked] });
+          }}
+        />
       )}
       {form && form !== "variable" && (
         <form

@@ -34,10 +34,19 @@ export default function CaseRules({ parsed, rows, onChange }: CaseRulesProps) {
       (v, i, all) => all.findIndex((x) => sameValue(x, v)) === i
     );
   };
-  const words = (test: RuleTest) =>
+  /** A secret has no place on the screen; its values go by their position. */
+  const say = (place: Place, value: CaseValue) => {
+    const info = infoOf(parsed, place);
+    if (!info?.secret && !info?.holds) return showValue(value);
+    if ("json" in value && sameValue(value, { json: info.json })) return "•••";
+    const n = valuesOf(place).findIndex((v) => sameValue(v, value));
+    const shown = showValue(value, true);
+    return shown === "another value" && n > 0 ? `${shown} (${n})` : shown;
+  };
+  const words = ({ place, test }: CaseRule["when"]) =>
     "values" in test
-      ? `is one of ${test.values.map((v) => showValue(v)).join(", ")}`
-      : `${test.op === "is" ? "is" : "is not"} ${showValue(test.value)}`;
+      ? `is one of ${test.values.map((v) => say(place, v)).join(", ")}`
+      : `${test.op === "is" ? "is" : "is not"} ${say(place, test.value)}`;
 
   const begin = () => {
     const [a, b] = places;
@@ -101,7 +110,7 @@ export default function CaseRules({ parsed, rows, onChange }: CaseRulesProps) {
                     if (next.length) set({ place, test: { op: "oneOf", values: next } });
                   }}
                 />
-                {showValue(v)}
+                {say(place, v)}
               </label>
             ))}
           </span>
@@ -116,7 +125,7 @@ export default function CaseRules({ parsed, rows, onChange }: CaseRulesProps) {
           >
             {values.map((v, i) => (
               <option key={i} value={i}>
-                {showValue(v)}
+                {say(place, v)}
               </option>
             ))}
           </select>
@@ -145,11 +154,9 @@ export default function CaseRules({ parsed, rows, onChange }: CaseRulesProps) {
               </span>
               <span className="min-w-[12rem] flex-1">
                 {rule.kind === "then" ? "When " : "Never together: "}
-                <code className="font-mono">{placePath(rule.when.place)}</code>{" "}
-                {words(rule.when.test)}
+                <code className="font-mono">{placePath(rule.when.place)}</code> {words(rule.when)}
                 {rule.kind === "then" ? ", " : " and "}
-                <code className="font-mono">{placePath(rule.then.place)}</code>{" "}
-                {words(rule.then.test)}
+                <code className="font-mono">{placePath(rule.then.place)}</code> {words(rule.then)}
               </span>
               <label className="flex cursor-pointer items-center gap-1.5">
                 <Checkbox

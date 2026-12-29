@@ -104,7 +104,7 @@ export default function EnvironmentsDialog({
     change((doc) => renameSetting(doc, row, name));
   const checkName = (row: SettingRow) => (name: string) =>
     variableProblem(name) ??
-    (isSecretName(name)
+    (isSecretName(name) && row.host === undefined
       ? "This is a secret's name. Settings are written into the project's files."
       : names.has(name) && name !== row.name
         ? "Another setting has this name"

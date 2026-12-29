@@ -77,20 +77,41 @@ public final class Env {
     }
 
     /** Words in the name of a field, a header or a cookie whose value is nobody's business. */
-    private static final String SECRET_NAME = "(?:token|secret|passw|pwd|api.?key|session|credential|jwt|signature|csrf|xsrf|cookie|otp|cvv|auth(?!or)|(?<![a-z])(?:sid|pin)(?![a-z]))";
+    private static final String SECRET_NAME = "(?:token|secret|passw|pwd|passphrase|passcode|api.?key|private.?key|access.?key|session|credential|jwt|signature|csrf|xsrf|cookie|otp|cvv|bearer|auth(?!or)|(?<![a-z])(?:sid|pin|pass)(?![a-z]))";
+    /** The rest of such a name. */
+    private static final String NAMED = SECRET_NAME + "[\\w.\\[\\]-]{0,40}";
+    /** A value that says nothing, or is hidden already. */
+    private static final String KNOWN = "(?!\\$|\\*{4})";
+
+    /** Where an answer keeps a value under such a name, and what a report shows of it. */
+    private static final String[][] SECRET_PLACES = {
+            // JSON, also inside a string of JSON; then lists and objects.
+            {NAMED + "\"\\s*:\\s*\")" + KNOWN + "[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+", "$1****"},
+            {NAMED + "\\\\+\"\\s*:\\s*\\\\+\")" + KNOWN + "(?:[^\"\\\\]|\\\\+[^\"\\\\])++", "$1****"},
+            {NAMED + "\\\\*\"\\s*:\\s*\\[)[^\\]]++", "$1****"},
+            {NAMED + "\\\\*\"\\s*:\\s*\\{)[^{}]*+(?:\\{[^{}]*+\\}[^{}]*+)*+", "$1****"},
+            {"\"(?:name|key|field)\"\\s*:\\s*\"[\\w.-]{0,40}" + NAMED + "\"[^{}]{0,200}?\"value\"\\s*:\\s*\")" + KNOWN + "[^\"]++", "$1****"},
+            // XML, and the fields of an HTML form.
+            {"<((?:[\\w.-]{1,40}:)?[\\w.-]{0,40}" + NAMED + ")(?:\\s[^<>]*)?>)(?!\\$\\w+<)(?s:.*?)(?=</\\2>)", "$1****"},
+            {"\\b(?:name|id)=[\"'][\\w.-]{0,40}" + NAMED + "[\"'][^<>]{0,200}?\\b(?:value|content)=[\"'])" + KNOWN + "[^\"'<>]++", "$1****"},
+            {"\\b(?:value|content)=[\"'])" + KNOWN + "[^\"'<>]++(?=[\"'][^<>]{0,200}?\\b(?:name|id)=[\"'][\\w.-]{0,40}" + SECRET_NAME + ")", "$1****"},
+            // name=value and name: value.
+            {NAMED + "\\\\*[\"']?\\s*[:=]\\s*[\"']?)(?!\\$|\\*{4}|[\\\\{\\[]|null\\b|true\\b|false\\b)[^\"',;&}\\]<\\s]++", "$1****"},
+            {"[?&](?:code|state|key|sig)=)[^&\\s\"'<]++", "$1****"},
+            {"\\b(?:Bearer|Basic) )(?!\\$)[\\w.~+/=-]{8,}+", "$1****"},
+            {")eyJ[\\w-]{5,}+\\.[\\w-]++(?:\\.[\\w-]*+)?", "$1****"},
+    };
 
     /**
      * An answer, or a message that quotes one, for a report: known secrets by name, and any field that looks like a
      * secret as ****, since an answer can hold a token no test has read yet.
      */
     public static String maskAnswer(String text) {
-        return text == null ? null : mask(text)
-                .replaceAll("(?i)(\"[\\w.-]{0,40}" + SECRET_NAME + "[\\w.-]{0,40}\"\\s*:\\s*\")(?![$\"])[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+", "$1****")
-                .replaceAll("(?i)([\\w-]{0,40}" + SECRET_NAME + "[\\w-]{0,40}[\"']?\\s*[:=]\\s*[\"']?)"
-                        + "(?!\\$|\\*{4}|[{\\[]|null\\b|true\\b|false\\b)[^\"',;&}\\]\\s]+", "$1****")
-                .replaceAll("(?i)([?&](?:code|state|key|sig)=)[^&\\s\"'<]+", "$1****")
-                .replaceAll("(?i)\\b(Bearer|Basic) (?!\\$)[\\w.~+/=-]{8,}", "$1 ****")
-                .replaceAll("eyJ[\\w-]{5,}\\.[\\w-]+(\\.[\\w-]*)?", "****");
+        String out = mask(text);
+        for (int i = 0; out != null && i < SECRET_PLACES.length; i++) {
+            out = out.replaceAll("(?i)(" + SECRET_PLACES[i][0], SECRET_PLACES[i][1]);
+        }
+        return out;
     }
 
     /** What a report shows of the value called {@code name}: nothing when the name says it is a secret. */
@@ -114,26 +135,43 @@ public final class Env {
             String name = Matcher.quoteReplacement(before + secret.getValue() + after);
             for (String form : forms(secret.getKey())) {
                 // A short secret ("1234") would garble ordinary text, so it is hidden only where a value stands.
-                String pattern = form.length() < 6
-                        ? "(?<=[\"=:>]|[:=] )" + Pattern.quote(form) + "(?=[\"&,;}<\\s]|$)"
-                        : Pattern.quote(form);
+                String pattern = secret.getKey().length() < 6
+                        ? "(?<=[\"=:>]|[:=] )" + form + "(?=[\"&,;}<\\\\\\s]|$)"
+                        : form;
                 out = out.replaceAll(pattern, name);
             }
         }
         return out;
     }
 
-    /** The ways a value can be written: as it is, in JSON, in an address or a form, and in XML. */
+    /** The ways a value can be written, as patterns: in JSON or as it is, in an address or a form, and in XML. */
     private static List<String> forms(String value) {
         List<String> forms = new ArrayList<>();
-        forms.add(value);
-        String json = jsonText(value);
-        for (String form : new String[] {json, json.replace("/", "\\/"), ascii(json), formText(value), urlText(value), xmlText(value)}) {
-            if (!forms.contains(form)) {
-                forms.add(form);
+        forms.add(escapedAnyWay(value));
+        for (String form : new String[] {formText(value), urlText(value), xmlText(value)}) {
+            // %2F and %2f are the same sign.
+            String pattern = Pattern.quote(form).replaceAll("%[0-9A-F]{2}", "\\\\E(?i:$0)\\\\Q");
+            if (!form.equals(value) && !forms.contains(pattern)) {
+                forms.add(pattern);
             }
         }
         return forms;
+    }
+
+    /** Servers differ in what they escape in JSON ("/", "+", "é"), and a body quoted in a string is escaped twice. */
+    private static String escapedAnyWay(String value) {
+        StringBuilder out = new StringBuilder();
+        for (char c : value.toCharArray()) {
+            if (c < 128 && Character.isLetterOrDigit(c)) {
+                out.append(c);
+                continue;
+            }
+            String plain = c == '\\' ? "\\\\+" : c == '"' || c == '/' ? "\\\\*" + c : Pattern.quote(String.valueOf(c));
+            int at = "\n\r\t".indexOf(c);
+            out.append("(?:").append(plain).append(at < 0 ? "" : "|\\\\+" + "nrt".charAt(at))
+                    .append(String.format("|\\\\+u(?i:%04x))", (int) c));
+        }
+        return out.toString();
     }
 
     /** A value inside a JSON string, with its quotes and line breaks escaped. */
@@ -147,15 +185,6 @@ public final class Env {
             } else {
                 out.append(c);
             }
-        }
-        return out.toString();
-    }
-
-    /** The same with every other sign as \\uXXXX, as some servers write it. */
-    private static String ascii(String json) {
-        StringBuilder out = new StringBuilder();
-        for (char c : json.toCharArray()) {
-            out.append(c > '~' || "=<>&'".indexOf(c) >= 0 ? String.format("\\u%04x", (int) c) : String.valueOf(c));
         }
         return out.toString();
     }

@@ -256,6 +256,7 @@ The suite workspace, one group per feature of the plan. None of it existed befor
 | WSP-05 | Open the example suite and generate it | WSP-05 in `e2e/journeys/` | no | yes |
 | WSP-06 | Reload and find the suite as it was | WSP-06 in `e2e/journeys/` | no | yes |
 | WSP-07 | Work with two hundred requests | WSP-07 in `e2e/journeys/` | no | yes |
+| WSP-08 | Remove every request and bring them back | WSP-08 in `e2e/journeys/` | no | yes |
 | SRC-01 | Make one value a setting everywhere it is used | SRC-01 in `e2e/journeys/` | no | yes |
 | SRC-02 | Make an ID a variable of the address, and an email new on each run | SRC-02 in `e2e/journeys/` | no | yes |
 | SRC-03 | Sign with your own code, and make a plain value a secret | SRC-03 in `e2e/journeys/` | no | yes |

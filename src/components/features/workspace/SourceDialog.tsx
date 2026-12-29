@@ -86,8 +86,8 @@ export default function SourceDialog({
   const [attempted, setAttempted] = useState(false);
 
   const same = useMemo(
-    () => (info ? sameValues(workspace.items, { item: itemId, place }, info.json) : []),
-    [workspace.items, itemId, place, info]
+    () => (info ? sameValues(workspace.items, { item: itemId, place }, info.json, !!among) : []),
+    [workspace.items, itemId, place, info, among]
   );
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(
     () => new Set(among ? same.filter((s) => !among.includes(s.item)).map(keyOf) : [])

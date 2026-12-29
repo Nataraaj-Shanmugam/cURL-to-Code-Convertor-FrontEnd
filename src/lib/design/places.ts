@@ -43,6 +43,8 @@ export interface PlaceInfo {
   /** The request's own value as JSON text; a header, a path value and a form field are JSON strings. */
   json: string;
   secret: boolean;
+  /** A secret stands somewhere inside this object or list. */
+  holds?: boolean;
   /** Why this value can't be left out of the request, or undefined when it can. */
   alwaysSent?: string;
 }
@@ -85,11 +87,20 @@ const MOST = 3000;
 
 export function listPlaces(parsed: ParsedCurl): PlaceInfo[] {
   const sources = parsed.test_design?.sources;
-  const found = placesOf(parsed);
+  const given = placesOf(parsed);
   // A value the user keeps in a variable is as secret as one whose name says so.
-  return sources
-    ? found.map((p) => (sources[p.place]?.kind === "secret" ? { ...p, secret: true } : p))
-    : found;
+  const found = sources
+    ? given.map((p) => (sources[p.place]?.kind === "secret" ? { ...p, secret: true } : p))
+    : given;
+  const holders = new Set<Place>();
+  for (const p of found)
+    if (p.secret && p.kind === "body")
+      for (let at = p.place; at;) {
+        at = at.slice(0, at.lastIndexOf("/"));
+        holders.add(at);
+      }
+  if (holders.size) for (const p of found) if (holders.has(p.place)) p.holds = true;
+  return found;
 }
 
 function placesOf(parsed: ParsedCurl): PlaceInfo[] {

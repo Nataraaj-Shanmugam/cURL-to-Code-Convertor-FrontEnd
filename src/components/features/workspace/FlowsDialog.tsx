@@ -37,6 +37,7 @@ import { linkName, newId } from "@/lib/design/importDesign";
 import { readPath, showPath } from "@/lib/design/paths";
 import { placeLabel, placePath } from "@/lib/design/places";
 import { namePathPart } from "@/lib/design/sources";
+import PickAndAct from "./PickAndAct";
 import { readTags } from "./BulkActions";
 import { placesOf, plural } from "./counts";
 import { useWorkspaceApi } from "./WorkspaceContext";
@@ -436,28 +437,21 @@ function FlowEditor({ flow, items, onEdit, onDelete }: FlowEditorProps) {
             );
           })}
         </ol>
-        <label className="ml-11 mt-2 flex w-fit items-center gap-2 text-xs">
-          Add a step
-          <select
-            className={`${SELECT} max-w-[16rem]`}
-            value=""
-            onChange={(e) => {
-              const item = e.target.value;
-              if (item)
-                onEdit((f) => ({
-                  ...f,
-                  steps: [...f.steps, { id: newId("s"), item, kind: "step" }],
-                }));
-            }}
-          >
-            <option value="">Pick a request</option>
-            {items.map((i) => (
-              <option key={i.id} value={i.id}>
-                {i.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="ml-11 mt-2">
+          <PickAndAct
+            label="Add a step"
+            placeholder="Pick a request"
+            action="Add"
+            className="max-w-[16rem]"
+            options={items.map((i) => ({ value: i.id, text: i.name }))}
+            onPick={(item) =>
+              onEdit((f) => ({
+                ...f,
+                steps: [...f.steps, { id: newId("s"), item, kind: "step" }],
+              }))
+            }
+          />
+        </div>
       </section>
 
       <section aria-label="Links" className="space-y-2">
@@ -817,13 +811,14 @@ function LinkCard({
               ))}
           </select>
           {step && (
-            <select
-              aria-label={`Value of the step that becomes ${link.name}`}
-              className={`${SELECT} max-w-[14rem] font-mono`}
-              value=""
-              onChange={(e) => {
-                const place = e.target.value;
-                if (!place) return;
+            <PickAndAct
+              hideLabel
+              label={`Value of the step that becomes ${link.name}`}
+              placeholder="Pick a value"
+              action="Use it there"
+              className="max-w-[14rem] font-mono"
+              options={places.map((p) => ({ value: p.place, text: placePath(p.place) }))}
+              onPick={(place) => {
                 const info = places.find((p) => p.place === place);
                 const text = info?.json.startsWith('"') ? (JSON.parse(info.json) as string) : "";
                 const before =
@@ -836,14 +831,7 @@ function LinkCard({
                 });
                 setStep("");
               }}
-            >
-              <option value="">Pick a value</option>
-              {places.map((p) => (
-                <option key={p.place} value={p.place}>
-                  {placePath(p.place)}
-                </option>
-              ))}
-            </select>
+            />
           )}
         </li>
       </ul>

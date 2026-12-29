@@ -214,7 +214,7 @@ describe("other sources", () => {
     expect(JSON.parse(String(items[0]!.parsed.data))).toEqual({
       lines: [
         { qty: 1, code: "a", unit: "kg" },
-        { qty: 2, code: "a", unit: "kg" },
+        { qty: 2, code: "b", unit: "kg" },
       ],
     });
   });
@@ -273,4 +273,55 @@ describe("one value put in or taken out", () => {
     ).toEqual({ f: "x.pdf", g: "y.pdf" });
     expect(putPlace(parts, "form z", '"1"')).toBe(parts);
   });
+});
+
+describe("places that are easy to miss", () => {
+  const after = (own: string, next: string, sources = {}) => {
+    const parsed = parseCurl(own);
+    const mine = Object.keys(sources).length
+      ? { ...parsed, test_design: { ...parsed.test_design, sources } }
+      : parsed;
+    return takeAll([item("a", mine)], [coming(next)]).items[0]!.parsed;
+  };
+  const at = "https://a.example.com/x";
+  const json = (body: string) => `curl ${at} ${JSON_TYPE} -d '${body}'`;
+
+  it("handles query and form names that come more than once", () => {
+    expect(after(`curl '${at}?t=1&t=2&t=3'`, `curl '${at}?t=1'`).query_params).toEqual({ t: "1" });
+    expect(after(`curl '${at}?t=1'`, `curl '${at}?t=1&t=2'`).query_params).toEqual({
+      t: ["1", "2"],
+    });
+    expect(after(`curl ${at} -d 'a=1&a=2&b=3'`, `curl ${at} -d 'a=1&b=3'`).data).toBe("a=1&b=3");
+    expect(after(`curl ${at} -d 'a=1'`, `curl ${at} -d 'a=1&a=2'`).data).toBe("a=1&a=2");
+  });
+
+  it("renames a field of a list with each item's own value", () => {
+    const parsed = after(json('{"l":[{"sku":"A"},{"sku":"B"}]}'), json('{"l":[{"code":"Z"}]}'));
+    expect(parsed.data).toBe('{"l":[{"code":"A"},{"code":"B"}]}');
+  });
+
+  it("puts a new field into an empty list or in place of null", () => {
+    expect(after(json('{"l":[],"o":null}'), json('{"l":[{"a":1}],"o":{"b":2}}')).data).toBe(
+      '{"l":[{"a":1}],"o":{"b":2}}'
+    );
+  });
+
+  it("takes the new form of an XML body with the values it had", () => {
+    const xml = (body: string) => `curl ${at} -H 'Content-Type: application/xml' -d '${body}'`;
+    const parsed = after(xml("<a><b>mine</b></a>"), xml("<a><b>theirs</b><c>new</c></a>"));
+    expect(parsed.data).toContain("<c>new</c>");
+    expect(comparedKind(xml("<a><b>mine</b></a>"), xml("<a><b>mine</b></a>"))).toBe("same");
+  });
+
+  it("does not take a hidden number for a change of type", () => {
+    const own = parseCurl(json('{"pin":"[REDACTED]"}'));
+    const sources = { "/pin": { kind: "secret" as const, name: "PIN" } };
+    const kept = { ...own, test_design: { ...own.test_design, sources } };
+    expect(compareRequest(item("a", kept), parseCurl(json('{"pin":4321}')), false).kind).toBe(
+      "same"
+    );
+  });
+
+  const comparedKind = (own: string, next: string) =>
+    compareRequest(item("a", parseCurl(own)), parseCurl(next), false).kind;
 });

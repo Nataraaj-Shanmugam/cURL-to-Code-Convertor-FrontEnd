@@ -29,16 +29,39 @@ const isName = (text: string): boolean =>
 
 const quote = (literal: string, put: string) => literal[0] + put + literal[literal.length - 1];
 
+/** Lines that name a secret, with their neighbours and the short statement they are part of. */
+function spread(lines: readonly string[]): boolean[] {
+  const named = lines.map(pointsToSecret);
+  const out = [...named];
+  const filled = lines.flatMap((line, i) => (line.trim() ? [i] : []));
+  filled.forEach((at, i) => {
+    if (named[filled[i - 1]!] || named[filled[i + 1]!]) out[at] = true;
+  });
+  let start = -1;
+  let depth = 0;
+  lines.forEach((line, i) => {
+    const bare = line.replace(LITERAL, "");
+    const before = depth;
+    depth += (bare.match(/[([{]/g) ?? []).length - (bare.match(/[)\]}]/g) ?? []).length;
+    if (before <= 0 && depth > 0) start = i;
+    if (before > 0 && depth <= 0 && start >= 0) {
+      if (i - start < 8 && named.slice(start, i + 1).some(Boolean)) out.fill(true, start, i + 1);
+      start = -1;
+      depth = 0;
+    }
+  });
+  return out;
+}
+
 export function redactScript(code: string): string {
   const taken = new Set<string>();
-  let before = false;
-  const lines = code
-    .split("\n")
-    .map((line) => {
-      const near = pointsToSecret(line);
-      const here = near || before;
-      if (line.trim()) before = near;
-      if (!here) return line;
+  const all = code.split("\n");
+  // A script that signs or encrypts can keep its key in any of its texts, however far from the call.
+  const signs = CRYPTO.test(code);
+  const near = spread(all);
+  const lines = all
+    .map((line, n) => {
+      if (!signs && !near[n]) return line;
       return line
         .replace(LITERAL, (literal, at: number) => {
           const text = literal.slice(1, -1);

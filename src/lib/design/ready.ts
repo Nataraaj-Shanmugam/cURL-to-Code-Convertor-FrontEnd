@@ -1,9 +1,10 @@
 /** What is still needed before the tests run, worst first. Each line says where to fix it. */
 import type { BatchItem } from "@/types/batch";
-import type { SuiteDesign } from "@/types/design";
+import type { CaseValue, SuiteDesign } from "@/types/design";
 import { findPlaceholders } from "@/lib/parsers/curlText";
 import type { SuiteResult } from "@/lib/codegen/suite";
 import { bodyText, filePieces } from "@/lib/codegen/model";
+import { REDACTED_PLACEHOLDER } from "@/lib/utils/redaction";
 import { expandCases, hasRows } from "./cases";
 import { requestCredentials } from "./credentials";
 import { flowIssues } from "./flows";
@@ -67,6 +68,15 @@ export function readyList(
       open.add(findPlaceholders(item.parsed.base_url)[0] ?? "the host");
     for (const name of open)
       add("stops", `${item.name}: {{${name}}} has no value`, { item: item.id, tab: "request" });
+    const lost = caseValues(item).filter(
+      (v) => "json" in v && v.json.includes(REDACTED_PLACEHOLDER)
+    );
+    if (lost.length)
+      add(
+        "stops",
+        `${item.name}: ${lost.length} case ${lost.length === 1 ? "value was" : "values were"} left out when the suite was saved, because ${lost.length === 1 ? "it was" : "they were"} secret`,
+        { item: item.id, tab: "cases" }
+      );
   }
   for (const flow of suite.flows)
     for (const issue of flowIssues(flow, items))
@@ -192,15 +202,17 @@ function rowsOf(item: BatchItem, suite: SuiteDesign) {
   });
 }
 
-const caseFiles = (item: BatchItem): string[] => {
+const caseValues = (item: BatchItem): CaseValue[] => {
   const table = item.parsed.test_design?.cases;
   if (!table) return [];
-  const values = [
+  return [
     ...table.fields.flatMap((f) => [...f.good, ...f.bad].map((v) => v.value)),
     ...table.pinned.flatMap((r) => r.set.map((s) => s.value)),
   ];
-  return values.flatMap((v) => ("file" in v ? [v.file] : []));
 };
+
+const caseFiles = (item: BatchItem): string[] =>
+  caseValues(item).flatMap((v) => ("file" in v ? [v.file] : []));
 
 /** "Ready: set 2 variables and run mvn test". */
 export function readySummary(lines: readonly ReadyLine[], needs: number, command: string): string {

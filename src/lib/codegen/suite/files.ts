@@ -103,7 +103,7 @@ export function flagsOf(plan: SuitePlan): Flags {
   );
   add(
     "redirects",
-    plan.settings.setup === "shared" && plan.connections.some((c) => c.redirects !== 0)
+    plan.settings.setup !== "framework" && plan.connections.some((c) => c.redirects !== 0)
   );
   add("schema", Object.keys(plan.schemas).length);
   add(
@@ -115,7 +115,7 @@ export function flagsOf(plan: SuitePlan): Flags {
     requests.some((r) => r.signed)
   );
   add("signHeaders", plan.signedHeaders.length);
-  add("environments", plan.suite.environments.length > 1 && plan.settings.setup === "shared");
+  add("environments", plan.suite.environments.length > 1 && plan.settings.setup !== "framework");
   add("logFailure", plan.settings.log === "onFailure");
   add("logAlways", plan.settings.log === "always");
   add(
@@ -373,7 +373,13 @@ export function workflowFile(
       "    timeout-minutes: 30",
       "    env:",
       ...secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`),
-      ...required.map((s) => `      ${s}: \${{ vars.${s} }}`),
+      ...required.map((s) => {
+        // An environment variable beats a file, so the variable stands back where the environment's file has a value.
+        const own = suite.environments.slice(1).filter((e) => e.values[s]);
+        return own.length
+          ? `      ${s}: \${{ !contains(fromJSON('${JSON.stringify(own.map((e) => e.name))}'), inputs.environment || 'default') && vars.${s} || '' }}`
+          : `      ${s}: \${{ vars.${s} }}`;
+      }),
       ...(environments.length
         ? ["      TEST_ENV: ${{ inputs.environment != 'default' && inputs.environment || '' }}"]
         : []),

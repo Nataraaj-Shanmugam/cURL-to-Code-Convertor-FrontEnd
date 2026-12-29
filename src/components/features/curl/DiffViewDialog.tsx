@@ -120,12 +120,35 @@ function DiffRow({ entry, onRevert, chosen }: { entry: DiffEntry; onRevert: (pat
 /** Rows rendered at first; "Show more" adds a page. A large diff no longer mounts every row (FE-PERF-3). */
 const DIFF_ROW_PAGE = 200;
 
+/** The request as it was, with the secrets the user has chosen since. */
+const chosenLike = (before: ParsedCurl, now: ParsedCurl): ParsedCurl => ({
+  ...before,
+  test_design: {
+    ...before.test_design,
+    sources: { ...before.test_design?.sources, ...now.test_design?.sources },
+  },
+});
+
+const maskedJson = (parsed: ParsedCurl, chosen: readonly string[]) =>
+  maskValues(JSON.stringify(safeRequest(parsed, MASK), null, 2), chosen, MASK);
+
 /** The two JSON panes, built only while the Raw JSON tab is shown (stringifying a big request is slow). */
-function RawJsonPanes({ originalParsed, currentParsed }: { originalParsed: ParsedCurl; currentParsed: ParsedCurl }) {
+function RawJsonPanes({
+  originalParsed,
+  currentParsed,
+  chosen,
+}: {
+  originalParsed: ParsedCurl;
+  currentParsed: ParsedCurl;
+  chosen: readonly string[];
+}) {
   const originalJson = useMemo(() => JSON.stringify(originalParsed, null, 2), [originalParsed]);
   const currentJson = useMemo(() => JSON.stringify(currentParsed, null, 2), [currentParsed]);
-  const maskedOriginalJson = useMemo(() => JSON.stringify(safeRequest(originalParsed, MASK), null, 2), [originalParsed]);
-  const maskedCurrentJson = useMemo(() => JSON.stringify(safeRequest(currentParsed, MASK), null, 2), [currentParsed]);
+  const maskedOriginalJson = useMemo(
+    () => maskedJson(chosenLike(originalParsed, currentParsed), chosen),
+    [originalParsed, currentParsed, chosen]
+  );
+  const maskedCurrentJson = useMemo(() => maskedJson(currentParsed, chosen), [currentParsed, chosen]);
   return (
     <div className="grid grid-cols-2 gap-3 h-full">
       <div className="space-y-1">
@@ -162,7 +185,8 @@ function DiffViewDialog({
 
   // A value the user keeps in a variable is hidden in every row, whichever version of the request it stood in.
   const chosen = useMemo(
-    () => (open ? [...chosenSecretValues(originalParsed), ...chosenSecretValues(currentParsed)] : []),
+    () =>
+      open ? [...chosenSecretValues(chosenLike(originalParsed, currentParsed)), ...chosenSecretValues(currentParsed)] : [],
     [open, originalParsed, currentParsed]
   );
 
@@ -248,7 +272,7 @@ function DiffViewDialog({
 
           <TabsContent value="raw" className="flex-1 overflow-auto mt-0 pt-3">
             {open && activeTab === "raw" && (
-              <RawJsonPanes originalParsed={originalParsed} currentParsed={currentParsed} />
+              <RawJsonPanes originalParsed={originalParsed} currentParsed={currentParsed} chosen={chosen} />
             )}
           </TabsContent>
         </Tabs>

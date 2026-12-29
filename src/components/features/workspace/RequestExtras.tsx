@@ -17,6 +17,7 @@ import {
   type PathPart,
 } from "@/lib/design/sources";
 import { deriveItemName } from "@/lib/hooks/useBatchEditor";
+import { MASK, isSecretName } from "@/lib/utils/redaction";
 import { readStatuses, readTags } from "./BulkActions";
 import { plural, statusOf } from "./counts";
 import { useWorkspaceApi } from "./WorkspaceContext";
@@ -239,41 +240,46 @@ function Address({
             {(parsed.base_url || "").replace(/^https?:\/\//, "")}
           </span>
         </button>
-        {parts.map((p) => (
-          <span key={p.index} className="inline-flex items-center gap-1">
-            <span aria-hidden="true" className="text-muted-foreground">
-              /
+        {parts.map((p) => {
+          const secret = isSecretPart(parsed, p);
+          return (
+            <span key={p.index} className="inline-flex items-center gap-1">
+              <span aria-hidden="true" className="text-muted-foreground">
+                /
+              </span>
+              <button
+                type="button"
+                aria-expanded={editing === p.index}
+                aria-label={
+                  p.name
+                    ? `Variable ${p.name}, now ${p.value ? (secret ? "a secret" : p.value) : "without a value"}`
+                    : `Part ${p.text}`
+                }
+                onClick={() => setEditing(editing === p.index ? null : p.index)}
+                className={`rounded px-1.5 py-1 transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  p.name
+                    ? p.value
+                      ? "border border-success/40 bg-success/10 text-success shadow-sm"
+                      : "border border-destructive/50 bg-destructive/10 text-destructive shadow-sm"
+                    : looksLikeId(p.text)
+                      ? "border border-dashed border-amber-500/60 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                      : "hover:bg-accent"
+                }`}
+              >
+                {p.name ? (
+                  <>
+                    {p.name}
+                    <span className="ml-1 text-muted-foreground">
+                      {p.value ? (secret ? MASK : p.value) : "no value"}
+                    </span>
+                  </>
+                ) : (
+                  p.value
+                )}
+              </button>
             </span>
-            <button
-              type="button"
-              aria-expanded={editing === p.index}
-              aria-label={
-                p.name
-                  ? `Variable ${p.name}, now ${p.value || "without a value"}`
-                  : `Part ${p.text}`
-              }
-              onClick={() => setEditing(editing === p.index ? null : p.index)}
-              className={`rounded px-1.5 py-1 transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                p.name
-                  ? p.value
-                    ? "border border-success/40 bg-success/10 text-success shadow-sm"
-                    : "border border-destructive/50 bg-destructive/10 text-destructive shadow-sm"
-                  : looksLikeId(p.text)
-                    ? "border border-dashed border-amber-500/60 bg-amber-500/10 text-amber-900 dark:text-amber-200"
-                    : "hover:bg-accent"
-              }`}
-            >
-              {p.name ? (
-                <>
-                  {p.name}
-                  <span className="ml-1 text-muted-foreground">{p.value || "no value"}</span>
-                </>
-              ) : (
-                p.value
-              )}
-            </button>
-          </span>
-        ))}
+          );
+        })}
       </div>
       {part && (
         <PartForm
@@ -289,6 +295,12 @@ function Address({
     </div>
   );
 }
+
+/** A part of the address that is a secret, by its name or because the user said so. */
+const isSecretPart = (parsed: ParsedCurl, part: PathPart): boolean =>
+  !!part.name &&
+  (isSecretName(part.name) ||
+    parsed.test_design?.sources?.[`path ${part.name}`]?.kind === "secret");
 
 function PartForm({
   part,
@@ -341,6 +353,8 @@ function PartForm({
       <label className="text-xs">
         Value
         <Input
+          type={isSecretPart(parsed, part) || isSecretName(name.trim()) ? "password" : "text"}
+          autoComplete="off"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           className="mt-0.5 h-8 w-44 font-mono text-xs"
@@ -402,9 +416,14 @@ function Certificate({
   parsed: ParsedCurl;
   onChange: (parsed: ParsedCurl) => void;
 }) {
+  // curl takes the password with the file (--cert client.pem:password); here it has a box of its own.
+  const [, file, inline] = /^((?:[A-Za-z]:[\\/])?[^:]+):(.+)$/s.exec(String(ssl.cert ?? "")) ?? [];
+  const shown: Record<string, unknown> = inline
+    ? { ...ssl, cert: file, pass: ssl.pass ?? inline }
+    : ssl;
   const set = (key: string, value: string) => {
-    if (String(ssl[key] ?? "") === value) return;
-    const { [key]: _old, ...basic } = ssl;
+    if (String(shown[key] ?? "") === value) return;
+    const { [key]: _old, ...basic } = shown;
     onChange({
       ...parsed,
       ssl_config: { ...parsed.ssl_config, basic: value ? { ...basic, [key]: value } : basic },
@@ -421,8 +440,8 @@ function Certificate({
           <label key={key} className="text-xs">
             {label}
             <Input
-              key={String(ssl[key] ?? "")}
-              defaultValue={String(ssl[key] ?? "")}
+              key={String(shown[key] ?? "")}
+              defaultValue={String(shown[key] ?? "")}
               placeholder={placeholder}
               className="mt-0.5 h-8 font-mono text-xs"
               onBlur={(e) => set(key, e.target.value.trim())}
@@ -434,8 +453,8 @@ function Certificate({
           <Input
             type="password"
             autoComplete="off"
-            key={String(ssl.pass ?? "")}
-            defaultValue={String(ssl.pass ?? "")}
+            key={String(shown.pass ?? "")}
+            defaultValue={String(shown.pass ?? "")}
             className="mt-0.5 h-8 font-mono text-xs"
             onBlur={(e) => set("pass", e.target.value)}
           />

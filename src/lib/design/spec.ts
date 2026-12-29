@@ -621,7 +621,14 @@ function variantBody(parsed: ParsedCurl, fields: readonly FieldRule[]): string {
     const allowed = !rule.enum || (!!here && rule.enum.includes(here.json));
     const plain = rule.type !== "object" && rule.type !== "array";
     const type = here && { text: "string", number: "number", bool: "boolean" }[here.type as string];
-    if (here && plain && allowed && (!rule.type || rule.type.replace("integer", "number") === type))
+    // A row's body is written into the code as it is, so it takes no secret along.
+    if (
+      here &&
+      !here.secret &&
+      plain &&
+      allowed &&
+      (!rule.type || rule.type.replace("integer", "number") === type)
+    )
       return here.json;
     if (rule.type === "object" || (!rule.type && under(rule.place).length))
       return object(rule.place);

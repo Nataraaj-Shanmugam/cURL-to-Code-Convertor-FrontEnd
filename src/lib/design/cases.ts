@@ -13,6 +13,7 @@ import type {
   RuleTest,
 } from "@/types/design";
 import { sameJson } from "@/lib/codegen/values";
+import { redactBodyString } from "@/lib/utils/redaction";
 import { placeLabel, placePath, type PlaceInfo } from "./places";
 
 /** From here on the page says how many rows there are; above MOST_ROWS nothing is generated. */
@@ -80,6 +81,7 @@ export function showValue(value: CaseValue, secret = false): string {
   if ("repeat" in value) return `${value.count} × ${JSON.stringify(value.repeat).slice(1, -1)}`;
   if ("file" in value) return value.file.split(/[\\/]/).pop() || "no file";
   if (secret && value.json !== "null" && value.json !== '""') return "another value";
+  if (/^[[{]/.test(value.json)) return redactBodyString(value.json, { placeholder: "•••" });
   if (!value.json.startsWith('"')) return value.json;
   const text = JSON.parse(value.json) as string;
   // Text that would read as another type, or as nothing, keeps its quotes.
@@ -115,7 +117,7 @@ class Names {
   private readonly secrets: ReadonlySet<Place>;
 
   constructor(places: readonly PlaceInfo[], fields: readonly Place[]) {
-    this.secrets = new Set(places.filter((p) => p.secret).map((p) => p.place));
+    this.secrets = new Set(places.filter((p) => p.secret || p.holds).map((p) => p.place));
     const counts = new Map<string, number>();
     for (const place of fields) {
       const label = placeLabel(place);

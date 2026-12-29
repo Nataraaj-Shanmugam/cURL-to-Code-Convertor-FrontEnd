@@ -10,6 +10,8 @@ type JsonBody = Extract<PlanBody, { kind: "json" }>;
 
 /** A bigger body is easier to read as text than as a builder of a few hundred lines. */
 const MAX_VALUES = 400;
+/** Java takes at most 255 parameters, and the class has a constructor with every field. */
+const MAX_FIELDS = 250;
 
 export interface ModelWriter {
   text: (text: string) => string;
@@ -31,8 +33,11 @@ function reason(body: JsonBody): string | null {
     if (value === null) nulls = true;
     if (depth > MAX_POJO_DEPTH) why ??= `it is nested more than ${MAX_POJO_DEPTH} levels deep`;
     if (isObject(value)) {
+      if (value.entries.size > MAX_FIELDS)
+        why ??= `it has more than ${MAX_FIELDS} fields side by side`;
       for (const [key, item] of value.entries) {
-        if (key.startsWith("@") || key === "_text") why ??= `a class can't keep the name ${key}`;
+        if (!key || key.startsWith("@") || key === "_text")
+          why ??= `a class can't keep the name ${key || '""'}`;
         walk(item, depth + 1);
       }
     } else if (Array.isArray(value)) {

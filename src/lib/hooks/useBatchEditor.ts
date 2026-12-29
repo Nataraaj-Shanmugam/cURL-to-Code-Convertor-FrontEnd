@@ -2,11 +2,29 @@ import { useState, useCallback, useMemo } from "react";
 import type { BatchItem, ParsedCurlEntry } from "@/types/batch";
 import type { ParsedCurl } from "@/types/curl";
 import { parseBodyData } from "@/lib/hooks/useEditorState";
+import { isSecretName } from "@/lib/utils/redaction";
 import { deepEqual } from "@/lib/utils/deepEqual";
+
+/** The address without the parts that are secrets: they go by their name, as /reset/{token}. */
+function openEndpoint(parsed: ParsedCurl): string {
+  const endpoint = parsed.endpoint || "";
+  const names = (parsed.path_parameters ?? []).map(String);
+  if (!names.length || !parsed.path_template) return endpoint;
+  const sources = parsed.test_design?.sources;
+  const hidden = names.filter(
+    (name) => isSecretName(name) || sources?.[`path ${name}`]?.kind === "secret"
+  );
+  if (!hidden.length) return endpoint;
+  const parts = endpoint.split("/");
+  const template = parsed.path_template.split("/");
+  return template.length === parts.length
+    ? parts.map((p, i) => (hidden.some((n) => template[i] === `{${n}}`) ? template[i] : p)).join("/")
+    : parsed.path_template;
+}
 
 export function deriveMethodName(parsed: ParsedCurl, index: number): string {
   const method = (parsed.method || "GET").toLowerCase();
-  const endpoint = parsed.endpoint || "";
+  const endpoint = openEndpoint(parsed);
   const pathPart = endpoint
     .replace(/[^a-zA-Z0-9]/g, "_")
     .replace(/^_+|_+$/g, "")
@@ -26,7 +44,7 @@ export function uniqueName(base: string, taken: ReadonlySet<string>): string {
 
 /** The path (or, failing that, host) shown for a request next to its method. */
 export function deriveItemPath(parsed: ParsedCurl, index: number): string {
-  return parsed.endpoint || parsed.base_url || "Request " + index;
+  return openEndpoint(parsed) || parsed.base_url || "Request " + index;
 }
 
 export function deriveItemName(parsed: ParsedCurl, index: number): string {

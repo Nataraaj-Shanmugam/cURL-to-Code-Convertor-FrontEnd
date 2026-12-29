@@ -1,9 +1,17 @@
 /** Writes one value of a request, wherever it is, and hides the values the user keeps in a variable. */
 import type { ParsedCurl } from "@/types/curl";
-import type { Place } from "@/types/design";
+import type { Place, TestDesign } from "@/types/design";
 import { formPairs, locateJson, locateXml } from "@/lib/codegen/bodyText";
 import { numbered } from "@/lib/codegen/places";
-import { jsonLosesDigits } from "@/lib/codegen/values";
+import {
+  BodyObject,
+  exactJson,
+  isNumber,
+  jsonLosesDigits,
+  parseJsonExact,
+  type BodyValue,
+} from "@/lib/codegen/values";
+import { parseCurl } from "@/lib/curl/parser";
 import { bodyText } from "@/lib/codegen/model";
 import {
   REDACTED_PLACEHOLDER,
@@ -97,29 +105,118 @@ export const chosenSecrets = (parsed: ParsedCurl): Array<{ place: Place; name: s
 /** The values themselves, for everything that masks a request's secrets. */
 export function chosenSecretValues(parsed: ParsedCurl): string[] {
   const chosen = new Set(chosenSecrets(parsed).map((c) => c.place));
-  if (!chosen.size) return [];
-  return listPlaces(parsed)
-    .filter((p) => chosen.has(p.place))
-    .map((p) => plainText(p.json))
-    .filter((v) => v !== "" && v !== REDACTED_PLACEHOLDER);
+  if (!chosen.size && !parsed.path_parameters?.length) return [];
+  return (
+    listPlaces(parsed)
+      // A part of the address that is a secret by its name is known only by its place, too.
+      .filter((p) => chosen.has(p.place) || (p.kind === "path" && p.secret))
+      .map((p) => plainText(p.json))
+      .filter((v) => v !== "" && v !== REDACTED_PLACEHOLDER)
+  );
 }
 
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const NAMED: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&(?:apos|#39);|'\\\\''|'\"'\"'",
+  " ": "\\+",
+  "\n": "\\\\+n",
+  "\r": "\\\\+r",
+  "\t": "\\\\+t",
+};
+const utf8 = new TextEncoder();
 
-/** A text (an address, a command) without these values, however short they are: only whole words are taken out. */
+/**
+ * A pattern for a value however it is written: as it is, escaped for JSON (once or twice), for a shell, for an address
+ * or a form, or for XML. Only signs are ever escaped, so letters and digits stand for themselves.
+ */
+const anySpelling = (value: string): string =>
+  [...value]
+    .map((sign) => {
+      if (/[A-Za-z0-9]/.test(sign)) return sign;
+      const plain = sign.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+      const bytes = [...utf8.encode(sign)]
+        .map(
+          (b) =>
+            "%" +
+            b
+              .toString(16)
+              .padStart(2, "0")
+              .replace(/[a-f]/g, (d) => `[${d}${d.toUpperCase()}]`)
+        )
+        .join("");
+      const units = [...Array(sign.length).keys()]
+        .map((i) =>
+          sign
+            .charCodeAt(i)
+            .toString(16)
+            .padStart(4, "0")
+            .replace(/[a-f]/g, (d) => `[${d}${d.toUpperCase()}]`)
+        )
+        .map((code) => `\\\\+u${code}`)
+        .join("");
+      const named = NAMED[sign];
+      return `(?:${named ? `${named}|` : ""}[\\\\^\`]*${plain}|${bytes}|${units})`;
+    })
+    .join("");
+
+/**
+ * A text (an address, a command) without these values, in every spelling. A short one is taken out only where it stands
+ * as a word of its own.
+ */
 export function maskValues(
   text: string,
   values: readonly string[],
   mark: string = REDACTED_PLACEHOLDER
 ): string {
-  const forms = [...new Set(values.flatMap((v) => [v, encodeURIComponent(v)]))]
-    .filter(Boolean)
-    .sort((a, b) => b.length - a.length);
-  if (!forms.length) return text;
-  return text.replace(
-    new RegExp(`(?<![\\w-])(?:${forms.map(escaped).join("|")})(?![\\w-])`, "g"),
-    () => mark
+  const all = [...new Set(values)].filter(Boolean).sort((a, b) => b.length - a.length);
+  return all.reduce((out, value) => out.replace(spelled(value), () => mark), text);
+}
+
+const spelled = (value: string): RegExp =>
+  new RegExp(
+    value.length < 6 ? `(?<![\\w-])${anySpelling(value)}(?![\\w-])` : anySpelling(value),
+    "g"
   );
+
+/**
+ * The command as it was pasted, without the secrets the user chose. They can have been edited or deleted since, so the
+ * values the command itself holds at those places go too. Null when one of them can't be found in the text to hide it.
+ */
+export function hideInOriginal(
+  /** The command with the usual secrets already hidden. */
+  shown: string,
+  original: string,
+  parsed: ParsedCurl,
+  mark: string = REDACTED_PLACEHOLDER
+): string | null {
+  const places = listPlaces(parsed).filter((p) => p.kind === "path" && p.secret);
+  const chosen = new Set([
+    ...chosenSecrets(parsed).map((c) => c.place),
+    ...places.map((p) => p.place),
+  ]);
+  if (!chosen.size) return shown;
+  let then: string[];
+  try {
+    const pasted = parseCurl(original);
+    const template = (parsed.path_template ?? "").split("/");
+    const path = (pasted.endpoint ?? "").split("/");
+    then = [
+      ...listPlaces(pasted)
+        .filter((p) => chosen.has(p.place))
+        .map((p) => plainText(p.json)),
+      ...template.flatMap((part, i) => {
+        const name = /^\{(.+)\}$/.exec(part)?.[1];
+        return name && chosen.has(`path ${name}`) ? [decodeURIComponentSafe(path[i] ?? "")] : [];
+      }),
+    ].filter((v) => v !== "" && !v.includes(REDACTED_PLACEHOLDER));
+  } catch {
+    return null;
+  }
+  if (then.some((value) => !spelled(value).test(original))) return null;
+  return maskValues(shown, [...then, ...chosenSecretValues(parsed)], mark);
 }
 
 /** The request's name without its secrets: one made from the address repeats a part that is kept in a variable. */
@@ -157,10 +254,27 @@ const decodeURIComponentSafe = (text: string): string => {
  */
 export function hideChosen(
   redacted: ParsedCurl,
-  mark: (name: string) => string = () => REDACTED_PLACEHOLDER
+  /** The request as it is: what its cases and checks repeat is hidden there as well. */
+  whole: ParsedCurl,
+  mark: (name: string) => string = () => REDACTED_PLACEHOLDER,
+  placeholder: string = REDACTED_PLACEHOLDER
 ): ParsedCurl {
+  const texts = [
+    ...new Set([
+      ...chosenSecretValues(whole),
+      // One that is secret by its name can be a word like any other when it is short.
+      ...collectSecretValues(whole).filter((v) => v.length >= 6),
+    ]),
+  ].filter((v) => !v.includes(REDACTED_PLACEHOLDER));
+  const clean = (parsed: ParsedCurl): ParsedCurl =>
+    texts.length && parsed.test_design
+      ? {
+          ...parsed,
+          test_design: hideInDesign(parsed.test_design, texts, placeholder) as TestDesign,
+        }
+      : parsed;
   const chosen = chosenSecrets(redacted);
-  if (!chosen.length) return redacted;
+  if (!chosen.length) return clean(redacted);
   const values = new Map(listPlaces(redacted).map((p) => [p.place, plainText(p.json)]));
   const hidden = chosen.reduce((out, { place, name }) => {
     const value = values.get(place);
@@ -175,9 +289,56 @@ export function hideChosen(
     const value = values.get(place);
     return value && place.startsWith("query ") ? maskValues(text, [value], mark(name)) : text;
   }, hidden.url ?? "");
-  return url === (hidden.url ?? "") ? hidden : { ...hidden, url };
+  const out = url === (hidden.url ?? "") ? hidden : { ...hidden, url };
+  return clean(out);
+}
+
+/** Places and names say where a value stands, not what it is. */
+const ABOUT = new Set(["place", "path", "sources", "secretNames", "secretRaw", "kind", "spec"]);
+
+/** The design without values that its cases, checks and notes repeat. */
+function hideInDesign(node: unknown, values: readonly string[], placeholder: string): unknown {
+  if (typeof node === "string") {
+    if (/^\s*[[{]/.test(node))
+      try {
+        return exactJson(hideInJson(parseJsonExact(node), values, placeholder));
+      } catch {
+        // Not JSON: a text like any other.
+      }
+    return maskValues(
+      node,
+      values.filter((v) => v.length >= 4),
+      placeholder
+    );
+  }
+  if (Array.isArray(node)) return node.map((item) => hideInDesign(item, values, placeholder));
+  if (!node || typeof node !== "object") return node;
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [
+      key,
+      ABOUT.has(key) ? value : hideInDesign(value, values, placeholder),
+    ])
+  );
+}
+
+function hideInJson(value: BodyValue, values: readonly string[], placeholder: string): BodyValue {
+  if (Array.isArray(value)) return value.map((item) => hideInJson(item, values, placeholder));
+  if (value instanceof BodyObject) {
+    const out = new BodyObject();
+    for (const [key, item] of value.entries) out.set(key, hideInJson(item, values, placeholder));
+    return out;
+  }
+  const text = typeof value === "string" ? value : isNumber(value) ? value.text : "";
+  if (values.includes(text)) return placeholder;
+  return typeof value === "string"
+    ? maskValues(
+        value,
+        values.filter((v) => v.length >= 4),
+        placeholder
+      )
+    : value;
 }
 
 /** The request as it may be shown, copied or saved: without secrets, the ones the user chose included. */
 export const safeRequest = (parsed: ParsedCurl, placeholder: string = REDACTED_PLACEHOLDER) =>
-  hideChosen(redactParsedCurl(parsed, { placeholder }), () => placeholder);
+  hideChosen(redactParsedCurl(parsed, { placeholder }), parsed, () => placeholder, placeholder);

@@ -279,6 +279,8 @@ describe("flows", () => {
     press("Remove step 2", dialog);
     expect(flow().steps).toHaveLength(3);
     choose(within(dialog).getByRole("combobox", { name: "Add a step" }), "create");
+    expect(flow().steps).toHaveLength(3);
+    press("Add", dialog);
     expect(flow().steps).toHaveLength(4);
     press("Delete flow", dialog);
     expect(world.state().suite.flows).toEqual([]);
@@ -320,6 +322,7 @@ describe("flows", () => {
     choose(field("Step that gives it", card), steps[1]!.id);
     choose(field(/^Step that gets/, card), steps[2]!.id);
     choose(field(/^Value of the step that becomes/, card), "header Authorization");
+    press("Use it there", card);
     expect(link().uses).toEqual([
       { step: steps[2]!.id, place: "header Authorization", before: "Bearer " },
     ]);
@@ -350,6 +353,8 @@ describe("flows", () => {
     const pick = field("Which value should come from a variable?", bulk);
     const option = within(pick).getByRole("option", { name: "X-Channel = mobile (2 requests)" });
     choose(pick, (option as HTMLOptionElement).value);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    press("Choose", bulk);
     const dialog = await screen.findByRole("dialog");
     await world.user.click(within(dialog).getByRole("radio", { name: /^Setting/ }));
     press(/^Use in 2 places/, dialog);

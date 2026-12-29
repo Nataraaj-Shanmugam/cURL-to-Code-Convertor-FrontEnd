@@ -18,7 +18,7 @@ import { variableProblem } from "@/lib/design/settings";
 import { Input } from "@/components/ui/input";
 import { readStatuses } from "./BulkActions";
 import { FieldPicker, FieldValues } from "./CaseFields";
-import { missingPlaces, placesOf, plural, rowsOf, statusOf } from "./counts";
+import { infoOf, missingPlaces, placesOf, plural, rowsOf, statusOf } from "./counts";
 import { useWorkspaceApi } from "./WorkspaceContext";
 
 const AcceptedRows = lazy(() => import("./CaseRows").then((m) => ({ default: m.AcceptedRows })));
@@ -290,7 +290,7 @@ export default function CasesTab({ parsed, onChange }: CasesTabProps) {
                 {rows.impossible
                   .map(
                     (v) =>
-                      `${showValue(v.value)} of ${placePath(v.place)} never appears: rule ${v.rule}.`
+                      `${showValue(v.value, !!infoOf(parsed, v.place)?.secret)} of ${placePath(v.place)} never appears: rule ${v.rule}.`
                   )
                   .join(" ")}
               </Alert>

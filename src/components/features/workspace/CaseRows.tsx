@@ -29,7 +29,7 @@ interface RowsProps {
 }
 
 const said = (value: CaseValue, info: PlaceInfo | undefined): string =>
-  "absent" in value ? "not sent" : showIn(value, info?.type, !!info?.secret);
+  "absent" in value ? "not sent" : showIn(value, info?.type, !!info?.secret || !!info?.holds);
 
 /** What a cell's text means when it is typed or pasted in the grid. */
 function typed(text: string, info: PlaceInfo | undefined): CaseValue {
@@ -124,7 +124,11 @@ export function AcceptedRows({ parsed, rows, onChange, announce }: RowsProps) {
     const { place, info } = columns[column - 1]!;
     const value = valueOf(row, place);
     if (value) return said(value, info);
-    return info && !info.secret ? said({ json: info.json }, info) : info ? "•••" : "not sent";
+    return info && !info.secret && !info.holds
+      ? said({ json: info.json }, info)
+      : info
+        ? "•••"
+        : "not sent";
   };
 
   const write = (row: CaseRow, column: number, text: string, from: ParsedCurl): ParsedCurl => {

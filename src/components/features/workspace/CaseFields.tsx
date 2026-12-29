@@ -156,7 +156,7 @@ export function FieldPicker({ parsed, onChange }: CaseFieldsProps) {
               </tr>
               {list.map((p) => {
                 const field = fields.get(p.place);
-                const own = p.secret ? "•••" : showValue({ json: p.json });
+                const own = p.secret || p.holds ? "•••" : showValue({ json: p.json });
                 return (
                   <tr key={p.place} className="border-t hover:bg-accent/30">
                     <th scope="row" className="px-3 py-1.5 text-left font-mono font-normal">
@@ -223,7 +223,7 @@ export function FieldValues({ parsed, onChange, field }: CaseFieldsProps & { fie
   const edit = (change: (f: CaseField) => CaseField) => onChange(editField(parsed, place, change));
   const add = (group: "good" | "bad") => (values: CaseValue[]) =>
     edit((f) => values.reduce((out, value) => addValue(out, value, group), f));
-  const hidden = !!info?.secret;
+  const hidden = !!info?.secret || !!info?.holds;
 
   const chip = (value: CaseValue, group: "good" | "bad", text?: string) => (
     <li key={JSON.stringify(value)} className={`${CHIP} bg-background`}>

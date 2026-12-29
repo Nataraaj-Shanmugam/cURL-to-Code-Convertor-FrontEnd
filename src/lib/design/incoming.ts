@@ -47,7 +47,9 @@ function openQuote(line: string, before: string): string {
   for (let i = 0; i < line.length; i++) {
     const c = line[i]!;
     if (c === "\\" && quote !== "'") i++;
-    else if (quote) quote = c === quote ? "" : quote;
+    // $'it\'s' is bash's own quote: only there a backslash escapes inside single quotes.
+    else if (quote) quote = c === quote.slice(-1) ? "" : quote;
+    else if (c === "'" && line[i - 1] === "$") quote = "$'";
     else if (c === "'" || c === '"') quote = c;
   }
   return quote;

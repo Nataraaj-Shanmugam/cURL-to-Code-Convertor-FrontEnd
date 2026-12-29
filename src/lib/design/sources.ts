@@ -176,10 +176,12 @@ export interface SamePlace {
 export function sameValues(
   items: readonly BatchItem[],
   from: { item: string; place: Place },
-  json: string
+  json: string,
+  /** The user has ticked requests to change, so a short value under the same name is meant too. */
+  asked = false
 ): SamePlace[] {
   const text = plainText(json);
-  if (text.length < 3 || /^(true|false|null|\d{1,2})$/.test(text)) return [];
+  if (asked ? text === "" : text.length < 3 || /^(true|false|null|\d{1,2})$/.test(text)) return [];
   const label = labelKey(from.place);
   return items.flatMap((item) =>
     listPlaces(item.parsed).flatMap((p) =>

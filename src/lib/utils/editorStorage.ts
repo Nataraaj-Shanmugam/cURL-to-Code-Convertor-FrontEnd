@@ -87,7 +87,7 @@ function redactSnapshot({
     originalCurl: typeof originalCurl === "string" ? first!.originalCurl : undefined,
     ...(id !== undefined && { id }),
     ...(rest.length && { more: rest }),
-    ...(suite && { suite: safeSuite(suite) }),
+    ...(suite && { suite: safeSuite(suite, [{ parsed }, ...(more ?? [])]) }),
     ...(selectedId !== undefined && { selectedId }),
     ...(settings && { settings }),
   };

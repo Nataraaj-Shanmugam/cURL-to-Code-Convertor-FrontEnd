@@ -25,6 +25,7 @@ import {
   type RequestChange,
 } from "@/lib/design/compare";
 import { placePath } from "@/lib/design/places";
+import PickAndAct from "./PickAndAct";
 import { plural } from "./counts";
 import PasteOrFile from "./PasteOrFile";
 import { readVersion } from "./readFile";
@@ -203,25 +204,18 @@ export default function CompareDialog({ onOpenChange }: { onOpenChange: (open: b
                         </p>
                       )}
                       {c.kind === "doubt" && (
-                        <label className="flex flex-wrap items-center gap-2 pl-1 text-xs">
-                          Several new requests fit. It is now
-                          <select
-                            className="h-8 rounded-md border border-input bg-background px-2"
-                            value=""
-                            onChange={(e) => {
-                              const index = Number(e.target.value);
-                              setPicked((prev) => new Map(prev).set(c.item, index));
-                            }}
-                          >
-                            <option value="">Pick one</option>
-                            {c.options.map((o) => (
-                              <option key={o.index} value={o.index}>
-                                {o.name}
-                              </option>
-                            ))}
-                            <option value={-1}>None of them</option>
-                          </select>
-                        </label>
+                        <PickAndAct
+                          label="Several new requests fit. It is now"
+                          placeholder="Pick one"
+                          action="Use this one"
+                          options={[
+                            ...c.options.map((o) => ({ value: String(o.index), text: o.name })),
+                            { value: "-1", text: "None of them" },
+                          ]}
+                          onPick={(value) =>
+                            setPicked((prev) => new Map(prev).set(c.item, Number(value)))
+                          }
+                        />
                       )}
                       {(c.kind === "changed" || c.kind === "values") && (
                         <ul className="space-y-1 pl-6 text-xs text-muted-foreground">

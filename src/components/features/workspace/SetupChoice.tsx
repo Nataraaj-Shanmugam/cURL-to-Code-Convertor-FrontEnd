@@ -11,7 +11,7 @@ const CHOICES: Array<{ value: Choice; title: string; text: string }> = [
   {
     value: "single",
     title: "Everything in one file",
-    text: "Each test carries all it needs, to paste into a project you have.",
+    text: "Each test carries all it needs, to paste into a project you have. Cases, checks and values from elsewhere bring helper files along.",
   },
   {
     value: "framework",

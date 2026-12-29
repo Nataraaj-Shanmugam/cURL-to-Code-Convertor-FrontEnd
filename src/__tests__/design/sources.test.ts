@@ -198,7 +198,7 @@ describe("writing and hiding a value", () => {
     ] as const) {
       const parsed = withSource(parseCurl(curl), place, { kind: "secret", name: "IBAN" });
       expect(chosenSecretValues(parsed)).toEqual([value]);
-      const hidden = hideChosen(parsed);
+      const hidden = hideChosen(parsed, parsed);
       expect(at(hidden, place)?.json).not.toContain(value);
     }
   });

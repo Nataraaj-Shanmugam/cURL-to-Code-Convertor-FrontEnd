@@ -133,6 +133,28 @@ test.describe("The workspace", () => {
     await expect(requests(page).getByRole("listitem")).toHaveCount(2);
   });
 
+  test("WSP-08 everything removed by mistake comes back with one step", async ({
+    mockPage: page,
+  }) => {
+    await openEditor(page, CREATE);
+    const dialog = await openPanel(page, "Add request");
+    await dialog.getByRole("textbox", { name: "cURL commands to add" }).fill(READ);
+    await dialog.getByRole("button", { name: /^Add/ }).last().click();
+    const rows = requests(page).getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    for (const row of await rows.all()) {
+      await row.hover();
+      await row.getByRole("checkbox").click();
+    }
+    await page
+      .getByRole("region", { name: "Ticked requests" })
+      .getByRole("button", { name: "Delete" })
+      .click();
+    await expect(page.getByRole("heading", { name: "No Requests" })).toBeVisible();
+    await page.getByRole("button", { name: "Bring them back" }).click();
+    await expect(rows).toHaveCount(2);
+  });
+
   test("WSP-05 the example suite opens finished and generates a project", async ({
     mockPage: page,
   }) => {
@@ -474,6 +496,7 @@ test.describe("Flows, spec and versions", () => {
     await card.getByLabel("Name of the header").press("Tab");
     await card.getByLabel(/^Step that gets/).selectOption({ index: 1 });
     await card.getByLabel(/^Value of the step/).selectOption({ label: "Authorization (header)" });
+    await card.getByRole("button", { name: "Use it there" }).click();
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     await page.keyboard.press("Escape");
     const { files } = await project(page, "playwright-ts");
@@ -551,6 +574,7 @@ test.describe("Unclear versions", () => {
       );
     await dialog.getByRole("button", { name: "Compare", exact: true }).click();
     await dialog.getByRole("combobox").selectOption({ index: 2 });
+    await dialog.getByRole("button", { name: "Use this one" }).click();
     await expect(dialog.getByText(/currency was renamed to currencyCode/)).toBeVisible();
     await dialog.getByRole("button", { name: /^Take over/ }).click();
     await expect(page.getByText("currencyCode").first()).toBeVisible();

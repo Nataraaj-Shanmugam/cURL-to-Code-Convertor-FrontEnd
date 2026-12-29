@@ -9,7 +9,7 @@
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
 import { safeSuite } from "@/lib/design/safeSuite";
-import { chosenSecretValues, hideChosen, maskValues, safeName } from "@/lib/design/setValue";
+import { hideChosen, hideInOriginal, safeName } from "@/lib/design/setValue";
 import { nameSecrets } from "@/lib/design/secretNames";
 import { redactCurlString, redactParsedCurlWithSecrets, redactText } from "@/lib/utils/redaction";
 import { recallLiveRequest, rememberLiveRequest } from "@/lib/utils/liveRequestStore";
@@ -81,13 +81,14 @@ export function redactEntries<T extends ParsedCurlEntry>(entries: readonly T[]):
     return {
       ...entry,
       ...("name" in entry && typeof entry.name === "string" && { name: safeName(entry as T & { name: string }) }),
-      parsed: hideChosen(redacted),
+      parsed: hideChosen(redacted, entry.parsed),
       originalCurl:
         typeof entry.originalCurl === "string"
-          ? maskValues(
+          ? (hideInOriginal(
               redactCurlString(entry.originalCurl, { knownSecrets: secrets }),
-              chosenSecretValues(entry.parsed)
-            )
+              entry.originalCurl,
+              entry.parsed
+            ) ?? "")
           : entry.originalCurl,
     };
   });
@@ -96,7 +97,7 @@ export function redactEntries<T extends ParsedCurlEntry>(entries: readonly T[]):
 export function redactBatchSnapshot(snapshot: BatchSnapshot): BatchSnapshot {
   return {
     ...snapshot,
-    ...(snapshot.suite && { suite: safeSuite(snapshot.suite) }),
+    ...(snapshot.suite && { suite: safeSuite(snapshot.suite, snapshot.items) }),
     items: redactEntries(snapshot.items),
     failures: snapshot.failures.map((failure) => ({
       ...failure,

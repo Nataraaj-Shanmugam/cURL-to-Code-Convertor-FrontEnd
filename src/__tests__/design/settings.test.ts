@@ -89,7 +89,8 @@ describe("the settings of a suite", () => {
             values: { NOTE: "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk" },
           },
         ],
-      })
+      }),
+      []
     );
     expect(JSON.stringify(out)).not.toContain("eyJzdWIiOiIxIn0");
   });

@@ -9,6 +9,8 @@ import { plainText } from "./sources";
 
 const isBody = (place: Place) => place.startsWith("/");
 const nameOf = (place: Place) => place.slice(place.indexOf(" ") + 1).replace(/#\d+$/, "");
+/** Which one of several with the same name: "query tag#2" is the second. */
+const indexOf = (place: Place) => Number(/#(\d+)$/.exec(place)?.[1] ?? 1) - 1;
 const kindOf = (place: Place) => place.slice(0, place.indexOf(" "));
 
 const parentOf = (place: Place) => place.slice(0, place.lastIndexOf("/"));
@@ -93,24 +95,56 @@ export function dropPlace(parsed: ParsedCurl, place: Place): ParsedCurl {
     case "cookie":
       return { ...parsed, cookies: without(parsed.cookies, name) };
     case "query":
-      return { ...parsed, query_params: without(parsed.query_params, name) };
+      return { ...parsed, query_params: withoutOne(parsed.query_params, name, indexOf(place)) };
     case "part":
       return {
         ...parsed,
         form_data: without(parsed.form_data, name),
         form_files: without(parsed.form_files, name),
       };
-    case "form":
+    case "form": {
+      let n = -1;
       return withBody(
         parsed,
         bodyText(parsed.data)
           .split("&")
-          .filter((pair) => new URLSearchParams(pair).keys().next().value !== name)
+          .filter((pair) => pairName(pair) !== name || ++n !== indexOf(place))
           .join("&")
       );
+    }
     default:
       return parsed;
   }
+}
+
+const pairName = (pair: string) => new URLSearchParams(pair).keys().next().value;
+
+function withoutOne(record: ParsedCurl["query_params"], name: string, index: number) {
+  const values = record?.[name];
+  if (!Array.isArray(values)) return without(record, name);
+  const left = values.filter((_: unknown, i: number) => i !== index);
+  return left.length
+    ? { ...record, [name]: left.length === 1 ? (left[0] as unknown) : left }
+    : without(record, name);
+}
+
+/** A field of a JSON body under another name, in every item of a list; its value and its position stay. */
+export function renameField(parsed: ParsedCurl, from: Place, to: Place): ParsedCurl {
+  const name = JSON.stringify(pointerParts(to).pop());
+  const body = bodyText(parsed.data);
+  return withBody(
+    parsed,
+    everywhere(body, from).reduce((text, place) => {
+      const span = locateJson(text).get(place);
+      if (!span) return text;
+      const start = memberStart(text, span.start);
+      return (
+        text.slice(0, start) +
+        text.slice(start, span.start).replace(/^"(?:[^"\\]|\\.)*"/, () => name) +
+        text.slice(span.start)
+      );
+    }, body)
+  );
 }
 
 /** The value at a place that may be new; `like` is a request that has it, for a file part. */
@@ -140,9 +174,19 @@ export function putPlace(
       if (!isFormUrlencoded(parsed)) return parsed;
       const pair = new URLSearchParams([[name, plainText(json)]]).toString();
       const body = bodyText(parsed.data);
-      return new URLSearchParams(body).has(name)
+      return body.split("&").filter((p) => pairName(p) === name).length > indexOf(place)
         ? setValue(parsed, place, json)
         : withBody(parsed, body ? `${body}&${pair}` : pair);
+    }
+    case "query": {
+      const old = parsed.query_params?.[name];
+      const list = old === undefined ? [] : Array.isArray(old) ? old : [old];
+      if (indexOf(place) < list.length) return setValue(parsed, place, json);
+      const next = [...list, plainText(json)];
+      return {
+        ...parsed,
+        query_params: { ...parsed.query_params, [name]: next.length === 1 ? next[0] : next },
+      };
     }
     default:
       return setValue(parsed, place, json);

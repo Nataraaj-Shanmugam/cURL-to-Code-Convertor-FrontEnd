@@ -91,7 +91,7 @@ import { BodyChildList } from "./editor/BodyFieldNode";
 import RawBodyView from "./editor/RawBodyView";
 import OriginalRequestHeader, { type PersistenceNote } from "./editor/OriginalRequestHeader";
 import { isHugeBody } from "@/lib/utils/bodySize";
-import { chosenSecretValues, maskValues } from "@/lib/design/setValue";
+import { chosenSecrets, chosenSecretValues, hideInOriginal } from "@/lib/design/setValue";
 import { toRetype } from "@/lib/design/secretNames";
 import { placeOfPath } from "@/lib/design/sources";
 import type { EditorControl } from "@/lib/hooks/useEditorState";
@@ -502,19 +502,32 @@ function ParsedCurlEditor({
 
   // What the Original cURL card shows while masked; Copy puts the redacted form on the clipboard
   // (never the secrets, whether or not the card is currently revealed).
-  const chosenValues = useMemo(() => (parsed ? chosenSecretValues(parsed) : []), [parsed]);
+  const chosenKey = useMemo(
+    () =>
+      parsed
+        ? JSON.stringify([
+            chosenSecretValues(parsed),
+            chosenSecrets(parsed),
+            parsed.path_template ?? "",
+          ])
+        : "",
+    [parsed]
+  );
   // Masked by pattern and by the secret values of the request it was parsed into, which also covers
   // shell shapes the patterns miss (PowerShell cookie objects, cmd `^"` quoting).
   const maskedOriginal = useMemo(
     () =>
       originalCurl
-        ? maskValues(
+        ? (hideInOriginal(
             redactCurlForRequest(originalCurl, initialData, { placeholder: MASK }),
-            chosenValues,
+            originalCurl,
+            parsed ?? initialData,
             MASK
-          )
+          ) ?? MASK)
         : "",
-    [originalCurl, initialData, chosenValues]
+    // Only what is secret changes the text, not every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [originalCurl, initialData, chosenKey]
   );
   const originalHasSecret = Boolean(originalCurl) && maskedOriginal !== originalCurl;
 
