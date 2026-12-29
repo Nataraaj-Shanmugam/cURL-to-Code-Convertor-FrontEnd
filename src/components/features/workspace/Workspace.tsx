@@ -20,6 +20,7 @@ import { isItemEdited } from "@/lib/hooks/useBatchEditor";
 import { SPLIT_PANE_QUERY, useMediaQuery } from "@/lib/hooks/useMediaQuery";
 import { useMountedWhileOpen } from "@/lib/hooks/useMountedWhileOpen";
 import type { Workspace as WorkspaceState, WorkspaceDoc } from "@/lib/hooks/useWorkspace";
+import type { SuiteDesign } from "@/types/design";
 import { loadPreviewOpen, savePreviewOpen } from "@/lib/codegen/previewSettings";
 import { readCommands, withEnvironment, type Incoming } from "@/lib/design/incoming";
 import { readyList } from "@/lib/design/ready";
@@ -164,7 +165,7 @@ export default function Workspace({
   const retype = useMemo(() => items.reduce((n, i) => n + toRetype(i.parsed), 0), [items]);
   const retypeNoteId = useId();
 
-  const { undoTo, bringBack, remove, add, setSuite } = workspace;
+  const { undoTo, bringBack, remove, add } = workspace;
   const handleRemove = (id: string) => {
     const item = items.find((i) => i.id === id);
     if (!item) return;
@@ -177,8 +178,8 @@ export default function Workspace({
   };
 
   const addIncoming = useCallback(
-    ({ items: fresh, failures, flows }: Incoming) => {
-      add(fresh, flows);
+    ({ items: fresh, failures, flows }: Incoming, also?: (suite: SuiteDesign) => SuiteDesign) => {
+      add(fresh, flows, also);
       const added = `Added ${fresh.length} ${fresh.length === 1 ? "request" : "requests"}`;
       if (failures.length)
         toast.warning(`${added}. ${failures.length} could not be read: ${failures[0]!.message}`);
@@ -188,9 +189,13 @@ export default function Workspace({
   );
   const importCurls = (curls: string[], { requests, environment }: ImportExtras) => {
     const incoming = readCommands(curls.map((curl, i) => ({ curl, from: requests[i] })));
-    addIncoming(incoming);
     const bases = [...items, ...incoming.items].map((i) => i.parsed.base_url ?? "");
-    if (environment) setSuite((s) => withEnvironment(s, environment, bases, incoming.hosts));
+    addIncoming(
+      incoming,
+      environment
+        ? (suite) => withEnvironment(suite, environment, bases, incoming.hosts)
+        : undefined
+    );
   };
   const [files, setFiles] = useState(0);
   const openFile = ({
@@ -417,7 +422,7 @@ export default function Workspace({
             onOpenChange={close}
             settings={settings}
             newer={!!workspace.suite.newer}
-            onSaved={() => onSaved(workspace.doc)}
+            onSaved={onSaved}
           />
         )}
         {shown("headers") && <BrowserHeadersDialog onOpenChange={close} />}

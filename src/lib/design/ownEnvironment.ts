@@ -27,29 +27,51 @@ function hostValues(base: string, template: string, path: string): Array<[string
 }
 
 /**
- * The collection's own variables stand, unless an environment gave this suite another host for them. The ones it only
- * names, {{email}}, get the value of the setting that goes by that name here.
+ * The values this suite can have read the collection with, the likeliest first: those of an environment that came with
+ * it, which win over the collection's own; none but the collection's own; those that came with another one, since a copy
+ * of a collection has an id of its own. Which it was shows in how well the requests fit.
  */
-export function ownEnvironment(
+export function ownEnvironments(
   suite: SuiteDesign,
   collection: PostmanCollection
-): PostmanEnvironment {
-  const column = suite.environments[0]?.values ?? {};
+): PostmanEnvironment[] {
   const own = variablesFromList(collection.variable);
   const id = collectionId(collection);
-  const hosts = new Set(Object.values(suite.hosts).map((h) => h.name));
-  const values = new Map<string, string>();
-  for (const [, name] of JSON.stringify(collection).matchAll(VARIABLE)) {
-    const setting = settingName(name!);
-    if (!own[name!] && !hosts.has(setting) && column[setting]) values.set(name!, column[setting]);
-  }
-  const known = new Set<string>();
-  for (const [base, host] of Object.entries(suite.hosts)) {
-    if (!host.variable || base.includes("{{") || (host.from && !host.from.includes(id))) continue;
-    for (const [name, value] of hostValues(base, host.variable, host.path ?? "")) {
-      if (!known.has(name)) values.set(name, value);
-      known.add(name);
+  const hosts = Object.entries(suite.hosts);
+  const settings = new Set(hosts.map(([, host]) => host.name));
+  const names = [
+    ...new Set([...JSON.stringify(collection).matchAll(VARIABLE)].map(([, name]) => name!)),
+  ];
+  const made = (from: string | null, over: boolean): PostmanEnvironment => {
+    const theirs = hosts.filter(
+      ([base, host]) =>
+        from !== null &&
+        host.variable &&
+        !base.includes("{{") &&
+        (!host.from || host.from.includes(from))
+    );
+    const column =
+      suite.environments.find((e) => theirs.some(([base, host]) => e.values[host.name] === base)) ??
+      suite.environments[0];
+    const values = new Map<string, string>();
+    for (const name of names) {
+      const setting = settingName(name);
+      const value = column?.values[setting];
+      if (value && !settings.has(setting) && (over || !own[name])) values.set(name, value);
     }
-  }
-  return { name: "", values: [...values].map(([key, value]) => ({ key, value })) };
+    const known = new Set<string>();
+    for (const [base, host] of theirs)
+      for (const [name, value] of hostValues(base, host.variable!, host.path ?? "")) {
+        if (!known.has(name)) values.set(name, value);
+        known.add(name);
+      }
+    return { name: "", values: [...values].map(([key, value]) => ({ key, value })) };
+  };
+  const ids = [...new Set(hosts.flatMap(([, host]) => host.from ?? []))];
+  return [
+    ...(ids.includes(id) ? [made(id, true)] : []),
+    made(null, false),
+    made(null, true),
+    ...ids.filter((other) => other !== id).map((other) => made(other, true)),
+  ];
 }

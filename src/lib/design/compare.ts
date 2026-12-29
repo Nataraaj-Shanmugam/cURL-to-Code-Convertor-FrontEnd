@@ -152,6 +152,16 @@ export function compareSuites(
   };
 }
 
+/** How well the requests fit the suite: those that are the same count most, then those that go to one of its hosts. */
+export function fitOf(items: readonly BatchItem[], incoming: readonly Incoming[]): number {
+  const same = compareSuites(items, incoming).changes.reduce(
+    (sum, c) => sum + (c.kind === "same" ? 4 : c.kind === "values" ? 3 : 0),
+    0
+  );
+  const hosts = new Set(items.map((i) => i.parsed.base_url));
+  return same + incoming.filter((i) => hosts.has(i.parsed.base_url)).length;
+}
+
 /** A spec says what an API takes, not what this request sends: its values and hosts are only samples. */
 const isSpec = (parsed: ParsedCurl): boolean => !!parsed.test_design?.spec?.operation;
 

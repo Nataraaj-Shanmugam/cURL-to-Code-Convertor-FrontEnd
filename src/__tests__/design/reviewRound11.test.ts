@@ -248,7 +248,7 @@ describe("a new version of a collection", () => {
   const first = collection("a", [["u", `${urls}/users`, '{"email":"{{email}}"}']]);
   const { items, suite } = suiteFrom([[first, environment(values)]]);
   const compare = async (next: PostmanCollection) => {
-    const read = await readVersion(JSON.stringify(next), suite);
+    const read = await readVersion(JSON.stringify(next), { items, suite });
     if ("problem" in read) throw new Error(read.problem);
     return compareSuites(
       items,
@@ -277,7 +277,7 @@ describe("a new version of a collection", () => {
   it("gives a variable back the path it held", async () => {
     const own = collection("a", [["u", "{{baseUrl}}/users"]]);
     const made = suiteFrom([[own, environment({ baseUrl: `${HOST}/shop` })]]);
-    const read = await readVersion(JSON.stringify(own), made.suite);
+    const read = await readVersion(JSON.stringify(own), made);
     expect(read).toMatchObject({ entries: [{ parsed: { endpoint: "/shop/users" } }] });
   });
 });
@@ -288,7 +288,7 @@ describe("a collection with variables of its own", () => {
     variable: environment(variable).values,
   });
   const kinds = async (next: object, made: { items: BatchItem[]; suite: SuiteDesign }) => {
-    const read = await readVersion(JSON.stringify(next), made.suite);
+    const read = await readVersion(JSON.stringify(next), made);
     if ("problem" in read) throw new Error(read.problem);
     return compareSuites(
       made.items.filter((i) => i.parsed.endpoint?.includes("bills")),
@@ -309,6 +309,38 @@ describe("a collection with variables of its own", () => {
       suite: { ...emptySuite("s"), environments: [{ name: "qa", values: { BASE_URL: HOST } }] },
     };
     expect(await kinds(bills, typed)).toEqual(["same"]);
+  });
+});
+
+describe("a collection whose variables an environment gave other values", () => {
+  const variable = environment({ baseUrl: "http://localhost:3000", tenant: "demo" }).values;
+  const first = { ...collection("a", [["u", "{{baseUrl}}/{{tenant}}/users"]]), variable };
+  const made = suiteFrom([[first, environment({ baseUrl: `${HOST}/v1`, tenant: "acme" })]]);
+  const compare = async (next: object) => {
+    const read = await readVersion(JSON.stringify(next), made);
+    if ("problem" in read) throw new Error(read.problem);
+    return compareSuites(
+      made.items,
+      read.entries.map((e, i) => ({
+        name: i ? "new" : "u",
+        parsed: e.parsed,
+        originalCurl: e.originalCurl,
+      }))
+    ).changes;
+  };
+
+  it("is read with those, also as a copy with another id", async () => {
+    expect((await compare(first)).map((c) => c.kind)).toEqual(["same"]);
+    const copy = { ...first, info: { _postman_id: "b", name: "a copy" } };
+    expect((await compare(copy)).map((c) => c.kind)).toEqual(["same"]);
+    const added = collection("b", [
+      ["u", "{{baseUrl}}/{{tenant}}/users"],
+      ["new", "{{baseUrl}}/{{tenant}}/orders"],
+    ]);
+    expect(await compare({ ...added, variable })).toMatchObject([
+      { kind: "added", next: { base_url: HOST, endpoint: "/v1/acme/orders" } },
+      { kind: "same" },
+    ]);
   });
 });
 

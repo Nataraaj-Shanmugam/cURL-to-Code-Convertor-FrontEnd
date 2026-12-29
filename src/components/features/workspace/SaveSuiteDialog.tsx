@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { placePath } from "@/lib/design/places";
 import { personalValues, replacePersonal } from "@/lib/design/personal";
+import type { WorkspaceDoc } from "@/lib/hooks/useWorkspace";
 import { suiteSecrets } from "@/lib/design/settings";
 import { writeSuiteFile } from "@/lib/design/suiteFile";
 import { suiteFileName } from "@/lib/codegen/suite/fileName";
@@ -32,7 +33,8 @@ export default function SaveSuiteDialog({
   settings: Record<string, unknown> | null;
   /** The suite came from a newer version of the app, whose file must not be written over. */
   newer: boolean;
-  onSaved: () => void;
+  /** The suite as it is in the file. */
+  onSaved: (doc: WorkspaceDoc) => void;
 }) {
   const { workspace } = useWorkspaceApi()!;
   const { items, suite, change } = workspace;
@@ -57,13 +59,14 @@ export default function SaveSuiteDialog({
       }),
       suite: suite.name === name.trim() ? suite : { ...suite, name: name.trim() },
     };
-    if (swap.length || next.suite !== suite) change(() => next);
+    const changed = swap.length > 0 || next.suite !== suite;
+    if (changed) change(() => next);
     const file = suiteFileName(next.suite.name);
     downloadTextFile(
       newer ? file.replace(".curlcraft", "-copy.curlcraft") : file,
       writeSuiteFile(next.items, next.suite, settings)
     );
-    onSaved();
+    onSaved(changed ? next : workspace.doc);
     toast.success(`Saved ${file}`);
     onOpenChange(false);
   };

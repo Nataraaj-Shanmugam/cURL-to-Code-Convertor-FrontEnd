@@ -165,7 +165,9 @@ export default function EnvironmentsDialog({
                           check={(name) =>
                             !name || envSlug(name) !== name.toLowerCase()
                               ? "Letters, digits and - only"
-                              : suite.environments.some((e, j) => j !== i && e.name === name)
+                              : suite.environments.some(
+                                    (e, j) => j !== i && e.name.toLowerCase() === name.toLowerCase()
+                                  )
                                 ? "Another environment has this name"
                                 : null
                           }

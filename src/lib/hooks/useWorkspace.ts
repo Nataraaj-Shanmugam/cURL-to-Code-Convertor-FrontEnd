@@ -249,7 +249,11 @@ export function useWorkspace(initial: {
 
   /** New requests go in after the chosen one, and the first of them is shown. */
   const add = useCallback(
-    (entries: readonly ParsedCurlEntry[], flows: SuiteDesign["flows"] = []) => {
+    (
+      entries: readonly ParsedCurlEntry[],
+      flows: SuiteDesign["flows"] = [],
+      also: (suite: SuiteDesign) => SuiteDesign = (suite) => suite
+    ) => {
       if (!entries.length) return;
       const items = entries.map(itemFromEntry);
       setState((prev) => {
@@ -262,7 +266,7 @@ export function useWorkspace(initial: {
           ? { ...prev.doc.suite, flows: [...prev.doc.suite.flows, ...flows] }
           : prev.doc.suite;
         return {
-          doc: { items: list.map(named), suite },
+          doc: { items: list.map(named), suite: also(suite) },
           selectedId: fresh[0]!.id,
           past: [...prev.past, { doc: prev.doc, at: prev.selectedId }].slice(-MAX_STEPS),
           future: [],

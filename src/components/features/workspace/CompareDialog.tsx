@@ -14,7 +14,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { CHIP_COLORS } from "@/constants/curl";
-import { itemFromEntry } from "@/lib/hooks/useWorkspace";
 import {
   applyComparison,
   compareRequest,
@@ -28,7 +27,7 @@ import { placePath } from "@/lib/design/places";
 import PickAndAct from "./PickAndAct";
 import { plural } from "./counts";
 import PasteOrFile from "./PasteOrFile";
-import { readVersion } from "./readFile";
+import { asIncoming, readVersion } from "./readFile";
 import { useWorkspaceApi } from "./WorkspaceContext";
 
 const LABELS: Record<RequestChange["kind"], [string, string]> = {
@@ -73,15 +72,10 @@ export default function CompareDialog({ onOpenChange }: { onOpenChange: (open: b
     setBusy(true);
     setProblem("");
     try {
-      const result = await readVersion(text, workspace.suite);
+      const result = await readVersion(text, workspace);
       if ("problem" in result) setProblem(result.problem);
       else {
-        setIncoming(
-          result.entries.map((entry, i) => {
-            const item = itemFromEntry(entry, i);
-            return { name: item.name, parsed: item.parsed, originalCurl: entry.originalCurl };
-          })
-        );
+        setIncoming(asIncoming(result.entries));
         setPicked(new Map());
         setNotRenamed(new Set());
         setOff(new Set());
