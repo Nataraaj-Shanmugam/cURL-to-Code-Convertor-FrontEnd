@@ -198,7 +198,13 @@ function suiteFrom(collections: Array<[PostmanCollection, PostmanEnvironment]>):
       ...read.items.map((i, n) => item(`${items.length + n}`, i.parsed, i.parsed.test_design?.name))
     );
     const bases = items.map((i) => i.parsed.base_url!);
-    suite = withEnvironment(suite, environmentColumn(environment, collection)!, bases, read.hosts);
+    suite = withEnvironment(
+      suite,
+      environmentColumn(environment, collection)!,
+      bases,
+      read.hosts,
+      read.items
+    );
   }
   return { items, suite };
 }
@@ -417,7 +423,7 @@ describe("two collections behind one host", () => {
 
   it("leave no secret in what is remembered", () => {
     const [collectionOf, env] = [
-      collection("a", [["u", "{{baseUrl}}/x?key={{plainName}}&e={{email}}"]]),
+      collection("a", [["u", "{{baseUrl}}/x?ref={{plainName}}&e={{email}}"]]),
       environment({
         baseUrl: "https://bob:made-up-pw1@api.example.com/v1",
         plainName: "made-up-key-22",
@@ -438,7 +444,7 @@ describe("two collections behind one host", () => {
         },
       },
     });
-    const parsed = withSource(made.items[0]!.parsed, "query key", {
+    const parsed = withSource(made.items[0]!.parsed, "query ref", {
       kind: "secret",
       name: "MY_KEY",
     });
@@ -447,6 +453,77 @@ describe("two collections behind one host", () => {
     expect(file).toContain("pat@example.com");
     const swapped = replacePersonalIn(made.suite, new Map([["pat@example.com", "a@b.test"]]));
     expect(JSON.stringify(swapped)).not.toContain("pat@example.com");
+  });
+});
+
+describe("secrets of an environment", () => {
+  const H = "https://api.example.com";
+  /** The suite file and the tab's copy, of a collection with this request. */
+  const stored = (request: object, values: Record<string, string>, without = false) => {
+    const source = {
+      info: { _postman_id: "a", name: "a" },
+      item: [{ name: "u", request: { method: "GET", url: "{{baseUrl}}/x", ...request } }],
+    } as unknown as PostmanCollection;
+    const made = suiteFrom([[source, environment({ baseUrl: H, region: "south", ...values })]]);
+    const file = writeSuiteFile(without ? [] : made.items, made.suite, null);
+    expect(file).toContain("south");
+    return file;
+  };
+  const secret = "mk29.MadeUpValue";
+  const header = (key: string, value: string) => ({ header: [{ key, value }] });
+
+  it.each([
+    ["by name, in no request", {}, { adminPassword: secret }],
+    ["by name, with a slash", {}, { dbPassword: "madeup/word" }],
+    ["by name, with a colon", {}, { apiPin: "fake:1234" }],
+    ["after Bearer", header("Authorization", "Bearer {{access}}"), { access: secret }],
+    ["after another word", header("Authorization", "ApiKey {{k}}"), { k: secret }],
+    ["encoded", header("Authorization", "Basic {{c}}"), { c: "cWE6bWFkZXVw" }],
+    [
+      "a password",
+      {
+        auth: {
+          type: "basic",
+          basic: [
+            { key: "username", value: "{{user}}" },
+            { key: "password", value: "{{pw}}" },
+          ],
+        },
+      },
+      { user: "qa.user", pw: secret },
+    ],
+    ["short", { method: "POST", body: { mode: "raw", raw: '{"pin":"{{pn}}"}' } }, { pn: "739" }],
+  ] as Array<[string, object, Record<string, string>]>)(
+    "are never stored, also without the request: %s",
+    (_, request, values) => {
+      const value = Object.values(values).pop()!;
+      expect(stored(request, values)).not.toContain(value);
+      expect(stored(request, values, true)).not.toContain(value);
+    }
+  );
+
+  it("go in every environment once the user makes one of them a secret", () => {
+    const source = collection("a", [["u", "{{baseUrl}}/x?ref={{ref}}"]]);
+    const made = suiteFrom([
+      [source, environment({ baseUrl: H, ref: "made-up-1" })],
+      [
+        source,
+        { ...environment({ baseUrl: "https://st.example.com", ref: "made-up-2" }), name: "S" },
+      ],
+    ]);
+    const parsed = withSource(made.items[0]!.parsed, "query ref", { kind: "secret", name: "KEY" });
+    expect(writeSuiteFile([item("a", parsed)], made.suite, null)).not.toContain("made-up");
+  });
+});
+
+describe("a host whose variable sounds like a secret", () => {
+  it("is remembered when the environment gave it, and only then", () => {
+    const source = collection("a", [["u", "https://{{authHost}}/x"]]);
+    const given = suiteFrom([[source, environment({ authHost: "auth.example.com" })]]);
+    expect(given.suite.collections).toEqual({ a: { qa: { authHost: "auth.example.com" } } });
+    const own = { ...source, variable: environment({ authHost: "auth.example.com" }).values };
+    const other = suiteFrom([[own, environment({ region: "south" })]]);
+    expect(other.suite.collections).toEqual({ a: { qa: { region: "south" } } });
   });
 });
 

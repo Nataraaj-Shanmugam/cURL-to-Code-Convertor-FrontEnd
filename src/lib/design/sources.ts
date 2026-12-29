@@ -3,6 +3,7 @@ import type { BatchItem } from "@/types/batch";
 import type { ParsedCurl } from "@/types/curl";
 import type { Place, Source, UniqueKind } from "@/types/design";
 import { toSegments, type FieldPath } from "@/lib/utils/fieldPath";
+import { collectSecretValues } from "@/lib/utils/redaction";
 import { isMultipart, isFormUrlencoded } from "@/lib/codegen/model";
 import { valuesAsVariable } from "./editCases";
 import { listPlaces, type PlaceInfo } from "./places";
@@ -355,3 +356,31 @@ export function syncPath(before: ParsedCurl, after: ParsedCurl): ParsedCurl {
   }
   return after;
 }
+
+const secretsOf = new WeakMap<ParsedCurl, ReadonlySet<string>>();
+
+/** Each secret of a request, and the words of one that holds more: the key in "Bearer key" is one by itself. */
+function secretWords(parsed: ParsedCurl): ReadonlySet<string> {
+  let words = secretsOf.get(parsed);
+  if (words) return words;
+  const texts = [
+    ...collectSecretValues(parsed),
+    ...listPlaces(parsed).flatMap((p) => (p.secret ? [plainText(p.json)] : [])),
+  ].filter((text) => text && !text.includes("{{"));
+  words = new Set(
+    texts.flatMap((text) => [
+      text,
+      ...[/[\s:;,"'<>&?]+/, /[\s:;,"'<>&?=/]+/].flatMap((by) =>
+        text.split(by).filter((word) => word.length > 2)
+      ),
+    ])
+  );
+  secretsOf.set(parsed, words);
+  return words;
+}
+
+/** Whether a value is a secret in one of these requests. */
+export const secretIn = (items: ReadonlyArray<{ parsed: ParsedCurl }>) => {
+  const all = items.map((i) => secretWords(i.parsed));
+  return (value: string): boolean => value !== "" && all.some((words) => words.has(value));
+};

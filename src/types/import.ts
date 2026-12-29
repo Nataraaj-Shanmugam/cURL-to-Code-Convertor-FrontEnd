@@ -182,4 +182,6 @@ export interface ImportedEnvironment extends Environment {
   collection?: string;
   /** What the environment itself gave of these, without secrets. */
   given?: Record<string, string>;
+  /** The names of all it gave. */
+  names?: string[];
 }

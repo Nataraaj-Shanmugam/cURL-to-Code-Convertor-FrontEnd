@@ -2,9 +2,11 @@
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 import type { ImportedEnvironment, ImportedRequest } from "@/types/import";
 import { hostSettings, isOpenHost } from "@/lib/codegen/hosts";
+import type { ParsedCurl } from "@/types/curl";
 import type { Flow, SuiteDesign } from "@/types/design";
 import { splitNext } from "@/lib/curl/next";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
+import { secretIn } from "./sources";
 import { forLinks, readAnswer } from "./answer";
 import { rememberAnswer } from "./answers";
 import {
@@ -400,11 +402,16 @@ function addressOf(template: string, variables: Record<string, string>): Address
  */
 export function withEnvironment(
   given: SuiteDesign,
-  { variables = {}, collection = "", given: used, ...env }: ImportedEnvironment,
+  { variables = {}, collection = "", given: used, names: gave = [], ...env }: ImportedEnvironment,
   bases: readonly string[] = [],
-  templates: Readonly<Record<string, string>> = {}
+  templates: Readonly<Record<string, string>> = {},
+  /** The requests that come with it: what they send as a secret is none of the suite's values. */
+  fresh: ReadonlyArray<{ parsed: ParsedCurl }> = []
 ): SuiteDesign {
-  const values = { ...env.values };
+  const hides = secretIn(fresh);
+  const open = (from: Record<string, string>) =>
+    Object.fromEntries(Object.entries(from).filter(([, value]) => !hides(value)));
+  const values = open(env.values);
   const hosts = { ...given.hosts };
   const names = hostSettings(bases.filter(Boolean), hosts);
   for (const [base, name] of names) {
@@ -447,10 +454,23 @@ export function withEnvironment(
   }
   const column = { ...env, values };
   const suite: SuiteDesign = { ...given, hosts };
-  if (used && Object.keys(used).length)
+  // {{authHost}} sounds like a secret, and is the host of these requests.
+  const addresses = found.flatMap((f) =>
+    f.used.flatMap((name) => {
+      const value = variables[name]!.trim();
+      return gave.includes(name) && /^(https?:\/\/)?[\w.-]+(:\d+)?$/.test(value)
+        ? [[name, value]]
+        : [];
+    })
+  );
+  const kept = { ...Object.fromEntries(addresses), ...open(used ?? {}) };
+  if (Object.keys(kept).length)
     suite.collections = {
       ...given.collections,
-      [collection]: { ...given.collections?.[collection], [env.name]: used },
+      [collection]: {
+        ...given.collections?.[collection],
+        [env.name]: kept,
+      },
     };
   const [first, ...rest] = suite.environments;
   if (first && !rest.length && !Object.keys(first.values).length)

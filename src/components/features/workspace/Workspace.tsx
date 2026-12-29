@@ -193,7 +193,7 @@ export default function Workspace({
     addIncoming(
       incoming,
       environment
-        ? (suite) => withEnvironment(suite, environment, bases, incoming.hosts)
+        ? (suite) => withEnvironment(suite, environment, bases, incoming.hosts, incoming.items)
         : undefined
     );
   };
