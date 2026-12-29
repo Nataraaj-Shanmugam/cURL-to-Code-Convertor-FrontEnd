@@ -8,7 +8,7 @@ import { REDACTED_PLACEHOLDER } from "@/lib/utils/redaction";
 import { expandCases, hasRows } from "./cases";
 import { requestCredentials } from "./credentials";
 import { flowIssues } from "./flows";
-import { bodyKind, listPlaces } from "./places";
+import { bodyKind, listPlaces, placePath } from "./places";
 import { suiteSecrets, suiteSettings } from "./settings";
 import { brokenRule } from "./suggest";
 import { notPlaced } from "./waiting";
@@ -171,6 +171,37 @@ export function readyList(
           tab: "request",
         });
     }
+    for (const field of item.parsed.test_design?.cases?.fields ?? []) {
+      const rule = rules.get(field.place);
+      const wrong = field.good.flatMap(({ value }) =>
+        rule && "json" in value && brokenRule(rule, value.json) ? [value.json] : []
+      );
+      if (wrong.length)
+        add(
+          "weak",
+          `${item.name}: ${placePath(field.place)} has ${wrong.slice(0, 3).join(", ")} among its accepted values, which the API's description refuses`,
+          { item: item.id, tab: "cases" }
+        );
+    }
+  }
+  for (const flow of suite.flows) {
+    const signIns = new Set(flow.steps.filter((s) => s.kind === "signIn").map((s) => s.id));
+    const parsed = (id: string) => items.find((i) => i.id === id);
+    const rows = flow.steps.some((s) => {
+      const item = s.kind === "step" && parsed(s.item);
+      return item && !!rowsOf(item, suite);
+    });
+    const out = flow.steps.find((s) => {
+      const item = s.kind === "cleanUp" && parsed(s.item);
+      return (
+        item && /(log|sign)[\s_-]?(out|off)|revoke/i.test(`${item.name} ${item.parsed.endpoint}`)
+      );
+    });
+    if (rows && signIns.size && out)
+      add(
+        "weak",
+        `${flow.name}: ${parsed(out.item)!.name} runs after every row, but the sign-in runs once for all. If it ends the session, take it out of this flow`
+      );
   }
   for (const item of items) {
     const waiting = notPlaced(item.parsed);

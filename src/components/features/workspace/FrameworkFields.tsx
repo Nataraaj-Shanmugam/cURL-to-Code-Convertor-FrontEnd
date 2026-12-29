@@ -78,8 +78,8 @@ function fieldsOf(target: TargetId): Field[] {
     {
       key: "location",
       label: "Folder of the tests",
-      placeholder: "tests",
-      hint: "From the folder of your project",
+      placeholder: "tests/api",
+      hint: "From the folder of your project. It gets a conftest.py, so choose one that has none of yours",
     },
     {
       key: "client",

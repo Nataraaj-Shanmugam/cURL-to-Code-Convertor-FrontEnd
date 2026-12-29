@@ -189,3 +189,18 @@ export function touches(
     checks: design?.checks?.filter((c) => mentions(c) === place).length ?? 0,
   };
 }
+
+/** A flow without the steps of requests that are gone, and without the links that needed them. */
+export function withoutItems(flow: Flow, ids: ReadonlySet<string>): Flow {
+  if (flow.steps.every((s) => ids.has(s.item))) return flow;
+  const steps = flow.steps.filter((s) => ids.has(s.item));
+  const kept = new Set(steps.map((s) => s.id));
+  return {
+    ...flow,
+    steps,
+    links: flow.links
+      .filter((l) => kept.has(l.from))
+      .map((l) => ({ ...l, uses: l.uses.filter((u) => kept.has(u.step)) }))
+      .filter((l) => l.uses.length),
+  };
+}

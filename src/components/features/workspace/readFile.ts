@@ -1,6 +1,8 @@
 import type { ParsedCurlEntry } from "@/types/batch";
+import type { SuiteDesign } from "@/types/design";
 import type { OpenApiSpec } from "@/types/import";
 import { readCommands } from "@/lib/design/incoming";
+import { ownEnvironment } from "@/lib/design/ownEnvironment";
 import { readSpec, type SpecOperation } from "@/lib/design/spec";
 import { isSuiteFile, readSuiteFile } from "@/lib/design/suiteFile";
 import { convertImport } from "@/lib/parsers/importRequests";
@@ -12,8 +14,11 @@ export interface NewVersion {
   operations: SpecOperation[] | null;
 }
 
-/** cURL commands, or any file the import reads, as requests to compare with. */
-export async function readVersion(text: string): Promise<NewVersion | { problem: string }> {
+/** cURL commands, or any file the import reads, as requests to compare with `suite`. */
+export async function readVersion(
+  text: string,
+  suite?: SuiteDesign
+): Promise<NewVersion | { problem: string }> {
   if (/^\s*(\$\s*)?curl(\.exe)?\s/i.test(text)) {
     const { items, failures } = readCommands([{ curl: text }]);
     return items.length
@@ -30,7 +35,11 @@ export async function readVersion(text: string): Promise<NewVersion | { problem:
     const file = readSuiteFile(text);
     return "problem" in file ? file : { entries: file.content.items, operations: null };
   }
-  const { requests } = convertImport(format, data, null);
+  const { requests } = convertImport(
+    format,
+    data,
+    format === "postman" && suite ? ownEnvironment(suite, text) : null
+  );
   const { items } = readCommands(requests.map((r) => ({ curl: r.curlCommand, from: r })));
   return {
     entries: items,

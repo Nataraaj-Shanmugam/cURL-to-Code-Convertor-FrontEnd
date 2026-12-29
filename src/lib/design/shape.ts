@@ -413,7 +413,14 @@ export const readSuite: Read<Partial<SuiteDesign>> = shape<Partial<SuiteDesign>>
   ),
   hosts: record(
     shape<SuiteDesign["hosts"][string]>(
-      { name: text, required: flag, variable: text, path: text, paths: record(text) },
+      {
+        name: text,
+        required: flag,
+        variable: text,
+        path: text,
+        paths: record(text),
+        from: list(text),
+      },
       ["name"]
     )
   ),

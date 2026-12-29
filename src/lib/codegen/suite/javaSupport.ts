@@ -11,7 +11,7 @@ import {
   type Entry,
   type SuitePlan,
 } from "./plan";
-import { flagsOf } from "./files";
+import { flagsOf, otherEnvironments } from "./files";
 import { withFlags } from "./support";
 import apiRequest from "./support/java/ApiRequest.java?raw";
 import apiResponse from "./support/java/ApiResponse.java?raw";
@@ -72,7 +72,15 @@ export function javaSupport(plan: SuitePlan, o: JavaSupportOptions): TargetFile[
   add("Checks", checks, uses("Checks"));
   add("CleanUp", cleanUp, uses("CleanUp"));
   add("Curl", curl);
-  add("Env", env);
+  add(
+    "Env",
+    env.replace(
+      "OTHER_ENVIRONMENTS",
+      otherEnvironments(plan)
+        .map((e) => JSON.stringify(e))
+        .join(", ")
+    )
+  );
   add("Failure", failure);
   add("Json", json, jsonOn);
   add("OnFailure", o.junit ? onFailureJUnit : onFailureTestNG);

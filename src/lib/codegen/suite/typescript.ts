@@ -7,7 +7,16 @@ import { tsKey, tsString } from "../targets/playwrightTs";
 import type { TargetFile } from "../targets/info";
 import { isNumber, parseJsonExact, BodyObject, type BodyValue } from "../values";
 import { plainName } from "../places";
-import { dataFile, envFiles, flagsOf, ignoreFile, readme, workflowFile } from "./files";
+import {
+  dataFile,
+  envFiles,
+  flagsOf,
+  frameworkEnvFiles,
+  ignoreFile,
+  otherEnvironments,
+  readme,
+  workflowFile,
+} from "./files";
 import {
   allRequests,
   type Capture,
@@ -862,7 +871,10 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
     customTs.replace("SIGNED_HEADERS", plan.signedHeaders.join(", ")),
     flags.has("signed")
   );
-  add("env", envTs);
+  add(
+    "env",
+    envTs.replace("OTHER_ENVIRONMENTS", JSON.stringify(otherEnvironments(plan)).replace(/,/g, ", "))
+  );
   add("hide-secrets", hideSecretsTs);
   add("json", jsonTs);
   add("schema", schemaTs, flags.has("schema"));
@@ -990,6 +1002,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
               : []),
           ],
         }),
+        ...frameworkEnvFiles(plan, folder),
       ];
     return [
       {

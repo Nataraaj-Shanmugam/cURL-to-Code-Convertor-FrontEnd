@@ -73,7 +73,7 @@ export default function CompareDialog({ onOpenChange }: { onOpenChange: (open: b
     setBusy(true);
     setProblem("");
     try {
-      const result = await readVersion(text);
+      const result = await readVersion(text, workspace.suite);
       if ("problem" in result) setProblem(result.problem);
       else {
         setIncoming(

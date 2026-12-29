@@ -902,19 +902,28 @@ function planFlow(
   const steps: PlannedStep[] = [];
   const cleanUps = made.filter(({ step }) => step.kind === "cleanUp");
   const position = new Map(made.map(({ id }, i) => [id, i]));
-  /** A clean-up is due once every value it needs has been taken. */
-  const dueAfter = (id: string): number => {
-    const sources = flow.links
-      .filter((l) => l.uses.some((u) => u.step === id))
-      .map((l) => position.get(l.from)!);
-    const running = sources.filter((i) => made[i]!.step.kind !== "signIn");
-    return running.length ? Math.max(...running) : position.get(id)!;
-  };
-  made.forEach(({ id, step }, i) => {
+  /** The step that a clean-up has to wait for: the last one that gives it a value, or none. */
+  const needs = cleanUps.map(({ id }) =>
+    Math.max(
+      -1,
+      ...flow.links
+        .filter((l) => l.uses.some((u) => u.step === id))
+        .map((l) => position.get(l.from)!)
+        .filter((i) => made[i]!.step.kind !== "signIn")
+    )
+  );
+  /**
+   * Clean-ups run the last one first, so what was made last goes first. One that needs no step's value waits for the
+   * test to begin only, and so also runs after a failure; if others follow it in the list, for them.
+   */
+  const due = needs.map((at, n) => (at < 0 ? Math.max(-1, ...needs.slice(n + 1)) : at));
+  // Those of one step run in the order of the list.
+  const cleanUpsAt = (at: number) =>
+    cleanUps.flatMap(({ step }, n) => (due[n] === at ? [step] : [])).reverse();
+  steps.push(...cleanUpsAt(-1));
+  made.forEach(({ step }, i) => {
     if (step.kind === "step" || step.kind === "wait") steps.push(step);
-    for (const cleanUp of cleanUps)
-      if (dueAfter(cleanUp.id) === i || (cleanUp.id === id && dueAfter(id) === i))
-        if (!steps.includes(cleanUp.step)) steps.push(cleanUp.step);
+    steps.push(...cleanUpsAt(i));
   });
   return {
     flow: {

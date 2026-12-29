@@ -102,6 +102,7 @@ export function environmentColumn(
   return {
     name: envSlug(env.name ?? ""),
     values,
+    collection: collection?.info?._postman_id || collection?.info?.name || "",
     variables: { ...variablesFromList(collection?.variable), ...variables },
   };
 }

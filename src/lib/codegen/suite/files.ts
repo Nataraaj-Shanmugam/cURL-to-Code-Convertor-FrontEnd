@@ -117,6 +117,7 @@ export function flagsOf(plan: SuitePlan): Flags {
   );
   add("signHeaders", plan.signedHeaders.length);
   add("environments", plan.suite.environments.length > 1 && plan.settings.setup !== "framework");
+  add("theirEnvironments", plan.settings.setup === "framework" && otherEnvironments(plan).length);
   add("logFailure", plan.settings.log === "onFailure");
   add("logAlways", plan.settings.log === "always");
   add(
@@ -130,10 +131,23 @@ export function flagsOf(plan: SuitePlan): Flags {
 export const equalJson = (a: string, b: string): boolean =>
   canonicalJson(parseJsonExact(a)) === canonicalJson(parseJsonExact(b));
 
+/** The environments after the first that give a setting of these tests a value. */
+export const otherEnvironments = (plan: SuitePlan): string[] =>
+  plan.suite.environments
+    .slice(1)
+    .filter((e) => /^[\w-]+$/.test(e.name) && plan.settingsList.some((s) => e.values[s.name]))
+    .map((e) => e.name);
+
+/** "My framework": the values of the environments, beside the tests, since the project has files of its own. */
+export function frameworkEnvFiles(plan: SuitePlan, folder: string): TargetFile[] {
+  const used = plan.suite.environments.some((e) => plan.settingsList.some((s) => e.values[s.name]));
+  return used ? envFiles(plan, `${folder}/`) : [];
+}
+
 // ── .env, .gitignore ─────────────────────────────────────────────────────────
 
 /** .env.example, and .env.qa.example for each further environment. */
-export function envFiles(plan: SuitePlan): TargetFile[] {
+export function envFiles(plan: SuitePlan, folder = ""): TargetFile[] {
   const { secrets, settingsList, suite } = plan;
   const environments = suite.environments.filter((e) => /^[\w-]+$/.test(e.name));
   const lines = (values: Record<string, string>) =>
@@ -147,7 +161,7 @@ export function envFiles(plan: SuitePlan): TargetFile[] {
     tab: name === ".env.example" ? "env" : `env-${name}`,
     label: name,
     name,
-    path: name,
+    path: folder + name,
     content: [
       ...intro,
       ...secrets.map((s) => `${s}=`),
@@ -220,7 +234,8 @@ export function readme(plan: SuitePlan, parts: ReadmeParts): TargetFile {
   ];
   if (requests.some((r) => r.rejected)) tags.push("rejected");
   const spelled = [...new Set(tags.map(parts.tagName ?? ((t) => t)))];
-  const others = suite.environments.slice(1).map((e) => e.name);
+  const theirs = parts.framework && frameworkEnvFiles(plan, parts.framework.folder);
+  const others = theirs ? otherEnvironments(plan) : suite.environments.slice(1).map((e) => e.name);
   const supply = [
     ...secrets.map((s) => `- \`${s}\`: a secret`),
     ...settingsList.map(({ name, value }) =>
@@ -253,7 +268,9 @@ export function readme(plan: SuitePlan, parts: ReadmeParts): TargetFile {
       : []),
     ...(others.length
       ? [
-          "Another environment (its values are in `.env." + others[0] + "`):",
+          theirs
+            ? `Another environment: copy \`${parts.framework!.folder}/.env.${others[0]}.example\` to \`.env.${others[0]}\` in the folder you run the tests from, and:`
+            : "Another environment (its values are in `.env." + others[0] + "`):",
           "",
           ...fence([`TEST_ENV=${others[0]} ${parts.run}`]),
           "",
@@ -268,7 +285,8 @@ export function readme(plan: SuitePlan, parts: ReadmeParts): TargetFile {
           "## Values the tests need",
           "",
           parts.framework
-            ? "Set them as environment variables, or put `NAME=value` lines in a `.env` file that stays out of version control."
+            ? "Set them as environment variables, or put `NAME=value` lines in a `.env` file that stays out of version control." +
+              (theirs?.length ? ` \`${theirs[0]!.path}\` has the values to start with.` : "")
             : "Set them as environment variables, or copy `.env.example` to `.env` and fill it in.",
           "",
           ...supply,

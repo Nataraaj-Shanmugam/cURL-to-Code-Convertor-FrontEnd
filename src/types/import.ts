@@ -178,4 +178,6 @@ export interface OpenApiSpec {
 /** A Postman environment: its values by setting, and by variable, to work out a host with. */
 export interface ImportedEnvironment extends Environment {
   variables?: Record<string, string>;
+  /** The collection it was imported with. */
+  collection?: string;
 }

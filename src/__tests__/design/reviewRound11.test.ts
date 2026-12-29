@@ -1,0 +1,335 @@
+/** Clean-ups in order, environments of "My framework", and a new version of an API that the suite knows more about. */
+import { describe, expect, it } from "vitest";
+import { generateSuite } from "@/lib/codegen/suite";
+import type { TargetId } from "@/lib/codegen/targets/info";
+import { readVersion } from "@/components/features/workspace/readFile";
+import { parseCurl } from "@/lib/curl/parser";
+import { EMPTY_TABLE } from "@/lib/design/cases";
+import { applyComparison, compareSuites, describeField } from "@/lib/design/compare";
+import { emptySuite } from "@/lib/design/defaults";
+import { withTable } from "@/lib/design/editCases";
+import { DEFAULT_SUITE_SETTINGS, suiteJob } from "@/lib/design/generateSettings";
+import { readCommands, withEnvironment } from "@/lib/design/incoming";
+import { readyList } from "@/lib/design/ready";
+import { withSource } from "@/lib/design/sources";
+import { specCases } from "@/lib/design/spec";
+import { convertImport, environmentColumn } from "@/lib/parsers/importRequests";
+import type { BatchItem } from "@/types/batch";
+import type { ParsedCurl } from "@/types/curl";
+import type { Flow, StepKind, SuiteDesign } from "@/types/design";
+import type { PostmanCollection, PostmanEnvironment } from "@/types/import";
+
+const item = (id: string, parsed: ParsedCurl, name = id): BatchItem => ({
+  id,
+  name,
+  originalCurl: "",
+  parsed,
+  baseline: parsed,
+});
+const HOST = "https://qa.example.com";
+
+describe("the clean-ups of a flow", () => {
+  /** name: kind, and whether it takes the order's id. */
+  const flowOf = (steps: Array<[string, StepKind, boolean?]>) => {
+    const items = steps.map(([name]) => item(name, parseCurl(`curl -X POST ${HOST}/${name}?id=7`)));
+    const flow: Flow = {
+      id: "f",
+      name: "order",
+      steps: steps.map(([name, kind]) => ({ id: `s ${name}`, item: name, kind })),
+      links: [
+        {
+          id: "l",
+          name: "orderId",
+          from: "s create",
+          source: { kind: "body", path: "/id" },
+          uses: steps.flatMap(([name, , uses]) =>
+            uses ? [{ step: `s ${name}`, place: "query id" }] : []
+          ),
+        },
+      ],
+    };
+    return { items, suite: { ...emptySuite("s"), flows: [flow] } };
+  };
+  /** The order the test hands them over in; they run the last one first. */
+  const handedOver = async (steps: Array<[string, StepKind, boolean?]>) => {
+    const { items, suite } = flowOf(steps);
+    const { files } = await generateSuite(
+      suiteJob(items, suite, { ...DEFAULT_SUITE_SETTINGS, target: "python-pytest" })
+    );
+    const text = files.map((f) => f.content).join("\n");
+    return [...text.matchAll(/^ +clean_up\(undo_test_post_(\w+)\)|^ +# (create)$/gm)].map(
+      (m) => m[1] ?? m[2]
+    );
+  };
+
+  it("run in the order of the list when one step gives both what they need", async () => {
+    expect(
+      await handedOver([
+        ["create", "step"],
+        ["get", "step", true],
+        ["cancel", "cleanUp", true],
+        ["delete", "cleanUp", true],
+      ])
+    ).toEqual(["create", "delete", "cancel"]);
+  });
+
+  it("sign out last, also when the test fails early", async () => {
+    expect(
+      await handedOver([
+        ["login", "signIn"],
+        ["create", "step"],
+        ["get", "step", true],
+        ["delete", "cleanUp", true],
+        ["logout", "cleanUp"],
+      ])
+    ).toEqual(["logout", "create", "delete"]);
+  });
+
+  it("keep one first that the list has first", async () => {
+    expect(
+      await handedOver([
+        ["create", "step"],
+        ["get", "step", true],
+        ["reset", "cleanUp"],
+        ["delete", "cleanUp", true],
+      ])
+    ).toEqual(["create", "delete", "reset"]);
+  });
+
+  it("say when a sign-out would run between rows that share one sign-in", () => {
+    const { items, suite } = flowOf([
+      ["login", "signIn"],
+      ["create", "step"],
+      ["get", "step", true],
+      ["logout", "cleanUp"],
+    ]);
+    const lines = () => readyList(items, suite, null).map((l) => l.text);
+    expect(lines().join()).not.toContain("after every row");
+    items[1]!.parsed = withTable(items[1]!.parsed, {
+      ...EMPTY_TABLE,
+      fields: [{ place: "query id", good: [{ value: { json: '"8"' } }], bad: [] }],
+    });
+    expect(lines()).toContainEqual(expect.stringContaining("logout runs after every row"));
+  });
+});
+
+describe('the environments of "My framework"', () => {
+  const parsed = withSource(
+    parseCurl(`curl ${HOST}/users -H 'X-Tenant: acme'`),
+    "header X-Tenant",
+    { kind: "setting", name: "TENANT" }
+  );
+  const make = (target: TargetId, more: Partial<SuiteDesign> = {}) =>
+    generateSuite(
+      suiteJob(
+        [item("users", parsed)],
+        {
+          ...emptySuite("s"),
+          environments: [
+            { name: "qa", values: {} },
+            { name: "staging", values: { TENANT: "st-co" } },
+          ],
+          ...more,
+        },
+        { ...DEFAULT_SUITE_SETTINGS, target, setup: "framework" }
+      )
+    );
+
+  it.each([
+    ["python-pytest", 'environment in ["staging"] and'],
+    ["playwright-ts", '["staging"].includes(environment)'],
+    ["java-restassured", 'asList("staging").contains(environment)'],
+  ] as const)("come beside the tests, and are asked for: %s", async (target, check) => {
+    const { files } = await make(target);
+    const example = files.find((f) => f.name === ".env.staging.example")!;
+    expect(example.content).toContain("TENANT=st-co");
+    const readme = files.find((f) => f.name === "README.md")!;
+    expect(example.path).toBe(readme.path!.replace("README.md", ".env.staging.example"));
+    expect(readme.content).toContain(`copy \`${example.path}\` to \`.env.staging\``);
+    expect(files.map((f) => f.content).join("\n")).toContain(check);
+  });
+
+  it("add no files when they hold nothing", async () => {
+    const { files } = await make("python-pytest", { environments: [{ name: "qa", values: {} }] });
+    expect(files.map((f) => f.name).join()).not.toContain(".env");
+  });
+
+  it("leaves the conftest.py of the user's tests alone", async () => {
+    const { files } = await make("python-pytest");
+    expect(files.find((f) => f.name === "conftest.py")!.path).toBe("tests/api/conftest.py");
+    expect(files.find((f) => f.name === "README.md")!.content).toContain("`conftest.py`");
+  });
+});
+
+/** The suite that a collection gives with its environments. */
+function suiteFrom(collections: Array<[PostmanCollection, PostmanEnvironment]>): {
+  items: BatchItem[];
+  suite: SuiteDesign;
+} {
+  let suite = emptySuite("s");
+  const items: BatchItem[] = [];
+  for (const [collection, environment] of collections) {
+    const read = readCommands(
+      convertImport("postman", collection, environment).requests.map((r) => ({
+        curl: r.curlCommand,
+        from: r,
+      }))
+    );
+    items.push(
+      ...read.items.map((i, n) => item(`${items.length + n}`, i.parsed, i.parsed.test_design?.name))
+    );
+    const bases = items.map((i) => i.parsed.base_url!);
+    suite = withEnvironment(suite, environmentColumn(environment, collection)!, bases, read.hosts);
+  }
+  return { items, suite };
+}
+const collection = (id: string, requests: Array<[string, string, string?]>) =>
+  ({
+    info: { _postman_id: id, name: id },
+    item: requests.map(([name, url, body]) => ({
+      name,
+      request: {
+        method: body ? "POST" : "GET",
+        url,
+        ...(body && { body: { mode: "raw", raw: body } }),
+      },
+    })),
+  }) as unknown as PostmanCollection;
+const environment = (values: Record<string, string>): PostmanEnvironment => ({
+  name: "QA",
+  values: Object.entries(values).map(([key, value]) => ({ key, value })),
+});
+
+describe("two collections that call their host {{baseUrl}}", () => {
+  it("each keep their own, also with environments of one name", () => {
+    const { suite } = suiteFrom([
+      [collection("a", [["u", "{{baseUrl}}/users"]]), environment({ baseUrl: HOST })],
+      [
+        collection("b", [["o", "{{baseUrl}}/orders"]]),
+        environment({ baseUrl: "https://orders.example.com" }),
+      ],
+    ]);
+    expect(suite.environments).toEqual([
+      {
+        name: "qa",
+        values: { BASE_URL: HOST, ORDERS_BASE_URL: "https://orders.example.com" },
+      },
+    ]);
+  });
+});
+
+describe("a new version of a collection", () => {
+  const values = { host: "qa.example.com", port: "8443", email: "pat@example.com" };
+  const urls = "https://{{host}}:{{port}}/shop";
+  const first = collection("a", [["u", `${urls}/users`, '{"email":"{{email}}"}']]);
+  const { items, suite } = suiteFrom([[first, environment(values)]]);
+  const compare = async (next: PostmanCollection) => {
+    const read = await readVersion(JSON.stringify(next), suite);
+    if ("problem" in read) throw new Error(read.problem);
+    return compareSuites(
+      items,
+      read.entries.map((e) => ({
+        name: e.parsed.test_design?.name ?? "",
+        parsed: e.parsed,
+        originalCurl: e.originalCurl,
+      }))
+    );
+  };
+
+  it("is read with what the suite knows of its variables", async () => {
+    expect((await compare(first)).changes.map((c) => c.kind)).toEqual(["same"]);
+    const { changes } = await compare(
+      collection("a", [
+        ["u", `${urls}/users`, '{"email":"{{email}}","age":3}'],
+        ["o", `${urls}/orders`],
+      ])
+    );
+    expect(changes).toMatchObject([
+      { kind: "changed", fields: [{ kind: "new", place: "/age" }] },
+      { kind: "added", next: { base_url: "https://qa.example.com:8443" } },
+    ]);
+  });
+
+  it("gives a variable back the path it held", async () => {
+    const own = collection("a", [["u", "{{baseUrl}}/users"]]);
+    const made = suiteFrom([[own, environment({ baseUrl: `${HOST}/shop` })]]);
+    const read = await readVersion(JSON.stringify(own), made.suite);
+    expect(read).toMatchObject({ entries: [{ parsed: { endpoint: "/shop/users" } }] });
+  });
+});
+
+describe("a description with other rules", () => {
+  const spec = (qty: object, currency: object, required: string[]) =>
+    JSON.stringify({
+      openapi: "3.0.0",
+      info: { title: "a", version: "1" },
+      servers: [{ url: HOST }],
+      paths: {
+        "/orders": {
+          post: {
+            operationId: "createOrder",
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required,
+                    properties: {
+                      sku: { type: "string" },
+                      qty: { type: "integer", ...qty },
+                      currency: { type: "string", ...currency },
+                    },
+                  },
+                },
+              },
+            },
+            responses: { 201: { description: "" }, 400: { description: "" } },
+          },
+        },
+      },
+    });
+  const read = async (text: string) => {
+    const got = await readVersion(text);
+    if ("problem" in got) throw new Error(got.problem);
+    return got.entries.map((e) => ({ name: "createOrder", ...e }));
+  };
+
+  it("is a change, with the cases it touches", async () => {
+    const old = spec({ minimum: 1, maximum: 100 }, { enum: ["INR", "USD", "EUR"] }, ["sku"]);
+    const [entry] = await read(old);
+    const parsed = withTable(entry!.parsed, specCases(entry!.parsed));
+    const items = [item("a", parsed, "createOrder")];
+    expect(compareSuites(items, await read(old)).changes.map((c) => c.kind)).toEqual(["same"]);
+
+    const comparison = compareSuites(
+      items,
+      await read(spec({ minimum: 1, maximum: 50 }, { enum: ["INR", "USD"] }, ["sku", "currency"]))
+    );
+    const [change] = comparison.changes;
+    if (change?.kind !== "changed") throw new Error(change?.kind);
+    const lines = change.fields.map(describeField).join("\n");
+    expect(lines).toContain("qty: the most is 50 (was 100)");
+    expect(lines).toContain('currency: is now required, no longer takes "EUR"');
+
+    const { items: made } = applyComparison(items, emptySuite("s"), comparison, {
+      update: new Map([["a", new Set()]]),
+      add: new Set(),
+      remove: new Set(),
+    });
+    const table = made[0]!.parsed.test_design!.cases!;
+    expect(table.fields.find((f) => f.place === "/currency")).toMatchObject({ required: "spec" });
+    const ready = readyList(made, emptySuite("s"), null).map((l) => l.text);
+    expect(ready).toContainEqual(expect.stringContaining("qty has 100 among its accepted values"));
+    expect(ready).toContainEqual(expect.stringContaining('currency has "EUR" among'));
+    // And back: what the description asked for goes with it.
+    const back = compareSuites(made, await read(old));
+    const { items: again } = applyComparison(made, emptySuite("s"), back, {
+      update: new Map([["a", new Set()]]),
+      add: new Set(),
+      remove: new Set(),
+    });
+    expect(
+      again[0]!.parsed.test_design!.cases!.fields.find((f) => f.place === "/currency")
+    ).not.toHaveProperty("required");
+  });
+});

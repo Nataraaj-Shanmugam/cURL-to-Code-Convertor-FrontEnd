@@ -5,7 +5,7 @@ import type { SuiteDesign } from "@/types/design";
 import { parseBodyData } from "@/lib/hooks/useEditorState";
 import { deriveItemName } from "@/lib/hooks/useBatchEditor";
 import { emptySuite } from "@/lib/design/defaults";
-import { withoutItems } from "@/lib/design/compare";
+import { withoutItems } from "@/lib/design/moves";
 import { newId } from "@/lib/design/importDesign";
 import { listPlaces } from "@/lib/design/places";
 import { renameInFlow, renames } from "@/lib/design/moves";

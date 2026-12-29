@@ -248,6 +248,11 @@ public final class Env {
                     throw new IllegalStateException("TEST_ENV is " + environment + ", but there is no " + file + " file: copy " + file + ".example");
                 }
                 //@end
+                //@if theirEnvironments
+                if (!Files.isRegularFile(file) && java.util.Arrays.asList(OTHER_ENVIRONMENTS).contains(environment)) {
+                    throw new IllegalStateException("TEST_ENV is " + environment + ", but there is no " + file + " file with its values");
+                }
+                //@end
                 readInto(values, file);
             }
             dotEnv = values;

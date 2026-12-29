@@ -1,7 +1,15 @@
 /** Build files, README and CI workflow of a Java suite project. */
 import { gradleFromPom } from "@/lib/utils/gradle";
 import type { TargetFile } from "../targets/info";
-import { envFiles, fence, flagsOf, ignoreFile, readme, workflowFile } from "./files";
+import {
+  envFiles,
+  fence,
+  flagsOf,
+  frameworkEnvFiles,
+  ignoreFile,
+  readme,
+  workflowFile,
+} from "./files";
 import { p12Name, type SuitePlan } from "./plan";
 
 interface Dependency {
@@ -194,6 +202,7 @@ export function javaBuildFiles(
           ...dependencies.map((d) => `- \`${d.id}\``),
         ],
       }),
+      ...frameworkEnvFiles(plan, supportFolder.replace(/\/support$/, "")),
     ];
   files.push(
     ...envFiles(plan),

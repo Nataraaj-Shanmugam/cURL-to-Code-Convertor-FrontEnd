@@ -400,7 +400,7 @@ function addressOf(template: string, variables: Record<string, string>): Address
  */
 export function withEnvironment(
   given: SuiteDesign,
-  { variables = {}, ...env }: ImportedEnvironment,
+  { variables = {}, collection = "", ...env }: ImportedEnvironment,
   bases: readonly string[] = [],
   templates: Readonly<Record<string, string>> = {}
 ): SuiteDesign {
@@ -408,17 +408,20 @@ export function withEnvironment(
   const hosts = { ...given.hosts };
   const names = hostSettings(bases.filter(Boolean), hosts);
   for (const [base, name] of names) {
-    if (hosts[base]?.variable) continue;
     // https://{{baseUrl}}, from an import without an environment, says it by itself.
     const template = isOpenHost(base) ? base : templates[base];
     const address = template ? addressOf(template, variables) : null;
     // An address that was typed over in the Playground is no longer the variable's.
     if (!template || !(isOpenHost(base) || address?.origin === base.toLowerCase())) continue;
     const path = isOpenHost(base) ? "" : address!.path;
-    hosts[base] = { ...hosts[base], name, variable: template, ...(path && { path }) };
+    const known = hosts[base];
+    hosts[base] = known?.variable
+      ? { ...known, from: [...new Set([...(known.from ?? []), collection])] }
+      : { ...known, name, variable: template, ...(path && { path }), from: [collection] };
   }
-  const found = Object.entries(hosts).flatMap(([base, { variable }]) => {
-    const address = variable ? addressOf(variable, variables) : null;
+  const found = Object.entries(hosts).flatMap(([base, { variable, from }]) => {
+    const address =
+      variable && (!from || from.includes(collection)) ? addressOf(variable, variables) : null;
     return address ? [{ base, ...address }] : [];
   });
   // Only what is worked out here is a host: a variable that is called baseUrl can belong to another API.

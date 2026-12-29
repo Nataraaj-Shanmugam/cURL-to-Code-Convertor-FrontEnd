@@ -278,6 +278,8 @@ export interface HostSetting {
   /** What that variable holds after the host, which the requests have in their address, and what others hold there. */
   path?: string;
   paths?: Record<string, string>;
+  /** The collections that say so: another one can call its own host {{baseUrl}} too. */
+  from?: string[];
 }
 
 /** "My framework": the user's own base class, client or fixture. */

@@ -6,7 +6,17 @@ import { literal, snakeCase } from "../targets/common";
 import type { TargetFile } from "../targets/info";
 import { exactNumber, KEYWORDS, PY_SYNTAX, pyString } from "../targets/pytest";
 import { isNumber, isObject, parseJsonExact, type BodyValue } from "../values";
-import { dataFile, envFiles, fence, flagsOf, ignoreFile, readme, workflowFile } from "./files";
+import {
+  dataFile,
+  envFiles,
+  fence,
+  flagsOf,
+  frameworkEnvFiles,
+  ignoreFile,
+  otherEnvironments,
+  readme,
+  workflowFile,
+} from "./files";
 import {
   allRequests,
   type Capture,
@@ -85,7 +95,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
     if (flags.has("signed")) flags.add("ownSigned");
   }
   let captures = new Map<string, { name: string; text: boolean }>();
-  const folder = framework?.location.trim().replace(/^\.?\/+|\/+$/g, "") || "tests";
+  const folder = framework?.location.trim().replace(/^\.?\/+|\/+$/g, "") || "tests/api";
   const sender = "send";
   /** "My framework": the user's own fixture, and where the files go in their project. */
   const client = framework && (framework.client.trim() || "api_client");
@@ -712,7 +722,10 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
     customPy.replace("SIGNED_HEADERS", plan.signedHeaders.join(", ")),
     flags.has("signed")
   );
-  add("env", envPy);
+  add(
+    "env",
+    envPy.replace("OTHER_ENVIRONMENTS", JSON.stringify(otherEnvironments(plan)).replace(/,/g, ", "))
+  );
   add("exact", exactPy);
   add("schema", schemaPy, flags.has("schema"));
   add("send", sendPy);
@@ -929,6 +942,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
         notes({
           folder,
           needs: [
+            `- No \`conftest.py\` of your own in \`${folder}\`: these tests bring one. If you have one there, choose a folder below it, such as \`${folder}/api\`; your fixtures work there too.`,
             `- A fixture \`${client}\` that is, or works like, a \`requests.Session\`${plan.flows.some((f) => f.signIn.length) ? ", with the scope `module` or wider: a flow signs in once for its file" : ""}.`,
             ...(tags.length
               ? [`- These markers in \`pytest.ini\`: ${tags.map((t) => `\`${t}\``).join(", ")}`]
@@ -939,6 +953,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
               .join(", ")}`,
           ],
         }),
+        ...frameworkEnvFiles(plan, folder),
       ];
     return [
       {

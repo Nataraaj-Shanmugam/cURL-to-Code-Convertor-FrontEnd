@@ -1,11 +1,11 @@
 /** What a new version of the API changes in a suite: its requests matched up, field by field, with what each touches. */
 import type { ParsedCurl } from "@/types/curl";
-import type { CaseField, Place, SpecRules, SuiteDesign } from "@/types/design";
+import type { CaseField, FieldRule, Place, SpecRules, SuiteDesign } from "@/types/design";
 import type { BatchItem } from "@/types/batch";
 import { matchOperation, nameSpecPath, type SpecOperation } from "./spec";
 import { EMPTY_TABLE } from "./cases";
 import { newId } from "./importDesign";
-import { parkMissing, renameInFlow, renamePlace, touches } from "./moves";
+import { parkMissing, renameInFlow, renamePlace, touches, withoutItems } from "./moves";
 import { dropPlace, putPlace, renameField } from "./editRequest";
 import { setValue } from "./setValue";
 import { bodyKind, listPlaces, placePath, type PlaceInfo } from "./places";
@@ -15,6 +15,8 @@ export type FieldChange =
   | { kind: "new"; place: Place; required: boolean }
   | { kind: "type"; place: Place; from: string; to: string }
   | { kind: "value"; place: Place }
+  /** The API's description allows other values, or wants the field where it did not. */
+  | { kind: "rules"; place: Place; what: string; cases: number; required?: boolean }
   /** Another kind of body altogether, with nothing in it to name. */
   | { kind: "body" };
 
@@ -277,6 +279,7 @@ export function compareRequest(
       (c) => !taken.has(c.place) && c.kind === p.kind && c.type === p.type && c.parent === p.parent
     );
     const rename =
+      !/^header authorization$/i.test(sameSpot[0]?.place ?? "") &&
       sameSpot.length === 1 &&
       top(gone).filter((g) => g.type === p.type && g.parent === p.parent && g.kind === p.kind)
         .length === 1
@@ -307,11 +310,26 @@ export function compareRequest(
       c.json !== p.json &&
       !(c.kind === "path" && c.json === `""`) &&
       !p.secret &&
-      !c.secret
+      !c.secret &&
+      // {{email}} says nothing about the value.
+      !c.json.includes("{{")
     ) {
       fields.push({ kind: "value", place: p.place });
       values++;
     }
+  }
+  const known = new Map((own.test_design?.spec?.fields ?? []).map((f) => [f.place, f]));
+  for (const rule of spec?.fields ?? []) {
+    const old = known.get(rule.place);
+    const what = old && now.has(rule.place) ? ruleChanges(old, rule) : "";
+    if (!what) continue;
+    fields.push({
+      kind: "rules",
+      place: rule.place,
+      what,
+      cases: touches(design, rule.place).cases,
+      ...(!!old!.required !== !!rule.required && { required: !!rule.required }),
+    });
   }
   const real = fields.length - values;
   const path =
@@ -326,6 +344,49 @@ export function compareRequest(
     return { kind: "changed", item: item.id, name: item.name, next, fields, ...(path && { path }) };
   if (values) return { kind: "values", item: item.id, name: item.name, next, fields };
   return { kind: "same", item: item.id, name: item.name };
+}
+
+const LIMITS = [
+  ["min", "the least"],
+  ["max", "the most"],
+  ["minLength", "the shortest length"],
+  ["maxLength", "the longest length"],
+  ["minItems", "the fewest entries"],
+  ["maxItems", "the most entries"],
+  ["multipleOf", "the step"],
+  ["pattern", "the pattern"],
+  ["format", "the format"],
+] as const satisfies ReadonlyArray<readonly [keyof FieldRule, string]>;
+
+/** "is now required, the most is 50 (was 100)", or nothing. */
+function ruleChanges(old: FieldRule, now: FieldRule): string {
+  const out: string[] = [];
+  if (!old.required && now.required) out.push("is now required");
+  if (old.required && !now.required) out.push("is no longer required");
+  if (old.nullable !== undefined && !!old.nullable !== !!now.nullable)
+    out.push(now.nullable ? "may be null now" : "may not be null any more");
+  const [before, after] = [old.enum ?? [], now.enum ?? []];
+  const left = before.filter((v) => !after.includes(v));
+  const came = after.filter((v) => !before.includes(v));
+  if (!before.length && after.length) out.push(`takes only ${after.join(", ")} now`);
+  else if (before.length && !after.length) out.push("takes any value now");
+  else {
+    if (left.length) out.push(`no longer takes ${left.join(", ")}`);
+    if (came.length) out.push(`also takes ${came.join(", ")}`);
+  }
+  for (const [key, name] of LIMITS)
+    if (old[key] !== now[key])
+      out.push(
+        now[key] === undefined
+          ? `${name} is open now (was ${old[key]})`
+          : `${name} is ${now[key]}${old[key] === undefined ? "" : ` (was ${old[key]})`}`
+      );
+  for (const key of ["exclusiveMin", "exclusiveMax"] as const)
+    if (!!old[key] !== !!now[key] && old[key === "exclusiveMin" ? "min" : "max"] !== undefined)
+      out.push(
+        `${key === "exclusiveMin" ? "the least" : "the most"} itself is ${now[key] ? "out" : "allowed"} now`
+      );
+  return out.join(", ");
 }
 
 const fixedPath = (parsed: ParsedCurl, versionKnown: boolean) =>
@@ -365,6 +426,8 @@ export const describeField = (change: FieldChange): string => {
       return `${name} was ${change.from} and is now ${change.to}`;
     case "value":
       return `${name} has another sample value`;
+    case "rules":
+      return `${name}: ${change.what}${change.cases ? `. It has ${change.cases} ${change.cases === 1 ? "case value" : "case values"} here` : ""}`;
   }
 };
 
@@ -437,7 +500,7 @@ export function applyComparison(
     if (brought.length)
       design = { ...design, sources: { ...design.sources, ...Object.fromEntries(brought) } };
     const added = change.fields.flatMap((f): CaseField[] =>
-      f.kind === "new" && f.required
+      (f.kind === "new" || f.kind === "rules") && f.required
         ? [{ place: f.place, required: "spec", good: [], bad: [] }]
         : []
     );
@@ -448,12 +511,27 @@ export function applyComparison(
         cases: {
           ...table,
           fields: [
-            ...table.fields,
+            ...table.fields.map((f) =>
+              added.some((a) => a.place === f.place) ? { ...f, required: f.required || "spec" } : f
+            ),
             ...added.filter((a) => !table.fields.some((f) => f.place === a.place)),
           ],
         },
       };
     }
+    const optional = new Set(
+      change.fields.flatMap((f) => (f.kind === "rules" && f.required === false ? [f.place] : []))
+    );
+    if (optional.size && design.cases)
+      design = {
+        ...design,
+        cases: {
+          ...design.cases,
+          fields: design.cases.fields.map(({ required, ...f }) =>
+            required && !(required === "spec" && optional.has(f.place)) ? { ...f, required } : f
+          ),
+        },
+      };
     const spec = next.test_design?.spec;
     parsed = { ...parsed, test_design: { ...design, ...(spec && { spec }) } };
     return { ...item, parsed, baseline: parsed };
@@ -524,7 +602,8 @@ function updated(
   }
   // XML has no single place to add an element at, so its new form is taken whole and gets the values it had here.
   const xml = change.fields.some(
-    (f) => f.kind !== "body" && f.kind !== "value" && f.place.startsWith("xml ")
+    (f) =>
+      f.kind !== "body" && f.kind !== "value" && f.kind !== "rules" && f.place.startsWith("xml ")
   );
   if (xml && bodyKind(own) === "xml" && bodyKind(next) === "xml") {
     const moved = new Map(
@@ -549,7 +628,8 @@ function updated(
     (a, b) => Number(b.kind === "gone") - Number(a.kind === "gone") || order(a) - order(b)
   );
   for (const field of fields) {
-    if (field.kind === "body" || (xml && field.place.startsWith("xml "))) continue;
+    if (field.kind === "body" || field.kind === "rules" || (xml && field.place.startsWith("xml ")))
+      continue;
     const { place } = field;
     if (field.kind === "gone") {
       const value = mine.get(place)?.json;
@@ -594,21 +674,3 @@ const BODY_FIELDS = [
   "data_binary_files",
   "data_file",
 ] as const satisfies ReadonlyArray<keyof ParsedCurl>;
-
-/** A flow without the steps of requests that are gone, and without the links that needed them. */
-export function withoutItems(
-  flow: SuiteDesign["flows"][number],
-  ids: ReadonlySet<string>
-): SuiteDesign["flows"][number] {
-  if (flow.steps.every((s) => ids.has(s.item))) return flow;
-  const steps = flow.steps.filter((s) => ids.has(s.item));
-  const kept = new Set(steps.map((s) => s.id));
-  return {
-    ...flow,
-    steps,
-    links: flow.links
-      .filter((l) => kept.has(l.from))
-      .map((l) => ({ ...l, uses: l.uses.filter((u) => kept.has(u.step)) }))
-      .filter((l) => l.uses.length),
-  };
-}
