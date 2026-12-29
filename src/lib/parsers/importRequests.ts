@@ -84,6 +84,21 @@ export function convertImport(
   return { requests: [], checks: none };
 }
 
+/** https://host/auth/v1, and nothing in it that could be a key. */
+const PLAIN_ADDRESS =
+  /^(https?:\/\/)?[\w-]+(\.[\w-]+)*(:\d+)?(\/[a-z]+([-_.][a-z]+)*\d{0,2})*\/?$/;
+
+/** The variables that may stay with the suite: no secret, by its name or by what it holds. */
+const toKeep = (variables: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(variables).flatMap(([name, value]) => {
+      const plain = value.replace(/^(\w+:\/\/)[^/?#\s]*@/, "$1");
+      const secret =
+        isSecretName(name) && plain && !(/[.:/]/.test(plain) && PLAIN_ADDRESS.test(plain));
+      return secret || redactText(plain) !== plain ? [] : [[name, plain]];
+    })
+  );
+
 /** A Postman environment as a column of the suite's environments table. Secrets are named there, never kept. */
 export function environmentColumn(
   env: PostmanEnvironment | null,
@@ -108,7 +123,7 @@ export function environmentColumn(
     name: envSlug(env.name ?? ""),
     values,
     collection: collectionId(collection),
-    given: Object.keys(variables),
+    given: toKeep(variables),
     variables: { ...variablesFromList(collection?.variable), ...variables },
   };
 }

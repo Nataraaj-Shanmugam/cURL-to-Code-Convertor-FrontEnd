@@ -18,6 +18,8 @@ import { withTable } from "@/lib/design/editCases";
 import { DEFAULT_SUITE_SETTINGS, suiteJob } from "@/lib/design/generateSettings";
 import { readCommands, withEnvironment } from "@/lib/design/incoming";
 import { readyList } from "@/lib/design/ready";
+import { replacePersonalIn } from "@/lib/design/personal";
+import { readSuiteFile, writeSuiteFile } from "@/lib/design/suiteFile";
 import { withSource } from "@/lib/design/sources";
 import { brokenRule } from "@/lib/design/suggest";
 import { specCases } from "@/lib/design/spec";
@@ -375,6 +377,76 @@ describe("a second collection with an environment that doesn't give its host", (
     ]);
     const read = await readVersion(JSON.stringify(bills), made);
     expect(read).toMatchObject({ entries: [{ parsed: { endpoint: "/v1/acme/bills/55" } }] });
+  });
+});
+
+describe("two collections behind one host", () => {
+  const orders = collection("a", [["u", "{{baseUrl}}/list?limit={{limit}}"]]);
+  const bills = collection("b", [["u", "{{baseUrl}}/bills/{{billId}}?t={{tenant}}"]]);
+  const at = (path: string, more: Record<string, string>, name: string) => ({
+    ...environment({ baseUrl: `https://api.example.com${path}`, ...more }),
+    name,
+  });
+
+  it.each(["/orders/v1", ""])("are each read with their own path: %s", async (path) => {
+    const made = suiteFrom([
+      [orders, at(path, { limit: "5" }, "Orders QA")],
+      [bills, at("/billing/v1", { billId: "55", tenant: "acme" }, "Billing QA")],
+    ]);
+    expect(made.items.map((i) => i.parsed.endpoint)).toEqual([
+      `${path}/list`,
+      "/billing/v1/bills/55",
+    ]);
+    // The path is part of the requests, and so of no setting.
+    expect(made.suite.environments.map((e) => e.values.BASE_URL)).toEqual([
+      "https://api.example.com",
+      "https://api.example.com",
+    ]);
+    for (const [next, i] of [
+      [orders, 0],
+      [bills, 1],
+    ] as const) {
+      const saved = readSuiteFile(writeSuiteFile(made.items, made.suite, null));
+      if ("problem" in saved) throw new Error(saved.problem);
+      const known = { items: made.items, suite: saved.content.suite };
+      const read = await readVersion(JSON.stringify(next), known);
+      if ("problem" in read) throw new Error(read.problem);
+      expect(read.entries[0]!.parsed.endpoint).toBe(made.items[i]!.parsed.endpoint);
+    }
+  });
+
+  it("leave no secret in what is remembered", () => {
+    const [collectionOf, env] = [
+      collection("a", [["u", "{{baseUrl}}/x?key={{plainName}}&e={{email}}"]]),
+      environment({
+        baseUrl: "https://bob:made-up-pw1@api.example.com/v1",
+        plainName: "made-up-key-22",
+        email: "pat@example.com",
+        apiToken: "made-up-token-3",
+        authUrl: "https://auth.example.com/v1",
+        hookSecretUrl: "https://hooks.example.com/T02/made-up9",
+      }),
+    ];
+    const made = suiteFrom([[collectionOf, env]]);
+    expect(made.suite.collections).toEqual({
+      a: {
+        qa: {
+          baseUrl: "https://api.example.com/v1",
+          plainName: "made-up-key-22",
+          email: "pat@example.com",
+          authUrl: "https://auth.example.com/v1",
+        },
+      },
+    });
+    const parsed = withSource(made.items[0]!.parsed, "query key", {
+      kind: "secret",
+      name: "MY_KEY",
+    });
+    const file = writeSuiteFile([item("a", parsed)], made.suite, null);
+    expect(file).not.toContain("made-up");
+    expect(file).toContain("pat@example.com");
+    const swapped = replacePersonalIn(made.suite, new Map([["pat@example.com", "a@b.test"]]));
+    expect(JSON.stringify(swapped)).not.toContain("pat@example.com");
   });
 });
 

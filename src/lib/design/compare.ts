@@ -152,14 +152,17 @@ export function compareSuites(
   };
 }
 
-/** How well the requests fit the suite: those that are the same count most, then those that go to one of its hosts. */
+/** How well the requests fit the suite: those that are the same count most, then those that go to one of its
+ * hosts, and the fewest open {{variables}} decide between equals. */
 export function fitOf(items: readonly BatchItem[], incoming: readonly Incoming[]): number {
   const same = compareSuites(items, incoming).changes.reduce(
     (sum, c) => sum + (c.kind === "same" ? 4 : c.kind === "values" ? 3 : 0),
     0
   );
   const hosts = new Set(items.map((i) => i.parsed.base_url));
-  return same + incoming.filter((i) => hosts.has(i.parsed.base_url)).length;
+  const known = incoming.filter((i) => hosts.has(i.parsed.base_url)).length;
+  const open = incoming.reduce((sum, i) => sum + i.originalCurl.split("{{").length - 1, 0);
+  return same + known - open / 1e6;
 }
 
 /** A spec says what an API takes, not what this request sends: its values and hosts are only samples. */

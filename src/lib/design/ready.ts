@@ -148,14 +148,14 @@ export function readyList(
       { suite: "environments" }
     );
   for (const [base, host] of Object.entries(suite.hosts))
-    for (const [name, path] of Object.entries(host.paths ?? {}))
+    for (const [name, { variable, here, there }] of Object.entries(host.paths ?? {}))
       if (
         suite.environments.some((e) => e.name === name) &&
         items.some((i) => i.parsed.base_url === base)
       )
         add(
           "weak",
-          `${host.name}: ${host.variable} ends in ${path || "no path"} in ${name}, but the requests keep ${host.path} there. To let it differ, write that part as {version} in the address and press { } beside its value`,
+          `${host.name}: ${variable} ends in ${there || "no path"} in ${name}, but the requests keep ${here || "no path"} there. To let it differ, write that part as {version} in the address and press { } beside its value`,
           { suite: "environments" }
         );
   for (const item of items) {

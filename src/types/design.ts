@@ -273,15 +273,13 @@ export interface HostSetting {
   name: string;
   /** No default: the test stops with "Set BASE_URL". */
   required?: boolean;
-  /** The variable of the collection it was imported from: another environment gives it another host. */
-  variable?: string;
-  /** What that variable holds after the host, which the requests have in their address, and what others hold there. */
-  path?: string;
-  paths?: Record<string, string>;
-  /** The collections that say so: another one can call its own host {{baseUrl}} too. */
-  from?: string[];
-  /** The collection's own variable holds it, and no environment said otherwise: a new version of it may move it. */
-  ownValue?: boolean;
+  /**
+   * By collection: the variable that held it, and what stood behind the host there, which the requests have in their
+   * address. Another environment gives it another host.
+   */
+  reads?: Record<string, { variable: string; path?: string }>;
+  /** Environments that hold another path there than the requests have. */
+  paths?: Record<string, { variable: string; here: string; there: string }>;
 }
 
 /** "My framework": the user's own base class, client or fixture. */
@@ -311,6 +309,8 @@ export interface SuiteDesign {
   /** What the API says to a bad value. */
   badValueStatus: number[];
   framework: FrameworkForm;
+  /** By collection and environment: the values it was imported with, to read a new version of it the same way. */
+  collections?: Record<string, Record<string, Record<string, string>>>;
   /** Opened from a file of a newer version of the app, whose file must not be written over. Never saved in one. */
   newer?: boolean;
 }

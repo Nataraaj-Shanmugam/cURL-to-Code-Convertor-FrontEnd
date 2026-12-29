@@ -416,15 +416,20 @@ export const readSuite: Read<Partial<SuiteDesign>> = shape<Partial<SuiteDesign>>
       {
         name: text,
         required: flag,
-        variable: text,
-        path: text,
-        paths: record(text),
-        from: list(text),
-        ownValue: flag,
+        reads: record(
+          shape<{ variable: string; path?: string }>({ variable: text, path: text }, ["variable"])
+        ),
+        paths: record(
+          shape<{ variable: string; here: string; there: string }>(
+            { variable: text, here: text, there: text },
+            ["variable", "here", "there"]
+          )
+        ),
       },
       ["name"]
     )
   ),
+  collections: record(record(record(text))),
   badValueStatus: statuses,
   framework: (v) =>
     isObj(v)

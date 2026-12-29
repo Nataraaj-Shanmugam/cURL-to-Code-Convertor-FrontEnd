@@ -400,7 +400,7 @@ function addressOf(template: string, variables: Record<string, string>): Address
  */
 export function withEnvironment(
   given: SuiteDesign,
-  { variables = {}, collection = "", given: setHere, ...env }: ImportedEnvironment,
+  { variables = {}, collection = "", given: used, ...env }: ImportedEnvironment,
   bases: readonly string[] = [],
   templates: Readonly<Record<string, string>> = {}
 ): SuiteDesign {
@@ -415,39 +415,43 @@ export function withEnvironment(
     if (!template || !(isOpenHost(base) || address?.origin === base.toLowerCase())) continue;
     const path = isOpenHost(base) ? "" : address!.path;
     const known = hosts[base];
-    const own = !!setHere && !!address && !address.used.some((name) => setHere.includes(name));
-    hosts[base] = known?.variable
-      ? {
-          ...known,
-          from: [...new Set([...(known.from ?? []), collection])],
-          ownValue: known.ownValue && own ? true : undefined,
-        }
-      : {
-          ...known,
-          name,
-          variable: template,
-          ...(path && { path }),
-          from: [collection],
-          ...(own && { ownValue: true }),
-        };
+    hosts[base] = {
+      ...known,
+      name,
+      reads: {
+        ...known?.reads,
+        [collection]: known?.reads?.[collection] ?? { variable: template, ...(path && { path }) },
+      },
+    };
   }
-  const found = Object.entries(hosts).flatMap(([base, { variable, from }]) => {
-    const address =
-      variable && (!from || from.includes(collection)) ? addressOf(variable, variables) : null;
-    return address ? [{ base, ...address }] : [];
+  const found = Object.entries(hosts).flatMap(([base, { reads }]) => {
+    const read = reads?.[collection];
+    const address = read ? addressOf(read.variable, variables) : null;
+    return read && address ? [{ base, read, ...address }] : [];
   });
   // Only what is worked out here is a host: a variable that is called baseUrl can belong to another API.
   for (const name of [...names.values(), ...Object.values(hosts).map((h) => h.name)])
     delete values[name];
   for (const { used } of found) for (const name of used) delete values[settingName(name)];
-  for (const { base, origin, path } of found) {
+  for (const { base, read, origin, path } of found) {
     const host = hosts[base]!;
-    values[host.name] = host.path ? origin : origin + path;
-    if (host.path && path !== host.path)
-      hosts[base] = { ...host, paths: { ...host.paths, [env.name]: path } };
+    const here = read.path ?? "";
+    // A path that only this environment has goes with its host; the requests have the one that came with them.
+    const added = !here && path && origin !== base.toLowerCase() ? path : "";
+    values[host.name] = origin + added;
+    if (path !== here && !added)
+      hosts[base] = {
+        ...host,
+        paths: { ...host.paths, [env.name]: { variable: read.variable, here, there: path } },
+      };
   }
   const column = { ...env, values };
-  const suite = { ...given, hosts };
+  const suite: SuiteDesign = { ...given, hosts };
+  if (used && Object.keys(used).length)
+    suite.collections = {
+      ...given.collections,
+      [collection]: { ...given.collections?.[collection], [env.name]: used },
+    };
   const [first, ...rest] = suite.environments;
   if (first && !rest.length && !Object.keys(first.values).length)
     return { ...suite, environments: [column] };

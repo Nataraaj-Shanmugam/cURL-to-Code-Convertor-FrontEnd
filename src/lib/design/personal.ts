@@ -1,7 +1,7 @@
 /** Values that may be a real person's: shown before a suite is saved to a file that others will read. */
 import type { BatchItem } from "@/types/batch";
 import type { ParsedCurl } from "@/types/curl";
-import type { CaseTable, CaseValue, Place } from "@/types/design";
+import type { CaseTable, CaseValue, Place, SuiteDesign } from "@/types/design";
 import { listPlaces } from "./places";
 import { setValue } from "./setValue";
 import { pathParts, plainText } from "./sources";
@@ -147,5 +147,25 @@ export function replacePersonal(parsed: ParsedCurl, value: string, madeUp: strin
         deleted: table.deleted.map((id) => id.split(value).join(madeUp)),
       },
     },
+  };
+}
+
+/** The same in the environments, and in what a collection was imported with. */
+export function replacePersonalIn(
+  suite: SuiteDesign,
+  swaps: ReadonlyMap<string, string>
+): SuiteDesign {
+  const texts = JSON.stringify([suite.environments, suite.collections]);
+  if (![...swaps.keys()].some((value) => texts.includes(JSON.stringify(value)))) return suite;
+  const swap = (values: Record<string, string>) =>
+    Object.fromEntries(Object.entries(values).map(([k, v]) => [k, swaps.get(v) ?? v]));
+  const each = <T, U>(record: Record<string, T>, change: (one: T) => U) =>
+    Object.fromEntries(Object.entries(record).map(([k, v]) => [k, change(v)]));
+  return {
+    ...suite,
+    environments: suite.environments.map((e) => ({ ...e, values: swap(e.values) })),
+    ...(suite.collections && {
+      collections: each(suite.collections, (imported) => each(imported, swap)),
+    }),
   };
 }

@@ -180,6 +180,6 @@ export interface ImportedEnvironment extends Environment {
   variables?: Record<string, string>;
   /** The collection it was imported with. */
   collection?: string;
-  /** The variables that the environment gave itself: the others are the collection's. */
-  given?: string[];
+  /** What the environment itself gave of these, without secrets. */
+  given?: Record<string, string>;
 }

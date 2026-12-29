@@ -29,7 +29,7 @@ function readCollection(
 ): ParsedCurlEntry[] {
   let best: { entries: ParsedCurlEntry[]; fit: number } | null = null;
   const tried = new Set<string>();
-  for (const environment of ownEnvironments(known, collection)) {
+  for (const environment of ownEnvironments(known.suite, collection)) {
     const key = JSON.stringify(environment.values);
     if (tried.has(key)) continue;
     tried.add(key);
