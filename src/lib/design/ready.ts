@@ -126,13 +126,27 @@ export function readyList(
     });
   const vague = items.filter(
     (i) =>
-      rowsOf(i, suite)?.rejected.length && rejectedStatus(i.parsed.test_design, suite).length > 1
+      rowsOf(i, suite)?.rejected.some((row) => !row.expected) &&
+      rejectedStatus(i.parsed.test_design, suite).length > 1
   );
   if (vague.length)
     add("weak", `${several(vague.map((i) => i.name))}: a rejected value may answer 400 or 422`, {
       item: vague[0]!.id,
       tab: "cases",
     });
+  const settings = new Set(suiteSettings(items, suite).map((s) => s.name));
+  const [main, ...others] = suite.environments;
+  const idle = Object.keys(main?.values ?? {}).filter(
+    (name) =>
+      !settings.has(name) &&
+      others.some((e) => e.values[name] !== undefined && e.values[name] !== main!.values[name])
+  );
+  if (idle.length)
+    add(
+      "weak",
+      `${several(idle)}: the environments differ, but no request reads ${idle.length === 1 ? "it" : "them"}, so each sends the value it was imported with. Press { } beside that value to make it a setting`,
+      { suite: "environments" }
+    );
   for (const item of items) {
     const rules = new Map(item.parsed.test_design?.spec?.fields.map((f) => [f.place, f]));
     if (!rules.size) continue;

@@ -12,6 +12,8 @@ export interface ImportedRequest {
   folder?: string;
   /** `{{variables}}` / `:pathVariables` that no collection, folder or environment value resolved. */
   unresolvedVariables?: string[];
+  /** "{{baseUrl}}": the variables that hold its host, for the other environments of the collection. */
+  hostTemplate?: string;
   /** Things that could not be carried over (unsupported auth type, ...). */
   warnings?: string[];
   /** OpenAPI only: the spec had no absolute host, so a placeholder host was used. Says so in plain words. */
@@ -173,7 +175,7 @@ export interface OpenApiSpec {
   definitions?: Record<string, unknown>;
 }
 
-/** A Postman environment: its values by setting, and the host behind each variable that holds an address. */
+/** A Postman environment: its values by setting, and by variable, to work out a host with. */
 export interface ImportedEnvironment extends Environment {
-  addresses?: Record<string, string>;
+  variables?: Record<string, string>;
 }

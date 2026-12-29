@@ -88,19 +88,11 @@ export function environmentColumn(env: PostmanEnvironment | null): ImportedEnvir
       .filter(([name, value]) => value !== "" && !isSecretName(name) && !secret.has(name))
       .map(([name, value]) => [settingName(name), value])
   );
-  const addresses = Object.fromEntries(
-    Object.entries(environmentVariables(env)).flatMap(([name, value]) => {
-      const [, scheme = "https://", host] =
-        /^(https?:\/\/)?((?:[\w-]+(?:\.[\w-]+)+|localhost)(?::\d+)?)(?:\/[^\s?#]*)?$/i.exec(value.trim()) ?? [];
-      return host && !secret.has(name) ? [[name, `${scheme}${host}`]] : [];
-    })
+  const variables = Object.fromEntries(
+    Object.entries(environmentVariables(env)).filter(([name]) => !secret.has(name))
   );
-  return Object.keys(values).length || Object.keys(addresses).length
-    ? {
-        name: envSlug(env.name ?? ""),
-        values,
-        ...(Object.keys(addresses).length && { addresses }),
-      }
+  return Object.keys(variables).length
+    ? { name: envSlug(env.name ?? ""), values, variables }
     : null;
 }
 

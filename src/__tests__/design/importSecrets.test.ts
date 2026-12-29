@@ -79,7 +79,7 @@ describe("what Postman marks as secret", () => {
     ],
   };
   it("is no setting of an environment", () => {
-    expect(environmentColumn(env)).toEqual({ name: "qa", values: { REGION: "south" } });
+    expect(environmentColumn(env)).toMatchObject({ name: "qa", values: { REGION: "south" } });
     expect(environmentColumn({ name: "x", values: [env.values[0]!] })).toBeNull();
   });
   it("is a variable wherever the request holds it, the address included", () => {
@@ -94,9 +94,8 @@ describe("what Postman marks as secret", () => {
       ),
       env
     );
-    const parsed = readCommands([
-      { curl: requests[0]!.curlCommand, from: requests[0]! },
-    ]).items[0]!.parsed;
+    const parsed = readCommands([{ curl: requests[0]!.curlCommand, from: requests[0]! }]).items[0]!
+      .parsed;
     expect(parsed.path_template).toBe("/refs/{partnerRef}/x");
     expect(parsed.test_design?.sources).toEqual({
       "path partnerRef": { kind: "secret", name: "PARTNER_REF" },

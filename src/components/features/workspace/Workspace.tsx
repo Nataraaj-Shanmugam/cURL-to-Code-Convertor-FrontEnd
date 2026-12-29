@@ -190,7 +190,7 @@ export default function Workspace({
     const incoming = readCommands(curls.map((curl, i) => ({ curl, from: requests[i] })));
     addIncoming(incoming);
     const bases = [...items, ...incoming.items].map((i) => i.parsed.base_url ?? "");
-    if (environment) setSuite((s) => withEnvironment(s, environment, bases));
+    if (environment) setSuite((s) => withEnvironment(s, environment, bases, incoming.hosts));
   };
   const [files, setFiles] = useState(0);
   const openFile = ({

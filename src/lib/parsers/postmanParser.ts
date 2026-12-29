@@ -223,7 +223,8 @@ function buildUrl(
     const protocol = url.protocol ? resolve(url.protocol, vars).replace(/:?\/*$/, "") : "";
     if (protocol && !SCHEME.test(host)) host = `${protocol}://${host}`;
     const segments = Array.isArray(url.path)
-      ? url.path.map((s) => resolve(String(s), vars))
+      ? // A variable can hold several parts, {{apiPath}} with auth/v1: Postman sends its slashes as they are.
+        url.path.flatMap((s) => resolve(String(s), vars).split(/\/(?![^{}]*\}\})/))
       : (url.path ? resolve(url.path, vars) : "").split("/");
     const path = segments.filter((s, i) => s !== "" || i === segments.length - 1).map(fillPath).join("/");
     base = host + (path ? "/" + path.replace(/^\/+/, "") : "");
@@ -434,6 +435,21 @@ type Marks = NonNullable<ImportedDesign["secrets"]>;
 
 const marksOf = (secrets: Marks): Vars => Object.fromEntries(secrets.map((s) => [s.name, s.mark]));
 
+/** {{authPath}} or auth/v1: a piece of the address. A token can hold a slash too (T024B/xyz9), so words alone count. */
+const isPathPiece = ({ name, value }: { name: string; value: string }) =>
+  value.includes("/") &&
+  (/(path|url|uri|endpoint)$/i.test(name) || /^\/?[a-z]+([-_.][a-z]+)*\d{0,2}(\/[a-z]+([-_.][a-z]+)*\d{0,2})*\/?$/.test(value));
+
+/** "http://{{host}}:{{port}}" of an address, when a variable says where the request goes. */
+function hostTemplate(input: string | PostmanUrl | undefined): string | undefined {
+  const url: PostmanUrl = typeof input === "string" ? { raw: input } : input ?? {};
+  const host = Array.isArray(url.host) ? url.host.join(".") : url.host ?? "";
+  const text = host
+    ? `${url.protocol && !SCHEME.test(host) && !host.startsWith("{{") ? `${url.protocol.replace(/:?\/*$/, "")}://` : ""}${host}${url.port ? `:${url.port}` : ""}`
+    : (/^\s*(?:(?:[\w+.-]+|\{\{[^{}]+\}\}):\/\/)?(?:\{\{[^{}]+\}\}|[^/?#\s{])+/.exec(url.raw ?? "")?.[0] ?? "");
+  return text.includes("{{") ? text.trim() : undefined;
+}
+
 /** Where a mark stands in a command made by this parser. */
 const inHost = (url: string, mark: string) => new RegExp(`^\\w+://[^/?#]*${mark}`).test(url);
 const inPathOf = (url: string, mark: string) => new RegExp(`^[^?#]*${mark}`).test(url);
@@ -443,7 +459,7 @@ const namesHeader = (curl: string, mark: string) => new RegExp(`-H '[^':]*${mark
  * The parts of the address that are secrets by their name, /reset/{{resetToken}} and /reset/:token: once they are
  * filled in, nothing there tells them from any other text.
  */
-function markedParts(request: PostmanRequest | string, vars: Vars): { request: PostmanRequest | string; parts: Marks } {
+function markedParts(request: PostmanRequest | string, vars: Vars, typed: ReadonlySet<string>): { request: PostmanRequest | string; parts: Marks } {
   const url = typeof request === "string" ? request : request.url;
   const parts: Marks = [];
   const mark = (name: string, value: string) => {
@@ -456,7 +472,9 @@ function markedParts(request: PostmanRequest | string, vars: Vars): { request: P
     text.replace(/(^|\/)\{\{\s*([^{}/]+?)\s*\}\}(?=\/|$)/g, (whole, slash: string, name: string) => {
       const value = resolve(vars[name] ?? "", vars);
       // {{authPath}} with a/b in it is a piece of the address, and no key.
-      return isSecretName(name) && value && !value.includes("/") ? slash + mark(name, value) : whole;
+      if (!value || isPathPiece({ name, value }) || !(isSecretName(name) || typed.has(name))) return whole;
+      // Each piece of a token with slashes is a part of the address, and so a variable of its own.
+      return slash + value.split("/").map((part, i) => mark(i ? `${name} ${i + 1}` : name, part)).join("/");
     });
   const inUrl = (text: string) => {
     const [, host = "", path = "", rest = ""] = /^((?:[a-z][\w+.-]*:\/\/)?[^/?#]*)([^?#]*)(.*)$/is.exec(text)!;
@@ -564,14 +582,14 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
       const typed = new Set([
         ...told,
         ...byName.flatMap((s) =>
-          inHost(probe.url, s.mark) || namesHeader(probe.curl, s.mark) || (s.value.includes("/") && inPathOf(probe.url, s.mark))
+          inHost(probe.url, s.mark) || namesHeader(probe.curl, s.mark) || (isPathPiece(s) && inPathOf(probe.url, s.mark))
             ? []
             : [s.name],
         ),
         // The ones without a value.
         ...Object.keys(vars).filter((name) => isSecretName(name) && !vars[name]),
       ]);
-      const { request, parts } = markedParts(item.request, vars);
+      const { request, parts } = markedParts(item.request, vars, typed);
       const named = secretMarks(typed, vars);
       const secrets = [...named, ...parts];
       let design = known;
@@ -591,6 +609,7 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
         method: converted.method,
         url: converted.url,
         curlCommand: converted.curl,
+        hostTemplate: hostTemplate(typeof item.request === "string" ? item.request : item.request.url),
         folder: scope.folders.length ? scope.folders.join(" / ") : undefined,
         unresolvedVariables: unresolved.length ? unresolved : undefined,
         warnings: converted.warnings.length ? converted.warnings : undefined,

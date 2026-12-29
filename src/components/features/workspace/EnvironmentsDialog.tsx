@@ -113,7 +113,10 @@ export default function EnvironmentsDialog({
   const setRequired = (row: SettingRow, required: boolean) => {
     if (row.host !== undefined) {
       const host = row.host;
-      setSuite((s) => ({ ...s, hosts: { ...s.hosts, [host]: { name: row.name, required } } }));
+      setSuite((s) => ({
+        ...s,
+        hosts: { ...s.hosts, [host]: { ...s.hosts[host], name: row.name, required } },
+      }));
       return;
     }
     workspace.updateRequests((parsed) => {

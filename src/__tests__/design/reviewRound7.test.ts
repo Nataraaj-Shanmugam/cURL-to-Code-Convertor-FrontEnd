@@ -193,6 +193,34 @@ describe("a person's address that is replaced", () => {
   });
 });
 
+describe("a token with a slash in an address", () => {
+  it("is a secret, and a piece of the address is none", () => {
+    const [read] = imported("postman", {
+      info: { name: "c" },
+      variable: [
+        { key: "slackToken", value: "T024XYZ/B024/made-up9" },
+        { key: "authPath", value: "auth/v1" },
+      ],
+      item: [
+        {
+          name: "r",
+          request: { method: "POST", url: "https://a.example.com/{{authPath}}/{{slackToken}}" },
+        },
+      ],
+    });
+    expect(read!.parsed.path_template).toBe("/auth/v1/{slackToken}/{slackToken2}/{slackToken3}");
+    expect(read!.parsed.test_design?.pathValues).toEqual({
+      slackToken: "T024XYZ",
+      slackToken2: "B024",
+      slackToken3: "made-up9",
+    });
+    expect(read!.originalCurl).not.toContain("made-up9");
+    expect(writeSuiteFile([item("a", read!.parsed)], emptySuite("s"), null)).not.toContain(
+      "made-up9"
+    );
+  });
+});
+
 describe("variables of a collection", () => {
   const read = (request: object, vars: Record<string, string>) =>
     imported("postman", {
@@ -251,6 +279,11 @@ describe("an empty cell of a data file", () => {
       Object.fromEntries(row.set.map((s) => [s.place, s.value]))
     );
   };
+
+  it("is one too when a program puts every cell in quotes", () => {
+    const data = readTable('"username","password"\n"bob",""\n');
+    expect(data).toMatchObject({ rows: [["bob", null]] });
+  });
 
   it("sends what the request has, or an empty text when that is asked for", () => {
     expect(read(false)).toEqual([
@@ -341,55 +374,116 @@ describe("the IDs of an address in an API's description", () => {
   });
 });
 
-describe("the environments of a collection", () => {
-  const collection = {
-    info: { name: "c" },
-    item: [{ name: "r", request: { method: "GET", url: "{{api}}/users" } }],
-  } as unknown as PostmanCollection;
-  const env = (name: string, api: string): PostmanEnvironment => ({
-    name,
-    values: [
-      { key: "api", value: api },
-      { key: "docs", value: "https://docs.example.com/x" },
-      { key: "region", value: "south" },
-    ],
+describe("a variable that holds several parts of an address", () => {
+  it("keeps its slashes when the address comes in parts", () => {
+    const [read] = imported("postman", {
+      info: { name: "c" },
+      variable: [{ key: "apiPath", value: "/auth/v1" }],
+      item: [
+        {
+          name: "r",
+          request: {
+            method: "GET",
+            url: { host: ["https://a", "example", "com"], path: ["{{apiPath}}", "users", ""] },
+          },
+        },
+      ],
+    });
+    expect(read!.parsed.endpoint).toBe("/auth/v1/users/");
   });
+});
 
-  it("set the host by the variable that holds it, without the path the requests have", () => {
-    const qa = env("QA", "https://qa.example.com/api/v1");
-    const { items } = readCommands(
+describe("the environments of a collection", () => {
+  const load = (urls: string[], values: Record<string, string>) => {
+    const environment = (name: string, vars: Record<string, string>): PostmanEnvironment => ({
+      name,
+      values: Object.entries(vars).map(([key, value]) => ({ key, value })),
+    });
+    const qa = environment("QA", values);
+    const collection = {
+      info: { name: "c" },
+      item: urls.map((url, i) => ({ name: `r${i}`, request: { method: "GET", url } })),
+    } as unknown as PostmanCollection;
+    const read = readCommands(
       convertImport("postman", collection, qa).requests.map((r) => ({
         curl: r.curlCommand,
         from: r,
       }))
     );
+    const bases = read.items.map((i) => i.parsed.base_url!);
+    let suite = withEnvironment(emptySuite("s"), environmentColumn(qa)!, bases, read.hosts);
+    return {
+      items: read.items.map((i) => item(i.id!, i.parsed)),
+      add: (vars: Record<string, string>) => {
+        const column = environmentColumn(environment("Staging", vars))!;
+        suite = withEnvironment(suite, column, bases);
+        return suite.environments.map((e) => e.values);
+      },
+      suite: () => suite,
+    };
+  };
+
+  it("set the host by the variable that holds it, without the path the requests have", () => {
+    const more = { docs: "https://docs.example.com/x", region: "south" };
+    const { items, add, suite } = load(["{{api}}/users"], {
+      api: "https://qa.example.com/api/v1",
+      ...more,
+    });
     expect(items[0]!.parsed.endpoint).toBe("/api/v1/users");
-    const bases = items.map((i) => i.parsed.base_url!);
-    const first = withEnvironment(emptySuite("s"), environmentColumn(qa)!, bases);
-    const both = withEnvironment(
-      first,
-      environmentColumn(env("Staging", "staging.example.com:8443/api/v1"))!,
-      bases
-    );
-    expect(both.environments).toEqual([
-      {
-        name: "qa",
-        values: {
-          BASE_URL: "https://qa.example.com",
-          DOCS: "https://docs.example.com/x",
-          REGION: "south",
-        },
-      },
-      {
-        name: "staging",
-        values: {
-          BASE_URL: "https://staging.example.com:8443",
-          DOCS: "https://docs.example.com/x",
-          REGION: "south",
-        },
-      },
+    const rest = { DOCS: "https://docs.example.com/x", REGION: "south" };
+    expect(add({ api: "staging.example.com:8443/api/v1", ...more })).toEqual([
+      { BASE_URL: "https://qa.example.com", ...rest },
+      { BASE_URL: "https://staging.example.com:8443", ...rest },
     ]);
-    expect(suiteSettings([item("a", items[0]!.parsed)], both)[0]!.name).toBe("BASE_URL");
+    expect(suiteSettings(items, suite())[0]!.name).toBe("BASE_URL");
+  });
+
+  it("keep a sign-in's host and the API's apart, whichever comes first", () => {
+    const { add } = load(["{{authUrl}}/token", "{{baseUrl}}/users"], {
+      authUrl: "https://auth.qa.example.com",
+      baseUrl: "https://qa.example.com/api",
+    });
+    const staging = {
+      authUrl: "https://auth.st.example.com",
+      baseUrl: "https://st.example.com/api",
+    };
+    expect(add(staging)).toEqual([
+      { BASE_URL: "https://auth.qa.example.com", QA_BASE_URL: "https://qa.example.com" },
+      { BASE_URL: "https://auth.st.example.com", QA_BASE_URL: "https://st.example.com" },
+    ]);
+  });
+
+  it("follow the variable that requests use, not another one with the same host", () => {
+    const qa = { baseUrl: "https://qa.example.com/api", webUrl: "https://qa.example.com" };
+    const st = { baseUrl: "https://st.example.com/api", webUrl: "https://web.example.com" };
+    expect(load(["{{baseUrl}}/users"], qa).add(st)[1]).toMatchObject({
+      BASE_URL: "https://st.example.com",
+    });
+    expect(load(["{{baseUrl}}/users"], qa).add({ baseUrl: st.baseUrl })[1]).toEqual({
+      BASE_URL: "https://st.example.com",
+    });
+  });
+
+  it("work out a host of several variables, and leave one out that has no value", () => {
+    const { add } = load(["http://{{host}}:{{port}}/users"], { host: "localhost", port: "8080" });
+    expect(add({ host: "10.0.0.5", port: "9090" })).toEqual([
+      { BASE_URL: "http://localhost:8080" },
+      { BASE_URL: "http://10.0.0.5:9090" },
+    ]);
+    const alone = load(["http://{{host}}:{{port}}/users"], { host: "localhost", port: "8080" });
+    expect(alone.add({ host: "10.0.0.5" })[1]).toEqual({ API_HOST: "10.0.0.5" });
+  });
+
+  it("say when a value differs that no request reads", () => {
+    const { items, add, suite } = load(["{{baseUrl}}/{{tenant}}"], {
+      baseUrl: "https://qa.example.com",
+      tenant: "acme",
+    });
+    const lines = () =>
+      readyList(items, suite(), null).filter((l) => l.at && "suite" in l.at && l.text);
+    expect(lines()).toEqual([]);
+    add({ baseUrl: "https://st.example.com", tenant: "other" });
+    expect(lines()).toMatchObject([{ text: expect.stringContaining("TENANT") as string }]);
   });
 });
 

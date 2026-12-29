@@ -133,6 +133,11 @@ export function exampleOf(spec: Obj, node: unknown, refs: string[] = [], depth =
         (_, i) => {
           const one = next(schema.items);
           if (!i || schema.uniqueItems !== true) return one;
+          const items = deref(spec, schema.items);
+          if (!isObj(items)) return one;
+          if (Array.isArray(items.enum)) return items.enum[i % items.enum.length];
+          const free = !items.pattern && !items.format && items.maximum === undefined && items.maxLength === undefined;
+          if (!free) return one;
           return typeof one === "number" ? one + i : typeof one === "string" ? `${one}${i}` : one;
         },
       );

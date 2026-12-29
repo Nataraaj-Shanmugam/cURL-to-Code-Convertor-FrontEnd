@@ -58,8 +58,11 @@ function blocks(text: string, separator: string): Array<Array<string | null>> {
   let cell = "";
   let quoted = false;
   let hadQuotes = false;
+  // Some programs put every cell in quotes: there "" says no more than nothing.
+  let unquoted = false;
   const done = () => {
     row.push(cell === "" && !hadQuotes ? null : cell);
+    unquoted ||= !hadQuotes;
     cell = "";
     hadQuotes = false;
   };
@@ -82,7 +85,9 @@ function blocks(text: string, separator: string): Array<Array<string | null>> {
   }
   done();
   rows.push(row);
-  return rows.filter((r) => r.some((v) => v?.trim()));
+  return rows
+    .filter((r) => r.some((v) => v?.trim()))
+    .map((r) => (unquoted ? r : r.map((v) => (v === "" ? null : v))));
 }
 
 const bare = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -193,6 +198,7 @@ export function withRows(
     const set = uses.flatMap((use, i) => {
       const cell = row[i] ?? (blankIsEmpty && !data.json ? "" : null);
       if (use.kind !== "field" || cell === null) return [];
+      if (cell === "" && byPlace.get(use.place)?.type === "file") return [];
       const value = apart(use.place, cell, cellValue(cell, byPlace.get(use.place), data.json));
       return value ? [{ place: use.place, value }] : [];
     });

@@ -18,7 +18,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import ImportDialog from "@/components/features/import/ImportDialog";
-import { readCommands, splitCommands, withEnvironment, type SourceCommand } from "@/lib/design/incoming";
+import { readCommands, splitCommands, withEnvironment, type Incoming, type SourceCommand } from "@/lib/design/incoming";
 import { emptySuite } from "@/lib/design/defaults";
 import type { ImportedEnvironment } from "@/types/import";
 import type { BatchParseFailure } from "@/types/batch";
@@ -102,8 +102,16 @@ function placeExample(
 
 const withOptionalEnvironment = (
   environment: ImportedEnvironment | null,
-  bases: readonly string[]
-) => (environment ? withEnvironment(emptySuite(), environment, bases) : emptySuite());
+  { items, hosts }: Pick<Incoming, "items" | "hosts">
+) =>
+  environment
+    ? withEnvironment(
+        emptySuite(),
+        environment,
+        items.map((i) => i.parsed.base_url ?? ""),
+        hosts
+      )
+    : emptySuite();
 
 /**
  * "Report this cURL" on a parse error: opens /feedback as a bug report with the command available
@@ -173,7 +181,7 @@ function CurlPlayground() {
       setErrorCurl("");
       setEntryErrors({});
 
-      const { items, failures, flows } = readCommands(
+      const { items, failures, flows, hosts } = readCommands(
         sources.map((s) => ({ curl: s.curl, from: s.entry.from }))
       );
 
@@ -197,10 +205,7 @@ function CurlPlayground() {
       const suite =
         flows.length || environment
           ? {
-              ...withOptionalEnvironment(
-                environment,
-                items.map((i) => i.parsed.base_url ?? "")
-              ),
+              ...withOptionalEnvironment(environment, { items, hosts }),
               flows,
             }
           : undefined;

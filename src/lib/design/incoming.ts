@@ -17,7 +17,7 @@ import {
 
 export interface SourceCommand {
   curl: string;
-  from?: Pick<ImportedRequest, "name" | "folder" | "design">;
+  from?: Pick<ImportedRequest, "name" | "folder" | "design" | "hostTemplate">;
 }
 
 export interface Incoming {
@@ -25,6 +25,8 @@ export interface Incoming {
   /** `index` is the position of the command among the ones given. */
   failures: BatchParseFailure[];
   flows: Flow[];
+  /** Host → "{{baseUrl}}", the variables of a collection that hold it. */
+  hosts: Record<string, string>;
 }
 
 /** Notes between commands: # and // lines, and the fences of a Markdown block. */
@@ -300,6 +302,7 @@ export function readCommands(sources: readonly SourceCommand[]): Incoming {
   );
   const stored = new Map<string, NonNullable<ImportedRequest["design"]>["stored"]>();
   const items: ParsedCurlEntry[] = [];
+  const hosts: Record<string, string> = {};
   sources.forEach(({ curl, from }, index) => {
     // What Postman calls a secret is followed by its place in the request, and is no part of the kept command.
     const { marked } = from?.design ?? {};
@@ -334,6 +337,8 @@ export function readCommands(sources: readonly SourceCommand[]): Incoming {
         originalCurl: shown(command),
         parsed: own ? { ...parsed, test_design: { ...parsed.test_design, name } } : parsed,
       });
+      if (from?.hostTemplate && !part && parsed.base_url)
+        hosts[parsed.base_url] ??= from.hostTemplate;
       const sample = part ? undefined : from?.design?.sample;
       if (sample?.body.trim()) {
         const read = readAnswer(sample.body);
@@ -347,7 +352,7 @@ export function readCommands(sources: readonly SourceCommand[]): Incoming {
     "main flow",
     items.map((item) => ({ id: item.id!, parsed: item.parsed, stored: stored.get(item.id!) }))
   );
-  return { items, failures, flows: flow ? [flow] : [] };
+  return { items, failures, flows: flow ? [flow] : [], hosts };
 }
 
 /** "GET /users" and "/users" say no more than the request does. */
@@ -355,32 +360,44 @@ const isAddress = (name: string): boolean =>
   /^((GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+)?(https?:\/\/|\/)\S*$/i.test(name) ||
   /^request$/i.test(name);
 
+/** The host that "http://{{host}}:{{port}}" stands for with these variables, or null when one has no value. */
+function hostOf(template: string, variables: Record<string, string>): string | null {
+  let text = template;
+  for (let i = 0; i < 5 && text.includes("{{"); i++)
+    text = text.replace(
+      /\{\{\s*([^{}]+?)\s*\}\}/g,
+      (whole, name: string) => variables[name] || whole
+    );
+  const address = /^\w+:\/\//.test(text) ? text : `https://${text}`;
+  return text.includes("{{") ? null : (/^\w+:\/\/[^/?#\s]+/.exec(address)?.[0] ?? null);
+}
+
 /**
- * The suite with an imported environment as a column of its table; the first column is filled when it is empty. A
- * variable that holds the address of requests in `bases` sets their host: its path is part of each request already.
+ * The suite with an imported environment as a column of its table; the first column is filled when it is empty.
+ * `bases` are the hosts of all requests, and `templates` says which variables gave the new ones: these set the host
+ * for each environment. What path they hold is part of each request already.
  */
 export function withEnvironment(
   given: SuiteDesign,
-  { addresses, ...env }: ImportedEnvironment,
-  bases: readonly string[] = []
+  { variables = {}, ...env }: ImportedEnvironment,
+  bases: readonly string[] = [],
+  templates: Readonly<Record<string, string>> = {}
 ): SuiteDesign {
   const values = { ...env.values };
   const hosts = { ...given.hosts };
   const names = hostSettings(bases.filter(Boolean), hosts);
-  const set = new Set<string>();
-  for (const [variable, origin] of Object.entries(addresses ?? {})) {
-    const at =
-      Object.keys(hosts).find((base) => hosts[base]!.variable === variable) ??
-      (names.has(origin) ? origin : undefined);
-    if (at === undefined) continue;
-    const name = hosts[at]?.name ?? names.get(at)!;
-    hosts[at] = { ...hosts[at], name, variable };
-    // A second variable with the same host, {{docsUrl}}, says nothing new about it.
-    if (set.has(name)) continue;
-    set.add(name);
-    if (settingName(variable) !== name) delete values[settingName(variable)];
-    values[name] = origin;
-  }
+  for (const [base, template] of Object.entries(templates))
+    // An address that was typed over in the Playground is no longer the variable's.
+    if (names.has(base) && !hosts[base]?.variable && hostOf(template, variables) === base)
+      hosts[base] = { ...hosts[base], name: names.get(base)!, variable: template };
+  const found = Object.values(hosts).flatMap(({ name, variable }) => {
+    const host = variable && hostOf(variable, variables);
+    return host ? [{ name, variable, host }] : [];
+  });
+  for (const { variable } of found)
+    for (const [, name] of variable.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g))
+      delete values[settingName(name!)];
+  for (const { name, host } of found) values[name] = host;
   const column = { ...env, values };
   const suite = { ...given, hosts };
   const [first, ...rest] = suite.environments;
