@@ -69,9 +69,11 @@ export interface Answer {
   sent: Json;
 }
 
+/** Sends a request with the changes of a row. */
+export type Send = (request: Request, row?: Case) => Promise<Answer>;
+
 interface Fixtures {
-  /** Sends a request with the changes of a row. */
-  send(request: Request, row?: Case): Promise<Answer>;
+  send: Send;
   /** Steps that undo what the test made. They run when the test ends, the last first, also after a failure. */
   cleanUp(step: () => Promise<void>): void;
   requests: Sent[];
@@ -89,7 +91,12 @@ export const test = playwrightTest.extend<Fixtures & { onFailure: void }>({
       if (!contexts.has(connection)) contexts.set(connection, await playwright.request.newContext(options));
       return contexts.get(connection)!;
     };
+    //@if sharedQuery
+    const base: Connection = { baseURL: baseURL ?? "", headers: extraHTTPHeaders, query: { SHARED_QUERY } };
+    //@end
+    //@if !sharedQuery
     const base: Connection = { baseURL: baseURL ?? "", headers: extraHTTPHeaders };
+    //@end
     await use(async (given, row) => sendWith(await contextOf(given), given.connection ?? base, given, row, requests));
     for (const context of contexts.values()) await context.dispose();
   },

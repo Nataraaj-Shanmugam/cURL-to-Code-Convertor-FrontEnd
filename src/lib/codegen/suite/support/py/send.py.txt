@@ -19,8 +19,9 @@ from .custom import sign
 class Connection(requests.Session):
     """One host and how to talk to it: a requests session, and what every request to it shares."""
 
-    def __init__(self, base_url, headers=None, query=None, **options):
+    def __init__(self, base_url, headers=None, query=None, max_redirects=30, **options):
         super().__init__()
+        self.max_redirects = max_redirects
         # A cookie of one answer doesn't go out with the next request, as in curl.
         self.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
         self.base_url = base_url.rstrip("/")

@@ -28,13 +28,21 @@ const REQUIREMENTS = ["requests>=2.32,<3", "pytest>=8", ""].join("\n");
 /** A Python string literal. JSON's escapes are all valid in Python. */
 export const pyString = (text: string): string => JSON.stringify(text);
 
-const PY_SYNTAX = {
+export const PY_SYNTAX = {
   string: pyString,
   key: pyString,
   null: "None",
   bool: (b: boolean) => (b ? "True" : "False"),
   step: "    ",
 };
+
+/** Whether Python would write this number in another way than it is given: 10.00, 1e5, 0.00001. */
+export const exactNumber = (text: string): boolean =>
+  text === "-0" ||
+  (/[.eE]/.test(text) &&
+    (String(Number(text)) !== text ||
+      Number.isInteger(Number(text)) ||
+      Math.abs(Number(text)) < 1e-4));
 
 /** A Python expression for a value with secrets: "Bearer " + env("API_TOKEN"). */
 function pyVal(v: Val): string {
@@ -47,7 +55,7 @@ function pyVal(v: Val): string {
 /** Milliseconds as seconds, without a trailing .0: 1500 -> 1.5. */
 const seconds = (ms: number): string => String(ms / 1000);
 
-const KEYWORDS = new Set(
+export const KEYWORDS = new Set(
   (
     "False None True and as assert async await break class continue def del elif else except finally for " +
     "from global if import in is lambda nonlocal not or pass raise return try while with yield"

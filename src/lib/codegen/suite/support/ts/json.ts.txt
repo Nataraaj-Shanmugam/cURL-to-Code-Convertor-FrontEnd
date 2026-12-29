@@ -99,6 +99,12 @@ export const at = (root: Json | undefined, pointer: string): Json | undefined =>
   return value === undefined ? undefined : comparable(value);
 };
 
+/** Whether two values are equal as JSON: numbers by value, everything else exactly. */
+export const sameJson = (a: Json | undefined, b: Json): boolean => a !== undefined && writeJson(comparable(a)) === writeJson(comparable(b));
+
+/** Text that was sent, as a check compares it: with secrets hidden. */
+export const masked = (text: string | undefined): string | undefined => (text === undefined ? undefined : maskAnswer(text));
+
 /** The value at a pointer as text: 5 and "5" are both 5, as a value from the address or a header was sent. */
 export const textAt = (root: Json, pointer: string): string | undefined => {
   const value = read(root, pointer);

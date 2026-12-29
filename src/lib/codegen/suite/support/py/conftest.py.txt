@@ -1,6 +1,6 @@
 import pytest
 
-from support import api, curl
+from support import curl
 from support.env import mask_answer
 
 

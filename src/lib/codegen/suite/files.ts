@@ -295,7 +295,9 @@ export const suiteFileName = (name: string): string =>
 
 export function workflowFile(
   plan: SuitePlan,
-  steps: { setup: string[]; run: string; reportPath: string }
+  steps: { setup: string[]; run: string; reportPath: string },
+  /** A tag as the language's own runner spells it. */
+  tagName: (tag: string) => string = (tag) => tag
 ): TargetFile {
   const { secrets, suite } = plan;
   const environments = suite.environments.slice(1).map((e) => e.name);
@@ -315,7 +317,7 @@ export function workflowFile(
           "      tag:",
           "        description: Run one tag only",
           "        type: choice",
-          `        options: [all, ${tags.map((t) => JSON.stringify(t)).join(", ")}]`,
+          `        options: [all, ${tags.map((t) => JSON.stringify(tagName(t))).join(", ")}]`,
         ]
       : []),
   ];

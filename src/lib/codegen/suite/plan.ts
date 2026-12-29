@@ -917,8 +917,15 @@ function collectNames(plan: SuitePlan): void {
       plan.settings.target !== "playwright-ts" && plan.settings.target !== "python-pytest";
     // Playwright takes the .pem pair; the other Java targets the .p12 made from it.
     const p12 = java && plan.settings.target !== "playwright-java" && !given.p12;
-    if (given.cert) settings.set(`CLIENT_CERT${suffix}`, p12 ? p12Name(given.cert) : given.cert);
-    if (given.key && !given.p12 && !p12) settings.set(`CLIENT_KEY${suffix}`, given.key);
+    // requests reads PEM files only, which the README makes from a .p12.
+    const pem = given.p12 && plan.settings.target === "python-pytest";
+    if (given.cert)
+      settings.set(
+        `CLIENT_CERT${suffix}`,
+        pem ? "client.pem" : p12 ? p12Name(given.cert) : given.cert
+      );
+    if (pem) settings.set(`CLIENT_KEY${suffix}`, "client.key");
+    else if (given.key && !given.p12 && !p12) settings.set(`CLIENT_KEY${suffix}`, given.key);
     if (given.ca && !plan.settings.target.startsWith("playwright"))
       settings.set(`CA_CERT${suffix}`, given.ca);
   }
