@@ -628,6 +628,52 @@ describe("a password in an address", () => {
   });
 });
 
+describe("a password inside the variable of the address", () => {
+  it("is not kept", () => {
+    const source = {
+      info: { _postman_id: "a", name: "a" },
+      item: [{ name: "q", request: { method: "GET", url: "{{baseUrl}}/q" } }],
+    } as unknown as PostmanCollection;
+    const env = environment({
+      baseUrl: "http://{{ user }}:{{ password }}@{{host}}",
+      user: "admin",
+      password: "guest",
+      host: "api.example.com",
+    });
+    expect(JSON.stringify(suiteFrom([[source, env]]).suite)).not.toContain("guest");
+  });
+});
+
+describe("fields that only sound like a password", () => {
+  it("leave the variable an ordinary one, and the address its host", () => {
+    const source = {
+      info: { _postman_id: "a", name: "a" },
+      item: [
+        {
+          name: "seat",
+          request: {
+            method: "PUT",
+            url: "{{baseUrl}}/passengers/{{customer}}",
+            body: { mode: "raw", raw: '{"passengerId":"{{customer}}","seat":"12A"}' },
+          },
+        },
+        {
+          name: "forgot",
+          request: {
+            method: "POST",
+            url: "{{baseUrl}}/forgot",
+            body: { mode: "raw", raw: '{"passwordResetUrl":"{{baseUrl}}/reset"}' },
+          },
+        },
+      ],
+    } as unknown as PostmanCollection;
+    const made = suiteFrom([[source, environment({ baseUrl: HOST, customer: "100234" })]]);
+    expect(made.suite.environments[0]!.values).toEqual({ BASE_URL: HOST, CUSTOMER: "100234" });
+    expect(made.items.map((i) => i.parsed.base_url)).toEqual([HOST, HOST]);
+    expect(made.items[0]!.parsed.endpoint).toBe("/passengers/100234");
+  });
+});
+
 describe("a variable that a script fills in", () => {
   it("keeps no value when a request sends it as a secret", () => {
     const source = {

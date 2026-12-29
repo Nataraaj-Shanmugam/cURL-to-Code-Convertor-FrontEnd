@@ -450,7 +450,11 @@ export function withEnvironment(
   // {{authHost}} sounds like a secret, and is the host of these requests.
   const addresses = found.flatMap((f) => {
     // http://{{user}}:{{password}}@{{host}}: only what comes after the "@" is the host.
-    const signIn = f.read.variable.replace(/[^@]*$/, "");
+    const inner = (text: string) =>
+      text.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, name: string) =>
+        variables[name]?.includes("{{") ? variables[name] : `{{${name}}}`
+      );
+    const signIn = inner(inner(inner(f.read.variable))).replace(/[^@]*$/, "");
     return f.used.flatMap((name) => {
       const value = variables[name]!.trim();
       return gave.includes(name) &&

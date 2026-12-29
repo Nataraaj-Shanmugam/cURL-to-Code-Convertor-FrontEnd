@@ -206,7 +206,10 @@ function sentAsSecret(
   // The same key once more, under another name.
   const keys = new Set([...secret].map((name) => variables[name]!).filter((v) => v.length > 7));
   for (const [name] of marks)
-    if (keys.has(variables[name]!) && !(open.has(name) && ORDINARY.test(variables[name]!)))
+    if (
+      keys.has(variables[name]!) &&
+      !(open.has(name) && (pieces.has(name) || ORDINARY.test(variables[name]!)))
+    )
       secret.add(name);
   return secret;
 }

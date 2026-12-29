@@ -400,6 +400,14 @@ interface Known {
   /** In a place that everyone sees. */
   open: ReadonlySet<string>;
 }
+const decoded = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
 const secretsOf = new WeakMap<ParsedCurl, Known>();
 
 function secretsIn(parsed: ParsedCurl): Known {
@@ -422,7 +430,7 @@ function secretsIn(parsed: ParsedCurl): Known {
       })
     ),
     open: new Set([
-      ...(parsed.endpoint ?? "").split("/"),
+      ...(parsed.endpoint ?? "").split("/").map(decoded),
       ...openPlaces(parsed).map((p) => plainText(p.json).trim()),
     ]),
   };

@@ -557,14 +557,18 @@ const apiKeyNames = (auth: PostmanAuth | undefined): string[] =>
 
 /** The variable of a password that the request sends once more: {"password":"{{first}}","confirm":"{{first}}"}. */
 function repeatedPasswords(request: PostmanRequest | string): string[] {
-  const text = JSON.stringify(request);
-  return [
-    /(?:pass|pwd|secret)\w*\\*"\s*:\s*\\*"\{\{([^{}"]+)\}\}/gi,
-    /"key":"[^"]*(?:pass|pwd|secret)[^"]*","value":"\{\{([^{}"]+)\}\}/gi,
-  ]
-    .flatMap((place) => [...text.matchAll(place)].map((m) => m[1]!))
-    .filter((name) => text.split(`{{${name}}}`).length > 2)
-    .map((name) => name.trim());
+  // Postman writes an address twice, whole and in parts.
+  const once =
+    typeof request === "string" || typeof request.url === "string" ? request : { ...request, url: { ...request.url, raw: "" } };
+  const text = JSON.stringify(once);
+  const names = new Set<string>();
+  for (const place of [
+    /"([\w-]{1,60})\\*"\s*:\s*\\*"\{\{([^{}"]+)\}\}\\*"/g,
+    /"key":"([\w-]{1,60})","value":"\{\{([^{}"]+)\}\}"/g,
+  ])
+    for (const [, key, name] of text.matchAll(place))
+      if (/pass|pwd|secret/i.test(key!) && isSecretName(key!)) names.add(name!);
+  return [...names].filter((name) => text.split(`{{${name}}}`).length > 2).map((name) => name.trim());
 }
 
 function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]): void {
