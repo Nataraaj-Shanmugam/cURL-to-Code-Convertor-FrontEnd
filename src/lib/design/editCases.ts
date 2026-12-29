@@ -175,7 +175,13 @@ export const typedAs = (info: PlaceInfo | undefined): TypedAs =>
 const pinnedAt = (table: CaseTable, row: CaseRow, group: "good" | "bad") =>
   table.pinned.findIndex((p) => p.id === row.id && p.group === group);
 
-/** Editing a generated row pins it: it keeps its place and survives changes to the fields. */
+const freeId = (pinned: readonly PinnedRow[], id: string): string => {
+  let out = id;
+  for (let n = 2; pinned.some((p) => p.id === out); n++) out = `${id}#${n}`;
+  return out;
+};
+
+/** Editing a generated row pins it: it survives changes to the fields. */
 export function editRow(
   parsed: ParsedCurl,
   group: "good" | "bad",
@@ -190,10 +196,15 @@ export function editRow(
     if (edit.expected && !edit.expected.length) delete merged.expected;
     if (edit.contains === "") delete merged.contains;
     if (at >= 0) return { ...table, pinned: table.pinned.map((p, i) => (i === at ? merged : p)) };
-    const id = edit.set ? rowKey(group, edit.set) : row.id;
+    const key = edit.set ? rowKey(group, edit.set) : row.id;
+    // A kept row with the same values makes way; one that only began with them keeps its id.
+    const others = table.pinned.filter(
+      (p) => !(p.group === group && edit.set && rowKey(group, p.set) === key)
+    );
+    const id = freeId(others, key);
     return {
       ...table,
-      pinned: [...table.pinned, { ...merged, id }],
+      pinned: [...others, { ...merged, id }],
       // The row it was made from would come back beside it.
       deleted: id === row.id ? table.deleted : [...new Set([...table.deleted, row.id])],
     };

@@ -220,112 +220,110 @@ export default function CasesTab({ parsed, onChange }: CasesTabProps) {
 
           <AccessRows parsed={parsed} table={table} credentials={credentials} onChange={setTable} />
 
-          {rows && (
-            <section aria-labelledby={`${headingId}-rows`} className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 id={`${headingId}-rows`} className="text-sm font-semibold">
-                  Rows
-                </h3>
-                <div className="flex flex-wrap items-center gap-2">
-                  {table.deleted.length > 0 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 text-xs"
-                      onClick={() => onChange(restoreRows(parsed))}
-                    >
-                      Bring back {plural(table.deleted.length, "deleted row")}
-                    </Button>
-                  )}
+          <section aria-labelledby={`${headingId}-rows`} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 id={`${headingId}-rows`} className="text-sm font-semibold">
+                Rows
+              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                {table.deleted.length > 0 && (
                   <Button
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
-                    className="h-8 gap-1.5 text-xs"
-                    aria-expanded={making}
-                    onClick={() => setMaking((v) => !v)}
+                    className="h-8 text-xs"
+                    onClick={() => onChange(restoreRows(parsed))}
                   >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    Row by hand
+                    Bring back {plural(table.deleted.length, "deleted row")}
                   </Button>
-                </div>
-              </div>
-              {fields.some((f) => f.good.length > 0) && (
-                <div
-                  role="radiogroup"
-                  aria-label="How the values that should work are combined"
-                  className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1 shadow-inner"
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  aria-expanded={making}
+                  onClick={() => setMaking((v) => !v)}
                 >
-                  {COMBINE.map(([id, label, hint]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      aria-checked={table.combine === id}
-                      title={hint}
-                      onClick={() => setTable({ ...table, combine: id })}
-                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        table.combine === id
-                          ? "bg-background text-foreground shadow"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {label}{" "}
-                      <span className="font-mono">{rows.counts[id].toLocaleString("en-US")}</span>
-                    </button>
-                  ))}
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Row by hand
+                </Button>
+              </div>
+            </div>
+            {rows && fields.some((f) => f.good.length > 0) && (
+              <div
+                role="radiogroup"
+                aria-label="How the values that should work are combined"
+                className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1 shadow-inner"
+              >
+                {COMBINE.map(([id, label, hint]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={table.combine === id}
+                    title={hint}
+                    onClick={() => setTable({ ...table, combine: id })}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      table.combine === id
+                        ? "bg-background text-foreground shadow"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {label}{" "}
+                    <span className="font-mono">{rows.counts[id].toLocaleString("en-US")}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {rows && rows.impossible.length > 0 && (
+              <Alert variant="warning">
+                {rows.impossible
+                  .map(
+                    (v) =>
+                      `${showValue(v.value)} of ${placePath(v.place)} never appears: rule ${v.rule}.`
+                  )
+                  .join(" ")}
+              </Alert>
+            )}
+            <Suspense fallback={LOADING}>
+              {making && (
+                <RowMaker
+                  parsed={parsed}
+                  places={[...places, ...missingPlaces(parsed)].filter((p) => p.place !== "")}
+                  onAdd={(group, set) => {
+                    onChange(addRow(parsed, group, { name: "", set }));
+                    api.announce("Row added");
+                  }}
+                />
+              )}
+              {rows && accepted > 0 && (
+                <div className="space-y-1.5">
+                  <h4 className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
+                    Should work ({accepted}), expects {statusOf(parsed).join(" or ")}
+                  </h4>
+                  <AcceptedRows
+                    parsed={parsed}
+                    rows={rows}
+                    onChange={onChange}
+                    announce={api.announce}
+                  />
                 </div>
               )}
-              {rows.impossible.length > 0 && (
-                <Alert variant="warning">
-                  {rows.impossible
-                    .map(
-                      (v) =>
-                        `${showValue(v.value)} of ${placePath(v.place)} never appears: rule ${v.rule}.`
-                    )
-                    .join(" ")}
-                </Alert>
-              )}
-              <Suspense fallback={LOADING}>
-                {making && (
-                  <RowMaker
+              {rows && rejected > 0 && (
+                <div className="space-y-1.5">
+                  <h4 className="text-xs font-medium text-red-800 dark:text-red-300">
+                    Should be rejected ({rejected}), expects {usualBad.join(" or ")}
+                  </h4>
+                  <RejectedRows
                     parsed={parsed}
-                    places={[...places, ...missingPlaces(parsed)].filter((p) => p.place !== "")}
-                    onAdd={(group, set) => {
-                      onChange(addRow(parsed, group, { name: "", set }));
-                      api.announce("Row added");
-                    }}
+                    rows={rows}
+                    usual={usualBad}
+                    onChange={onChange}
+                    announce={api.announce}
                   />
-                )}
-                {accepted > 0 && (
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
-                      Should work ({accepted}), expects {statusOf(parsed).join(" or ")}
-                    </h4>
-                    <AcceptedRows
-                      parsed={parsed}
-                      rows={rows}
-                      onChange={onChange}
-                      announce={api.announce}
-                    />
-                  </div>
-                )}
-                {rejected > 0 && (
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-medium text-red-800 dark:text-red-300">
-                      Should be rejected ({rejected}), expects {usualBad.join(" or ")}
-                    </h4>
-                    <RejectedRows
-                      parsed={parsed}
-                      rows={rows}
-                      usual={usualBad}
-                      onChange={onChange}
-                      announce={api.announce}
-                    />
-                  </div>
-                )}
-              </Suspense>
-            </section>
-          )}
+                </div>
+              )}
+            </Suspense>
+          </section>
 
           <Parked parsed={parsed} onChange={onChange} />
         </CardContent>
@@ -471,7 +469,7 @@ function AccessRows({
                 {access[key] && (
                   <StatusInput
                     value={access[key].expected}
-                    label={`Expected status of ${label.toLowerCase()}`}
+                    label={`Expected status: ${label.toLowerCase()}`}
                     onSave={(expected) =>
                       setAccess({ ...access, [key]: { ...access[key], expected } } as typeof access)
                     }
@@ -542,7 +540,7 @@ function AccessRows({
                   />
                   <StatusInput
                     value={id.expected}
-                    label={`Expected status of an unknown ${p.label}`}
+                    label={`Expected status: unknown ${p.label}`}
                     onSave={(expected) =>
                       onChange({ ...table, unknownIds: [...others, { ...id, expected }] })
                     }

@@ -45,6 +45,8 @@ export default function RequestList({ ticked, onTick, onRemove, incomplete }: Re
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const boxRef = useRef<HTMLUListElement>(null);
+  /** The menu hands the focus back when it closes; the name's box takes it only after that. */
+  const renameNext = useRef(false);
   const [view, setView] = useState({ top: 0, height: 800 });
   const drawAll = items.length <= DRAW_ALL;
 
@@ -243,8 +245,16 @@ export default function RequestList({ ticked, onTick, onRemove, incomplete }: Re
                   <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => setTimeout(() => setRenaming(item.id))}>
+              <DropdownMenuContent
+                align="end"
+                onCloseAutoFocus={(e) => {
+                  if (!renameNext.current) return;
+                  renameNext.current = false;
+                  e.preventDefault();
+                  setRenaming(item.id);
+                }}
+              >
+                <DropdownMenuItem onClick={() => (renameNext.current = true)}>
                   <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
                   Rename
                 </DropdownMenuItem>

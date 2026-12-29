@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,6 +39,12 @@ function typed(text: string, info: PlaceInfo | undefined): CaseValue {
   return cellValue(plain, info);
 }
 
+/** The id of a row after it was edited: the first edit of a generated row makes a new, kept one. */
+const keptId = (parsed: ParsedCurl, row: CaseRow): string | undefined => {
+  const good = parsed.test_design?.cases?.pinned.filter((r) => r.group === "good") ?? [];
+  return good.some((r) => r.id === row.id) ? row.id : good[good.length - 1]?.id;
+};
+
 /**
  * The rows that should work, as a grid: arrows move, Enter edits, Escape puts the old value back, and a block copied
  * from a spreadsheet can be pasted in. Editing a cell keeps the row as it is from then on.
@@ -76,6 +82,28 @@ export function AcceptedRows({ parsed, rows, onChange, announce }: RowsProps) {
     );
   };
 
+  // An edited row is kept from then on and moves up to the other kept rows; the focus goes along with it.
+  const follow = useRef<{ id: string; column: number } | null>(null);
+  /** The edit ended with Enter, not with a click somewhere else. */
+  const byKey = useRef(false);
+  const saveRow = (next: ParsedCurl, row: CaseRow, column: number) => {
+    const id = keptId(next, row);
+    if (id !== undefined) follow.current = { id, column };
+    onChange(next);
+  };
+  useEffect(() => {
+    const wanted = follow.current;
+    follow.current = null;
+    const row = wanted ? rows.accepted.findIndex((r) => r.id === wanted.id) : -1;
+    if (wanted && row >= 0) return focusCell(row, wanted.column);
+    const here = document.activeElement?.closest<HTMLElement>("[data-cell]");
+    if (!here || !gridRef.current?.contains(here)) return;
+    const [r = 0, c = 0] = here.dataset.cell!.split("-").map(Number);
+    setAt({ row: r, column: c });
+    // Only when the rows change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows.accepted]);
+
   const valueOf = (row: CaseRow, place: Place) => row.set.find((s) => s.place === place)?.value;
   const shownText = (row: CaseRow, column: number): string => {
     if (column === 0) return row.name;
@@ -102,6 +130,7 @@ export function AcceptedRows({ parsed, rows, onChange, announce }: RowsProps) {
     const block = readCells(text.replace(/\r/g, "").replace(/\n$/, ""), "\t");
     let next = parsed;
     let count = 0;
+    let first: string | undefined;
     block.forEach((line, i) => {
       const row = rows.accepted[at.row + i];
       const start = Math.max(1, at.column);
@@ -127,8 +156,10 @@ export function AcceptedRows({ parsed, rows, onChange, announce }: RowsProps) {
         set = setCell({ ...row, set }, column.place, own ? null : value);
       });
       next = editRow(next, "good", row, { set });
+      if (!i) first = keptId(next, row);
       count++;
     });
+    if (first) follow.current = { id: first, column: at.column };
     onChange(next);
     announce(`Pasted ${plural(count, "row")}`);
   };
@@ -155,9 +186,13 @@ export function AcceptedRows({ parsed, rows, onChange, announce }: RowsProps) {
     } else if (e.key === "Delete" && column > 0 && column < last) {
       e.preventDefault();
       const target = rows.accepted[row]!;
-      onChange(
-        editRow(parsed, "good", target, { set: setCell(target, columns[column - 1]!.place, null) })
-      );
+      const { place } = columns[column - 1]!;
+      if (valueOf(target, place))
+        saveRow(
+          editRow(parsed, "good", target, { set: setCell(target, place, null) }),
+          target,
+          column
+        );
     }
   };
 
@@ -197,15 +232,21 @@ export function AcceptedRows({ parsed, rows, onChange, announce }: RowsProps) {
             focusCell(r, column);
           } else if (e.key === "Enter") {
             e.preventDefault();
+            byKey.current = true;
             e.currentTarget.blur();
-            focusCell(r + (e.shiftKey ? -1 : 0), column);
+            if (!follow.current) focusCell(r, column);
           }
         }}
         onBlur={(e) => {
           if (e.target.dataset.cancelled) return;
           setEditing(null);
-          if (e.target.value !== text && !(text === "•••" && !e.target.value))
-            onChange(write(row, column, e.target.value, parsed));
+          const keep = byKey.current;
+          byKey.current = false;
+          if (e.target.value === text || (text === "•••" && !e.target.value)) return;
+          const next = write(row, column, e.target.value, parsed);
+          if (next === parsed) return;
+          if (keep) saveRow(next, row, column);
+          else onChange(next);
         }}
       />
     ) : (
@@ -307,6 +348,8 @@ function RowMenu({
   onDuplicate?: () => void;
   onDelete: () => void;
 }) {
+  // The menu hands the focus back when it closes; the name's box takes it only after that.
+  const renames = useRef(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -318,8 +361,16 @@ function RowMenu({
           <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => setTimeout(onRename)}>Rename</DropdownMenuItem>
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(e) => {
+          if (!renames.current) return;
+          renames.current = false;
+          e.preventDefault();
+          onRename();
+        }}
+      >
+        <DropdownMenuItem onClick={() => (renames.current = true)}>Rename</DropdownMenuItem>
         <DropdownMenuItem disabled={pinned} onClick={onPin}>
           {pinned ? "Kept as it is" : "Keep as it is"}
         </DropdownMenuItem>
