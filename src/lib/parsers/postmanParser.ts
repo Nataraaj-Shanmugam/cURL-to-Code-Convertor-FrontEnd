@@ -60,15 +60,14 @@ const VARIABLE = /\{\{\s*([^{}]+?)\s*\}\}/g;
 
 /**
  * Replaces `{{name}}` with its value (values may reference other variables). Unknown names stay as written, and so do
- * the ones without a value that stand alone: a shared collection has its secrets emptied, and a script fills others in.
+ * the ones without a value: a shared collection has its secrets emptied, and a script fills others in.
  */
 function resolve(text: string, vars: Vars, depth = 0): string {
   if (!text.includes("{{")) return text;
   return text.replace(VARIABLE, (whole, name: string, at: number) => {
     if (!Object.prototype.hasOwnProperty.call(vars, name)) return whole;
-    // {{baseUrl}}{{prefix}}/users: beside other text nothing is a value too.
-    const alone = /(^|[/\s"':=&?])$/.test(text.slice(0, at)) && /^($|[/\s"':&?#,}\]])/.test(text.slice(at + whole.length));
-    if (vars[name] === "" && alone) return whole;
+    // {{baseUrl}}{{prefix}}/users: after a host nothing is a value too.
+    if (vars[name] === "" && !/\}\}$|:\/\/[^/]+$/.test(text.slice(0, at))) return whole;
     const value = vars[name]!;
     return depth < 5 ? resolve(value, vars, depth + 1) : value;
   });
@@ -416,14 +415,21 @@ const secretsIn = (...lists: Array<ReadonlyArray<{ key?: string; type?: string }
   lists.flatMap((list) => (list ?? []).flatMap((v) => (v?.type === "secret" && v.key ? [v.key] : [])));
 
 /** A text for each secret variable that can't be anything else; a number stays one, so that JSON stays JSON. */
-const secretMarks = (names: Iterable<string>, vars: Vars): Marks =>
+const secretMarks = (names: Iterable<string>, vars: Vars, kind = ""): Marks =>
   [...names].flatMap((name, i) => {
     const value = resolve(vars[name] ?? "", vars);
-    const mark = /^-?(0|[1-9]\d*)(\.\d+)?$/.test(value) ? String(8805550001 + i) : `curlcraftmark${i}x`;
+    const mark = /^-?(0|[1-9]\d*)(\.\d+)?$/.test(value) ? String(8805550001 + i) : `curlcraftmark${kind}${i}x`;
     return value ? [{ name, value, mark }] : [];
   });
 
 type Marks = NonNullable<ImportedDesign["secrets"]>;
+
+const marksOf = (secrets: Marks): Vars => Object.fromEntries(secrets.map((s) => [s.name, s.mark]));
+
+/** Where a mark stands in a command made by this parser. */
+const inHost = (curl: string, mark: string) => new RegExp(`https?://[^/'?#]*${mark}`).test(curl);
+const inAddress = (curl: string, mark: string) => new RegExp(`https?://[^'?#]*${mark}`).test(curl);
+const namesHeader = (curl: string, mark: string) => new RegExp(`-H '[^':]*${mark}[^':]*:`).test(curl);
 
 /**
  * The parts of the address that are secrets by their name, /reset/{{resetToken}} and /reset/:token: once they are
@@ -439,9 +445,11 @@ function markedParts(request: PostmanRequest | string, vars: Vars): { request: P
     return part.mark;
   };
   const inPath = (text: string) =>
-    text.replace(/(^|\/)\{\{\s*([^{}/]+?)\s*\}\}(?=\/|$)/g, (whole, slash: string, name: string) =>
-      isSecretName(name) ? slash + mark(name, resolve(vars[name] ?? "", vars)) || whole : whole,
-    );
+    text.replace(/(^|\/)\{\{\s*([^{}/]+?)\s*\}\}(?=\/|$)/g, (whole, slash: string, name: string) => {
+      const value = resolve(vars[name] ?? "", vars);
+      // {{authPath}} with a/b in it is a piece of the address, and no key.
+      return isSecretName(name) && value && !value.includes("/") ? slash + mark(name, value) : whole;
+    });
   const inUrl = (text: string) => {
     const [, host = "", path = "", rest = ""] = /^((?:[a-z][\w+.-]*:\/\/)?[^/?#]*)([^?#]*)(.*)$/is.exec(text)!;
     return host + inPath(path) + rest;
@@ -538,11 +546,22 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
         return !isDynamic(name) && !scope.captured.has(name);
       });
       const { design: known, checks } = readDesign(item, scope);
-      // Secret as the user says, or by its name: where it stands may have a name that says nothing.
+      const told = new Set([...scope.secrets, ...secretsIn(item.variable)]);
+      // By its name too, wherever it stands: a place can have a name that says nothing. Not where the value is part of
+      // an address or the name of a header ({{authUrl}}, {{apiKeyHeader}}).
+      const byName = secretMarks(Object.keys(vars).filter((name) => isSecretName(name) && !told.has(name)), vars, "n");
+      const probe = byName.length
+        ? convertRequest(item.request, { ...vars, ...marksOf(byName) }, ownAuth(item.auth) ?? scope.auth).curl
+        : "";
       const typed = new Set([
-        ...scope.secrets,
-        ...secretsIn(item.variable),
-        ...Object.keys(vars).filter((name) => isSecretName(name)),
+        ...told,
+        ...byName.flatMap((s) =>
+          inHost(probe, s.mark) || namesHeader(probe, s.mark) || (s.value.includes("/") && inAddress(probe, s.mark))
+            ? []
+            : [s.name],
+        ),
+        // The ones without a value.
+        ...Object.keys(vars).filter((name) => isSecretName(name) && !vars[name]),
       ]);
       const { request, parts } = markedParts(item.request, vars);
       const named = secretMarks(typed, vars);
@@ -550,8 +569,7 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
       let design = known;
       if (secrets.length) {
         // The same request with a mark at every {{name}}: a value like "test" can stand in other places of its own.
-        const marks = Object.fromEntries(named.map((s) => [s.name, s.mark]));
-        const marked = convertRequest(request, { ...vars, ...marks }, ownAuth(item.auth) ?? scope.auth).curl;
+        const marked = convertRequest(request, { ...vars, ...marksOf(named) }, ownAuth(item.auth) ?? scope.auth).curl;
         const used = secrets.filter((s) => marked.includes(s.mark));
         if (used.length) design = { ...known, secrets: used, marked: { curl: marked, of: converted.curl } };
       }

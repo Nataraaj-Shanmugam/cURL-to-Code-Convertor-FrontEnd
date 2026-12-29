@@ -1,3 +1,4 @@
+import { sampleNumber, sampleText } from "./sample";
 import type { HttpMethod, ImportedRequest, OpenApiSpec } from "@/types/import";
 import { encodePathValue, encodeQueryPart } from "@/lib/utils/urlBuilder";
 import { textField } from "@/lib/curl/formField";
@@ -115,14 +116,17 @@ export function exampleOf(spec: Obj, node: unknown, refs: string[] = [], depth =
 
   switch (type) {
     case "string":
-      return FORMAT_EXAMPLES[String(schema.format)] ?? "string";
+      return FORMAT_EXAMPLES[String(schema.format)] ?? sampleText(schema, "string");
     case "integer":
     case "number":
-      return 0;
+      return sampleNumber({ ...schema, type });
     case "boolean":
       return true;
     case "array":
-      return [next(schema.items)];
+      return Array.from(
+        { length: Math.min(Math.max(1, Number(schema.minItems) || 1), 20) },
+        () => next(schema.items),
+      );
     case "object": {
       const result: Obj = {};
       if (isObj(schema.properties)) {

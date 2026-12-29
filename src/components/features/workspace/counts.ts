@@ -4,11 +4,9 @@ import { expandCases, hasRows, type ExpandedCases } from "@/lib/design/cases";
 import { requestCredentials } from "@/lib/design/credentials";
 import { listPlaces, placeLabel, type PlaceInfo } from "@/lib/design/places";
 import { isSecretName } from "@/lib/utils/redaction";
-import { rejectedStatus } from "@/lib/design/status";
-import { defaultStatusForMethod } from "@/lib/utils/codegenValidation";
+import { expectedStatus, rejectedStatus } from "@/lib/design/status";
 
-export const statusOf = (parsed: ParsedCurl): number[] =>
-  parsed.test_design?.status ?? [Number(defaultStatusForMethod(parsed.method)) || 200];
+export const statusOf = expectedStatus;
 
 const places = new WeakMap<ParsedCurl, PlaceInfo[]>();
 /** listPlaces, worked out once for each version of a request. */

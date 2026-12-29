@@ -54,6 +54,7 @@ export function javaSupport(plan: SuitePlan, o: JavaSupportOptions): TargetFile[
   const flags = new Set(flagsOf(plan));
   if (plan.settings.setup === "framework") flags.add("own");
   const ra = o.flavour === "restAssured";
+  if (plan.connections.some((c) => c.certificate?.cert)) flags.add("clientCertificate");
   const jsonOn = flags.has("json");
   const api = ra ? specFile(plan, o) : clientFile(plan, o);
   const files: Array<[string, string]> = [];
@@ -216,12 +217,13 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
             `.httpClient(HttpClientConfig.httpClientConfig()${c.connectMs ? `.setParam("http.connection.timeout", ${c.connectMs})` : ""}${c.maxMs ? `.setParam("http.socket.timeout", ${c.maxMs})` : ""})`
           );
         const ssl: string[] = [];
-        if (c.insecure) ssl.push(".relaxedHTTPSValidation()");
+        // REST Assured's own key store setting refuses one without a password, and is lost beside -k.
         if (c.certificate?.cert)
           ssl.push(
-            `.keyStore(${certificateSetting(c, "java")}, ${c.certificate.password ? o.val(c.certificate.password) : '""'}).keystoreType("PKCS12")`
+            `.sslSocketFactory(Certificates.client(${certificateSetting(c, "java")}, ${c.certificate.password ? o.val(c.certificate.password) : '""'}, ${c.certificate.ca && !c.insecure ? caSetting(c) : "null"}, ${c.insecure}))`
           );
-        if (c.certificate?.ca && !c.insecure)
+        else if (c.insecure) ssl.push(".relaxedHTTPSValidation()");
+        else if (c.certificate?.ca)
           ssl.push(`.trustStore(Certificates.authority(${caSetting(c)}))`);
         if (ssl.length) configs.push(`.sslConfig(SSLConfig.sslConfig()${ssl.join("")})`);
         const spec = [

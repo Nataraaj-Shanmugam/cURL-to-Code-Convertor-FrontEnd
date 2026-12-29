@@ -122,6 +122,55 @@ describe("files of a form", () => {
   });
 });
 
+describe("another file in a row", () => {
+  it.each(TARGET_IDS)("brings the type of its own name: %s", async (target) => {
+    const rows: CaseTable = {
+      ...EMPTY_TABLE,
+      fields: [{ place: "part f", good: [], bad: [{ value: { file: "note.txt" } }] }],
+    };
+    const curl = "curl https://a.example.com/x -F f=@a.png -F t=x";
+    expect((await suite(target, curl, {}, rows)).all).toContain("note.txt;type=text/plain");
+    const typed = "curl https://a.example.com/x -F 'f=@a.png;type=image/x-own' -F t=x";
+    expect((await suite(target, typed, {}, rows)).all).not.toContain("note.txt;type=");
+  });
+});
+
+describe("a client certificate", () => {
+  it.each([
+    ["-k --cert client.pem --key client.key", '"", null, true)'],
+    ["--cacert ca.pem --cert client.pem --key client.key", 'setting("CA_CERT", "ca.pem"), false)'],
+  ])("goes along with REST Assured, with and without a password: %s", async (flags, code) => {
+    const { all } = await suite("java-restassured", `curl ${flags} https://a.example.com/x`);
+    expect(all).toContain(".sslSocketFactory(Certificates.client(");
+    expect(all).toContain(code);
+    expect(all).not.toContain(".keyStore(");
+  });
+
+  it("is told once in the README, however many connections use it", async () => {
+    const { all } = await suite(
+      "java-httpclient",
+      "curl --cert client.pem --key client.key https://a.example.com/x"
+    );
+    expect(all.split("openssl pkcs12 -export")).toHaveLength(2);
+    expect(all).toContain("X509ExtendedTrustManager");
+  });
+});
+
+it("the user's own expression for REST Assured can start from the class", async () => {
+  const parsed = parseCurl("curl https://a.example.com/x");
+  const own = emptySuite("s");
+  const item = { id: "a", name: "x", originalCurl: "", parsed, baseline: parsed };
+  const { files } = await generateSuite(
+    suiteJob(
+      [item],
+      { ...own, framework: { ...own.framework, client: "RestAssured.given().auth().none()" } },
+      { ...DEFAULT_SUITE_SETTINGS, target: "java-restassured", setup: "framework" }
+    )
+  );
+  expect(files[0]!.content).toContain("import io.restassured.RestAssured;");
+  expect(files[0]!.content).toContain("ApiSpec.on(RestAssured.given().auth().none())");
+});
+
 describe("a form that a browser wrote out as one body", () => {
   const field = (name: string, text: string, more = "") =>
     `--b1\\r\\nContent-Disposition: form-data; name="${name}"${more}\\r\\n\\r\\n${text}\\r\\n`;

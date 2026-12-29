@@ -4,6 +4,7 @@ import { parseJsonExact, exactJson, isObject, type BodyValue } from "@/lib/codeg
 import { rowKey } from "./cases";
 import { secretCell } from "./editCases";
 import type { PlaceInfo } from "./places";
+import { plainText } from "./sources";
 
 export interface DataTable {
   columns: string[];
@@ -154,6 +155,30 @@ export function withRows(
   const pinned: PinnedRow[] = [...table.pinned];
   // Rows of the file itself never replace each other, also when two have the same name.
   const own = new Set<PinnedRow>();
+  const ownIds = new Map<string, number>();
+  /** Each secret of the file by its place and value: two passwords are two variables. */
+  const secrets = new Map<string, string>();
+  const taken = new Set(
+    [
+      ...table.pinned.flatMap((r) => r.set),
+      ...table.fields.flatMap((f) => [...f.good, ...f.bad]),
+    ].flatMap(({ value }) => ("secret" in value ? [value.secret] : []))
+  );
+  const apart = (place: Place, cell: string, value: CaseValue): CaseValue | null => {
+    if (!("secret" in value)) return value;
+    const text = data.json && cell.startsWith('"') ? (JSON.parse(cell) as string) : cell;
+    // The request's own secret: the row leaves it as it is.
+    if (plainText(byPlace.get(place)?.json ?? "") === text) return null;
+    const key = JSON.stringify([place, text]);
+    let name = secrets.get(key);
+    if (!name) {
+      name = value.secret;
+      for (let n = 2; taken.has(name); n++) name = `${value.secret}_${n}`;
+      taken.add(name);
+      secrets.set(key, name);
+    }
+    return { secret: name };
+  };
   for (const row of data.rows) {
     const set = uses.flatMap((use, i) => {
       const cell = row[i];
@@ -164,7 +189,8 @@ export function withRows(
         (!data.json && cell === "")
       )
         return [];
-      return [{ place: use.place, value: cellValue(cell, byPlace.get(use.place), data.json) }];
+      const value = apart(use.place, cell, cellValue(cell, byPlace.get(use.place), data.json));
+      return value ? [{ place: use.place, value }] : [];
     });
     const plain = (i: number) => {
       const cell = i < 0 ? null : row[i];
@@ -179,8 +205,12 @@ export function withRows(
     const group = expected.length && expected.every((s) => s >= 400) ? "bad" : "good";
     const name = plain(nameAt);
     const same = expected.join() === status.join();
+    // Two rows can send the same and still be two, by their name or what they expect.
+    const key = rowKey(group, set);
+    const times = (ownIds.get(key) ?? 0) + 1;
+    ownIds.set(key, times);
     const made: PinnedRow = {
-      id: rowKey(group, set),
+      id: times > 1 ? `${key}#${times}` : key,
       group,
       name,
       set,

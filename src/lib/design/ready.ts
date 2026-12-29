@@ -10,8 +10,9 @@ import { requestCredentials } from "./credentials";
 import { flowIssues } from "./flows";
 import { bodyKind, listPlaces } from "./places";
 import { suiteSecrets, suiteSettings } from "./settings";
+import { brokenRule } from "./suggest";
 import { notPlaced } from "./waiting";
-import { rejectedStatus } from "./status";
+import { expectedStatus, rejectedStatus } from "./status";
 
 export type ReadyKind = "stops" | "supply" | "weak" | "data";
 
@@ -133,6 +134,20 @@ export function readyList(
       tab: "cases",
     });
   for (const item of items) {
+    const rules = new Map(item.parsed.test_design?.spec?.fields.map((f) => [f.place, f]));
+    if (!rules.size) continue;
+    for (const p of listPlaces(item.parsed)) {
+      const rule = rules.get(p.place);
+      const wrong =
+        rule && !p.secret && !linked(suite, item.id, p.place) && brokenRule(rule, p.json);
+      if (wrong)
+        add("weak", `${item.name}: ${p.label} is ${wrong}, which the API's description refuses`, {
+          item: item.id,
+          tab: "request",
+        });
+    }
+  }
+  for (const item of items) {
     const waiting = notPlaced(item.parsed);
     if (waiting)
       add(
@@ -189,7 +204,7 @@ function rowsOf(item: BatchItem, suite: SuiteDesign) {
   if (!table || !hasRows(table)) return null;
   return expandCases(table, {
     places: listPlaces(item.parsed),
-    status: item.parsed.test_design?.status ?? [200],
+    status: expectedStatus(item.parsed),
     badValueStatus: rejectedStatus(item.parsed.test_design, suite),
     credentials: requestCredentials(item.parsed).places,
   });

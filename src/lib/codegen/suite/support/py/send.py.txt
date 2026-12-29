@@ -222,9 +222,11 @@ def _parts(files, case):
         given = files.get(name)
         plain = _plain(name)
         if isinstance(given, File):
-            path = value if isinstance(value, str) else given.path
-            parts.append((plain, (Path(path).name, Path(path).read_bytes(), given.type)))
-            arguments.append(f"{plain}=@{path};type={given.type}")
+            # Another file of a row can bring its type: b.txt;type=text/plain
+            path, _, type = value.partition(";type=") if isinstance(value, str) else (given.path, "", "")
+            type = type or given.type
+            parts.append((plain, (Path(path).name, Path(path).read_bytes(), type)))
+            arguments.append(f"{plain}=@{path};type={type}")
         else:
             text = value if isinstance(value, tuple) else (text_of(value), given[1] if isinstance(given, tuple) else None)
             parts.append((plain, (None, text[0], text[1]) if text[1] else (None, text[0])))

@@ -516,6 +516,18 @@ export function planSuite(job: SuiteJob): SuitePlan {
     for (const rows of [d.accepted, d.rejected])
       for (const row of rows?.rows ?? [])
         for (const { value } of row.set) if ("file" in value) plan.files.push(value.file);
+    if (request.body.kind === "parts") {
+      const guessed = new Map(
+        model.parts.flatMap((p, i) => {
+          const planned = (request.body as Extract<PlanBody, { kind: "parts" }>).parts[i]!;
+          return p.kind === "file" && !p.mime && "path" in planned
+            ? [[`part ${planned.key}`, planned.mime] as const]
+            : [];
+        })
+      );
+      for (const rows of [d.accepted, d.rejected])
+        for (const row of rows?.rows ?? []) row.set = withFileTypes(row.set, guessed);
+    }
     if (d.step) d.step.request = request;
     else plan.requests.push(request);
   });
@@ -670,6 +682,17 @@ const FILE_TYPES: Readonly<Record<string, string>> = {
 };
 const fileType = (path: string): string =>
   FILE_TYPES[/\.(\w+)$/.exec(path)?.[1]?.toLowerCase() ?? ""] ?? "application/octet-stream";
+
+/** Another file goes out with its own type, as curl does it; one that was given with ;type= stays. */
+const withFileTypes = (set: CaseRow["set"], guessed: ReadonlyMap<Place, string>): CaseRow["set"] =>
+  set.map((change) => {
+    const mime = guessed.get(change.place);
+    if (!mime || !("file" in change.value) || change.value.file.includes(";type=")) return change;
+    const own = fileType(change.value.file);
+    return own === mime
+      ? change
+      : { ...change, value: { file: `${change.value.file};type=${own}` } };
+  });
 
 const APART = /^(form|xml|part) /;
 

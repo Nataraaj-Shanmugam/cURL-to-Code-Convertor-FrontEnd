@@ -326,11 +326,12 @@ export function withImportedDesign(
     const answer =
       read && "answer" in read
         ? { ...read.answer, status, headers }
-        : !body.trim() && status !== null
+        : // A recording can lack the text of an answer that had one: only these never have any.
+          !body.trim() && status !== null && [204, 205, 304].includes(status)
           ? { status, headers, kind: "empty" as const, body: "" }
           : null;
+    if (status !== null && !design.status) design.status = [status];
     if (answer) {
-      if (status !== null && !design.status) design.status = [status];
       const known = new Set(checks.map(checkKey));
       const about = new Set(
         checks.flatMap((c) => ("path" in c ? [`${c.kind}${c.path}`] : [c.kind]))

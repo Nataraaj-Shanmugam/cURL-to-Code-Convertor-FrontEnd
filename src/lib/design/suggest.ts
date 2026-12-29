@@ -80,6 +80,34 @@ function firstItem(list: string): string | null {
   }
 }
 
+/** What a value breaks of its rule, or null: "below 1". */
+export function brokenRule(rule: FieldRule, json: string): string | null {
+  const plain = json.startsWith('"') ? (JSON.parse(json) as string) : json;
+  if (/\{\{|^null$/.test(plain)) return null;
+  if (rule.type === "integer" || rule.type === "number") {
+    for (const side of ["min", "max"] as const) {
+      const limit = rule[side];
+      if (limit === undefined) continue;
+      const by = compareNumbers(plain, limit) * (side === "min" ? 1 : -1);
+      if (by < 0 || (by === 0 && (side === "min" ? rule.exclusiveMin : rule.exclusiveMax)))
+        return `${side === "min" ? "below" : "above"} ${limit}`;
+    }
+    return null;
+  }
+  if (rule.type !== "string") return null;
+  const length = [...plain].length;
+  if (rule.minLength !== undefined && length < rule.minLength)
+    return `shorter than ${rule.minLength} characters`;
+  if (rule.maxLength !== undefined && length > rule.maxLength)
+    return `longer than ${rule.maxLength} characters`;
+  try {
+    if (rule.pattern && !new RegExp(rule.pattern, "u").test(plain)) return "of another shape";
+  } catch {
+    // A pattern of another language says nothing here.
+  }
+  return null;
+}
+
 /** The step just outside a limit: 1 for whole numbers, multipleOf when the spec has one, else one unit in the last digit. */
 function stepOf(rule: FieldRule, limit: string): string {
   if (rule.multipleOf) return rule.multipleOf;

@@ -224,11 +224,14 @@ export function javaBuildFiles(
 function certificateNotes(plan: SuitePlan): string[] {
   const out: string[] = [];
   const pw = plan.settings.target === "playwright-java";
+  const told = new Set<string>();
   for (const { certificate: c } of plan.connections) {
-    if (!c) continue;
+    const files = JSON.stringify([c?.cert, c?.key, c?.ca]);
+    if (!c || told.has(files)) continue;
+    told.add(files);
     if (c.cert && !pw && !c.p12)
       out.push(
-        `Java reads the client certificate from a .p12 file. Make \`${p12Name(c.cert)}\` once, with the same password as the key:`,
+        `Java reads the client certificate from a .p12 file. Make \`${p12Name(c.cert)}\` once, with the password of the key, or none when it has none:`,
         "",
         ...fence([
           `openssl pkcs12 -export -in ${c.cert}${c.key ? ` -inkey ${c.key}` : ""} -out ${p12Name(c.cert)}`,
@@ -246,5 +249,5 @@ function certificateNotes(plan: SuitePlan): string[] {
           : [`- \`${c.ca}\`: the private certificate authority`])
       );
   }
-  return [...new Set(out)];
+  return out;
 }

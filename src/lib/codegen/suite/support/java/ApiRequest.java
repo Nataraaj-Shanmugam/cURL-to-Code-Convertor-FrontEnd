@@ -183,8 +183,15 @@ public final class ApiRequest {
         Map<String, Part> out = new LinkedHashMap<>();
         row.values("part", texts).forEach((name, value) -> {
             Part given = parts.get(name);
-            boolean file = given != null && given.file != null;
-            out.put(name, new Part(file ? null : String.valueOf(value), file ? String.valueOf(value) : null, given == null ? null : given.type));
+            String text = String.valueOf(value);
+            String type = given == null ? null : given.type;
+            if (given == null || given.file == null) {
+                out.put(name, new Part(text, null, type));
+                return;
+            }
+            // Another file of a row can bring its type: b.txt;type=text/plain
+            int at = text.indexOf(";type=");
+            out.put(name, at < 0 ? new Part(null, text, type) : new Part(null, text.substring(0, at), text.substring(at + 6)));
         });
         return out;
     }

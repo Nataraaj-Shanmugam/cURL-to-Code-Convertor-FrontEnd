@@ -25,11 +25,11 @@ import { isBatchCancelled, runBatch } from "@/lib/codegen/runBatch";
 import ResultPanel from "./codegen/ResultPanel";
 import { SELECT_CLASS } from "./codegen/AdvancedSection";
 import {
-  defaultStatusForMethod,
   javaIdentifierError,
   statusCodeError,
 } from "@/lib/utils/codegenValidation";
 import { deriveItemPath, suggestMethodNames } from "@/lib/hooks/useBatchEditor";
+import { expectedStatus } from "@/lib/design/status";
 import type { BatchItem } from "@/types/batch";
 
 interface BatchCodeGenerationDialogProps {
@@ -62,7 +62,7 @@ function FailureList({ failures }: { failures: GenerationFailure[] }) {
 
 /** The status a request says it expects, or else its method's usual one. */
 const usualStatus = ({ parsed }: BatchItem): string =>
-  String(parsed.test_design?.status?.[0] ?? defaultStatusForMethod(parsed.method));
+  String(expectedStatus(parsed)[0]);
 
 function BatchCodeGenerationDialog({
   open,

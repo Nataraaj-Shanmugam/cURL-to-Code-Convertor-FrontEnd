@@ -39,7 +39,7 @@ function fieldsOf(target: TargetId): Field[] {
             key: "client",
             label: "Specification",
             placeholder: "RequestFactory.spec()",
-            hint: "An expression that gives the RequestSpecification to start from",
+            hint: "An expression that gives the RequestSpecification to start from. Name a class of another package in full",
           }
         : {
             key: "client",
@@ -47,8 +47,8 @@ function fieldsOf(target: TargetId): Field[] {
             placeholder: "client()",
             hint:
               target === "java-httpclient"
-                ? "An expression that gives your HttpClient"
-                : "An expression that gives your APIRequestContext",
+                ? "An expression that gives your HttpClient. Name a class of another package in full"
+                : "An expression that gives your APIRequestContext. Name a class of another package in full",
           },
       pattern,
     ];

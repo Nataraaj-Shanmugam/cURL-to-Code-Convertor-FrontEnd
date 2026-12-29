@@ -193,8 +193,10 @@ async function sendWith(
   const multipart = parts && formData(parts, given.multipart!);
   if (multipart) for (const name of Object.keys(headers)) if (name.toLowerCase() === "content-type") delete headers[name];
   const formArguments = Object.entries(parts ?? {}).map(([name, value]) => {
-    const file = typeof given.multipart![name] === "object" && (given.multipart![name] as FilePart);
-    return `${plain(name)}=${file ? `@${typeof value === "string" ? value : file.file};type=${file.type}` : textOf(value as Json)}`;
+    const part = given.multipart![name];
+    if (typeof part !== "object") return `${plain(name)}=${textOf(value as Json)}`;
+    const { file, type } = sentFile(value, part);
+    return `${plain(name)}=@${file};type=${type}`;
   });
   //@end
 
@@ -285,13 +287,20 @@ const encoded = (pairs: (readonly [string, string])[], encode: (text: string) =>
   pairs.map(([name, value]) => `${encode(plain(name))}=${encode(value)}`).join("&");
 //@if files
 
+/** The file of a part. Another file of a row can bring its type: b.txt;type=text/plain */
+function sentFile(value: Json | FilePart, part: FilePart): FilePart {
+  if (typeof value !== "string") return part;
+  const [file = "", type = part.type] = value.split(";type=");
+  return { file, type };
+}
+
 function formData(parts: Record<string, Json | FilePart>, given: Record<string, FilePart | string>): FormData {
   const form = new FormData();
   for (const [name, value] of Object.entries(parts)) {
     const part = given[name];
     if (typeof part === "object") {
-      const file = typeof value === "string" ? value : part.file;
-      form.append(plain(name), new File([readFileSync(file)], basename(file), { type: part.type }));
+      const { file, type } = sentFile(value, part);
+      form.append(plain(name), new File([readFileSync(file)], basename(file), { type }));
     } else form.append(plain(name), textOf(value as Json));
   }
   return form;

@@ -97,15 +97,20 @@ public final class Parts {
         changed("form").forEach((name, value) -> base.formParam(plain(name), value));
         //@if files
         changed("part").forEach((name, value) -> {
-            MultiPartSpecBuilder part = files.containsKey(name)
-                    ? new MultiPartSpecBuilder(new File(value)).fileName(new File(value).getName())
-                    : new MultiPartSpecBuilder(value);
+            String type = types.get(name);
+            // Another file of a row can bring its type: b.txt;type=text/plain
+            int at = files.containsKey(name) ? value.indexOf(";type=") : -1;
+            File file = files.containsKey(name) ? new File(at < 0 ? value : value.substring(0, at)) : null;
+            if (at >= 0) {
+                type = value.substring(at + 6);
+            }
+            MultiPartSpecBuilder part = file == null ? new MultiPartSpecBuilder(value) : new MultiPartSpecBuilder(file).fileName(file.getName());
             part.controlName(plain(name));
             if (!value.matches("\\p{ASCII}*")) {
                 // REST Assured would write a question mark for each other letter.
                 part.charset("UTF-8");
             }
-            part.mimeType(types.get(name) == null ? "text/plain" : types.get(name));
+            part.mimeType(type == null ? "text/plain" : type);
             base.multiPart(part.build());
         });
         //@end

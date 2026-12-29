@@ -7,6 +7,7 @@ import java.net.Authenticator;
 import java.net.InetSocketAddress;
 import java.net.PasswordAuthentication;
 import java.net.ProxySelector;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -26,14 +27,20 @@ import java.util.UUID;
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
-import javax.net.ssl.X509TrustManager;
+import javax.net.ssl.X509ExtendedTrustManager;
 
 /** One host and how to talk to it: a single java.net.http.HttpClient, and what every request to it shares. */
 public final class Connection {
     /** Headers the JDK client sets itself and refuses to take. */
     private static final Set<String> RESTRICTED = Set.of("connection", "content-length", "expect", "host", "upgrade");
+
+    static {
+        // The JDK reads it once, with the first connection of all: a proxy's login goes to https addresses too.
+        System.setProperty("jdk.http.auth.tunneling.disabledSchemes", "");
+    }
 
     private final String baseUrl;
     private final HttpClient.Builder builder = HttpClient.newBuilder();
@@ -99,7 +106,6 @@ public final class Connection {
     }
 
     public Connection proxyLogin(String user, String password) {
-        System.setProperty("jdk.http.auth.tunneling.disabledSchemes", "");
         builder.authenticator(new Authenticator() {
             @Override
             protected PasswordAuthentication getPasswordAuthentication() {
@@ -113,22 +119,40 @@ public final class Connection {
 
     /** Accepts any certificate (curl -k). Use it against test environments only. */
     public Connection insecure() {
-        System.setProperty("jdk.internal.httpclient.disableHostnameVerification", "true");
-        trust = new TrustManager[] {new X509TrustManager() {
-            @Override
-            public void checkClientTrusted(X509Certificate[] chain, String authType) {
-            }
-
-            @Override
-            public void checkServerTrusted(X509Certificate[] chain, String authType) {
-            }
-
-            @Override
-            public X509Certificate[] getAcceptedIssuers() {
-                return new X509Certificate[0];
-            }
-        }};
+        trust = new TrustManager[] {new AnyCertificate()};
         return this;
+    }
+
+    /** Takes every certificate, whatever name is on it. The extended kind leaves the checks of all other connections on. */
+    private static final class AnyCertificate extends X509ExtendedTrustManager {
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType) {
+        }
+
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType, Socket socket) {
+        }
+
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType, SSLEngine engine) {
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType) {
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType, Socket socket) {
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType, SSLEngine engine) {
+        }
+
+        @Override
+        public X509Certificate[] getAcceptedIssuers() {
+            return new X509Certificate[0];
+        }
     }
 
     /** The client certificate, from a .p12 file. */

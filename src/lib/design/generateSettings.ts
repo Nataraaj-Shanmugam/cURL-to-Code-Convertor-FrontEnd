@@ -5,9 +5,10 @@ import type { SuiteDesign } from "@/types/design";
 import type { SuiteItem, SuiteJob, SuiteSettings } from "@/lib/codegen/suite";
 import { isTargetId, targetInfo, type TargetId } from "@/lib/codegen/targets/info";
 import { deriveMethodName } from "@/lib/hooks/useBatchEditor";
-import { defaultStatusForMethod, javaIdentifierError } from "@/lib/utils/codegenValidation";
+import { javaIdentifierError } from "@/lib/utils/codegenValidation";
 import { countVisibleRedactions } from "@/lib/utils/redaction";
 import { hasRows } from "./cases";
+import { expectedStatus } from "./status";
 
 export const DEFAULT_SUITE_SETTINGS: SuiteSettings = {
   target: "java-restassured",
@@ -115,9 +116,7 @@ export const suiteItems = (items: readonly BatchItem[]): SuiteItem[] =>
     name: item.name,
     methodName: methodNameOf(item.parsed, i),
     parsed: item.parsed,
-    statusCode: String(
-      item.parsed.test_design?.status?.[0] ?? defaultStatusForMethod(item.parsed.method)
-    ),
+    statusCode: String(expectedStatus(item.parsed)[0]),
   }));
 
 /** The job for a whole suite, or for one request of it: then its flows stay out, since they need the others. */

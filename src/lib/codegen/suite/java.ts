@@ -1004,6 +1004,8 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
 
 /** Imports by the names the code uses, strings and comments left out of the search. */
 const IMPORTS: Array<[RegExp, string]> = [
+  // In an expression of the user's own: RestAssured.given()
+  [/(?<![.\w])RestAssured\./, "io.restassured.RestAssured"],
   [/\bJsonNode\b/, "com.fasterxml.jackson.databind.JsonNode"],
   [/\bMultiPartSpecBuilder\b/, "io.restassured.builder.MultiPartSpecBuilder"],
   [/\bResponse \w+[ (]/, "io.restassured.response.Response"],

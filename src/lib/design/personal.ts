@@ -127,7 +127,7 @@ export function replacePersonal(parsed: ParsedCurl, value: string, madeUp: strin
     ...(checks && { test_design: { ...placed.test_design, checks } }),
   };
   const table = out.test_design?.cases;
-  if (!table || !caseValues(table).some((c) => "json" in c.value && fits(c.value.json))) return out;
+  if (!table) return out;
   const swap = <T extends { value: CaseValue }>(v: T): T =>
     "json" in v.value && fits(v.value.json) ? { ...v, value: { json: next(v.value.json) } } : v;
   return {
@@ -137,7 +137,14 @@ export function replacePersonal(parsed: ParsedCurl, value: string, madeUp: strin
       cases: {
         ...table,
         fields: table.fields.map((f) => ({ ...f, good: f.good.map(swap), bad: f.bad.map(swap) })),
-        pinned: table.pinned.map((row) => ({ ...row, set: row.set.map(swap) })),
+        // A row's id holds its values, and so does the list of the ones that were deleted.
+        pinned: table.pinned.map((row) => ({
+          ...row,
+          id: row.id.split(value).join(madeUp),
+          name: row.name.split(value).join(madeUp),
+          set: row.set.map(swap),
+        })),
+        deleted: table.deleted.map((id) => id.split(value).join(madeUp)),
       },
     },
   };
