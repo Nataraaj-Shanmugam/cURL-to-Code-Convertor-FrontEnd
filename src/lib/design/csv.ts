@@ -1,0 +1,186 @@
+/** Rows from a spreadsheet or a data file: headers are matched to the request's fields, once, in the page. */
+import type { CaseTable, CaseValue, PinnedRow, Place } from "@/types/design";
+import { parseJsonExact, exactJson, isObject, type BodyValue } from "@/lib/codegen/values";
+import { rowKey } from "./cases";
+import type { PlaceInfo } from "./places";
+
+export interface DataTable {
+  columns: string[];
+  /** null for an empty cell of a JSON row that has no such field. */
+  rows: Array<Array<string | null>>;
+  /** Cells of a JSON file are JSON texts; those of a CSV are plain text. */
+  json: boolean;
+}
+
+/** CSV with quoted cells, separated by commas, semicolons or tabs (what a spreadsheet copies). */
+export function readTable(text: string): DataTable | { problem: string } {
+  const source = text.replace(/^\uFEFF/, "").trim();
+  if (!source) return { problem: "There are no rows here." };
+  if (/^\[/.test(source)) {
+    let list: BodyValue;
+    try {
+      list = parseJsonExact(source);
+    } catch {
+      return { problem: "This looks like JSON but can't be read. A list of objects is needed." };
+    }
+    if (!Array.isArray(list) || !list.length || !list.every(isObject))
+      return { problem: "A JSON file needs a list of objects, one per row." };
+    const columns = [...new Set(list.flatMap((row) => [...row.entries.keys()]))];
+    return {
+      columns,
+      json: true,
+      rows: list.map((row) =>
+        columns.map((c) => (row.entries.has(c) ? exactJson(row.entries.get(c)!) : null))
+      ),
+    };
+  }
+  const lines = cells(source, separatorOf(source.split("\n")[0]!));
+  const [columns, ...rows] = lines;
+  if (!rows.length)
+    return { problem: "The first line holds the names of the fields; there are no rows under it." };
+  return { columns: columns!.map((c) => c.trim()), json: false, rows };
+}
+
+const separatorOf = (line: string): string =>
+  ["\t", ";", ","]
+    .map((s) => [s, line.split(s).length] as const)
+    .sort((a, b) => b[1] - a[1])[0]![0];
+
+/** Text copied from a spreadsheet, as a block of cells. */
+export function cells(text: string, separator: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const source = text.replace(/\r\n?/g, "\n");
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]!;
+    if (quoted) {
+      if (c === '"' && source[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"' && cell === "") quoted = true;
+    else if (c === separator) {
+      row.push(cell);
+      cell = "";
+    } else if (c === "\n") {
+      rows.push([...row, cell]);
+      row = [];
+      cell = "";
+    } else cell += c;
+  }
+  rows.push([...row, cell]);
+  return rows.filter((r) => r.some((v) => v.trim()));
+}
+
+const bare = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+const NAMES = /^(name|case|test|test ?case|scenario|title|description)$/i;
+const STATUS = /^(status|expected|expected ?status|status ?code|code)$/i;
+
+export type ColumnUse =
+  { kind: "name" } | { kind: "status" } | { kind: "field"; place: Place } | { kind: "none" };
+
+/** What each column is: a field by its name or path, the row's name, or the status it expects. */
+export function matchColumns(
+  columns: readonly string[],
+  places: readonly PlaceInfo[],
+  /** Postman: the place where {{column}} stands in the request. */
+  variables: ReadonlyMap<string, Place> = new Map()
+): ColumnUse[] {
+  const values = places.filter((p) => p.type !== "object" && p.type !== "list");
+  const used = new Set<Place>();
+  return columns.map((column): ColumnUse => {
+    const known = variables.get(column);
+    const path = `/${column
+      .trim()
+      .replace(/^\//, "")
+      .replace(/\[(\d+)\]/g, ".$1")
+      .replace(/\./g, "/")}`;
+    const place =
+      known ??
+      values.find((p) => p.place === column.trim() || p.place === path)?.place ??
+      values.find((p) => !used.has(p.place) && bare(p.label) === bare(column))?.place;
+    if (place && !used.has(place)) {
+      used.add(place);
+      return { kind: "field", place };
+    }
+    if (NAMES.test(column.trim())) return { kind: "name" };
+    if (STATUS.test(column.trim())) return { kind: "status" };
+    return { kind: "none" };
+  });
+}
+
+/** A cell as the field's own kind of value: 12 for a number field, "12" for a text one. */
+export function cellValue(cell: string, info: PlaceInfo | undefined, json = false): CaseValue {
+  if (json) {
+    if (info?.kind !== "body" && !cell.startsWith('"')) return { json: JSON.stringify(cell) };
+    return { json: cell };
+  }
+  const text = cell.trim();
+  if (/^\(?not sent\)?$|^<absent>$/i.test(text)) return { absent: true };
+  if (info?.type === "file") return { file: text };
+  if (info?.kind === "body") {
+    if (/^null$/i.test(text)) return { json: "null" };
+    if (
+      (info.type === "number" && /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(text)) ||
+      (info.type === "bool" && /^(true|false)$/i.test(text))
+    )
+      return { json: text.toLowerCase() };
+    if ((info.type === "object" || info.type === "list") && /^[[{]/.test(text))
+      return { json: text };
+  }
+  return { json: JSON.stringify(cell) };
+}
+
+/** The table with the file's rows pinned; a row with the name of one already there takes its place. */
+export function withRows(
+  table: CaseTable,
+  data: DataTable,
+  uses: readonly ColumnUse[],
+  places: readonly PlaceInfo[],
+  status: readonly number[]
+): CaseTable {
+  const byPlace = new Map(places.map((p) => [p.place, p]));
+  const nameAt = uses.findIndex((u) => u.kind === "name");
+  const statusAt = uses.findIndex((u) => u.kind === "status");
+  const pinned: PinnedRow[] = [...table.pinned];
+  for (const row of data.rows) {
+    const set = uses.flatMap((use, i) => {
+      const cell = row[i];
+      if (
+        use.kind !== "field" ||
+        cell === null ||
+        cell === undefined ||
+        (!data.json && cell === "")
+      )
+        return [];
+      return [{ place: use.place, value: cellValue(cell, byPlace.get(use.place), data.json) }];
+    });
+    const plain = (i: number) => {
+      const cell = i < 0 ? null : row[i];
+      return cell
+        ? (data.json && cell.startsWith('"') ? (JSON.parse(cell) as string) : cell).trim()
+        : "";
+    };
+    const expected = plain(statusAt)
+      .split(/[^\d]+/)
+      .filter((s) => /^[1-5]\d\d$/.test(s))
+      .map(Number);
+    const group = expected.length && expected.every((s) => s >= 400) ? "bad" : "good";
+    const name = plain(nameAt);
+    const same = expected.join() === status.join();
+    const made: PinnedRow = {
+      id: rowKey(group, set),
+      group,
+      name,
+      set,
+      ...(expected.length > 0 && !same && { expected }),
+    };
+    const at = pinned.findIndex((p) => (name ? p.name === name : p.id === made.id));
+    if (at >= 0) pinned[at] = made;
+    else pinned.push(made);
+  }
+  return { ...table, pinned };
+}

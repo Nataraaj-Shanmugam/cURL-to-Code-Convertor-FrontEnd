@@ -1,0 +1,194 @@
+/** What is still needed before the tests run, worst first. Each line says where to fix it. */
+import type { BatchItem } from "@/types/batch";
+import type { SuiteDesign } from "@/types/design";
+import { findPlaceholders } from "@/lib/parsers/curlText";
+import type { SuiteResult } from "@/lib/codegen/suite";
+import { filePieces } from "@/lib/codegen/model";
+import { expandCases, hasRows } from "./cases";
+import { requestCredentials } from "./credentials";
+import { flowIssues } from "./flows";
+import { listPlaces } from "./places";
+import { rejectedStatus } from "./status";
+
+export type ReadyKind = "stops" | "supply" | "weak" | "data";
+
+export interface ReadyLine {
+  kind: ReadyKind;
+  text: string;
+  /** Where to go: a request and one of its tabs, or a part of the suite. */
+  at?: { item: string; tab: "request" | "cases" | "checks" } | { suite: "flows" | "environments" };
+}
+
+export const READY_TITLES: Record<ReadyKind, string> = {
+  stops: "Will not run yet",
+  supply: "You supply",
+  weak: "Weaker than it looks",
+  data: "Creates data",
+};
+
+const several = (names: readonly string[]): string =>
+  names.length === 1 ? names[0]! : `${names.length} requests`;
+
+export function readyList(
+  items: readonly BatchItem[],
+  suite: SuiteDesign,
+  generated: Pick<SuiteResult, "needs" | "warnings" | "left"> | null
+): ReadyLine[] {
+  const lines: ReadyLine[] = [];
+  const add = (kind: ReadyKind, text: string, at?: ReadyLine["at"]) =>
+    lines.push({ kind, text, at });
+
+  for (const item of items) {
+    const design = item.parsed.test_design;
+    const places = listPlaces(item.parsed);
+    for (const p of places)
+      if (p.kind === "path" && !(JSON.parse(p.json) as string) && !linked(suite, item.id, p.place))
+        add("stops", `${item.name}: the address needs a value for ${p.label}`, {
+          item: item.id,
+          tab: "request",
+        });
+    const open = new Set(
+      places.flatMap((p) =>
+        p.type === "object" ||
+        p.type === "list" ||
+        design?.sources?.[p.place] ||
+        linked(suite, item.id, p.place)
+          ? []
+          : findPlaceholders(p.json)
+      )
+    );
+    if (/\{\{/.test(item.parsed.base_url ?? ""))
+      open.add(findPlaceholders(item.parsed.base_url)[0] ?? "the host");
+    for (const name of open)
+      add("stops", `${item.name}: {{${name}}} has no value`, { item: item.id, tab: "request" });
+  }
+  for (const flow of suite.flows)
+    for (const issue of flowIssues(flow, items))
+      add("stops", `${flow.name}: ${issue.text}`, { suite: "flows" });
+
+  const signed = items.filter((i) =>
+    Object.values(i.parsed.test_design?.sources ?? {}).some((s) => s.kind === "custom")
+  );
+  if (signed.length)
+    add("stops", `${several(signed.map((i) => i.name))}: fill in sign() with your own code`, {
+      item: signed[0]!.id,
+      tab: "request",
+    });
+
+  for (const name of generated?.needs ?? []) {
+    const isSetting = suiteHasSetting(items, suite, name);
+    add("supply", isSetting ? `${name}, which has no default` : `${name}, a secret`);
+  }
+  const files = new Map<string, string[]>();
+  for (const item of items) {
+    const own = [
+      ...listPlaces(item.parsed).flatMap((p) =>
+        p.type === "file" ? [JSON.parse(p.json) as string] : []
+      ),
+      ...(filePieces(item.parsed) ?? []).flatMap((p) => (p.file ? [p.text] : [])),
+      ...caseFiles(item),
+    ];
+    for (const file of new Set(own)) files.set(file, [...(files.get(file) ?? []), item.name]);
+    const ssl = item.parsed.ssl_config?.basic as Record<string, unknown> | undefined;
+    for (const key of ["cert", "key", "cacert"])
+      if (typeof ssl?.[key] === "string") {
+        const file = (ssl[key] as string).replace(/:[^:\\/]*$/, "");
+        files.set(file, [...(files.get(file) ?? []), item.name]);
+      }
+  }
+  for (const [file, names] of files)
+    add("supply", `The file ${file} (${several([...new Set(names)])})`);
+
+  const unchecked = items.filter((i) => !i.parsed.test_design?.checks?.length);
+  if (unchecked.length)
+    add("weak", `${several(unchecked.map((i) => i.name))}: only the status is checked`, {
+      item: unchecked[0]!.id,
+      tab: "checks",
+    });
+  const vague = items.filter(
+    (i) =>
+      rowsOf(i, suite)?.rejected.length && rejectedStatus(i.parsed.test_design, suite).length > 1
+  );
+  if (vague.length)
+    add("weak", `${several(vague.map((i) => i.name))}: a rejected value may answer 400 or 422`, {
+      item: vague[0]!.id,
+      tab: "cases",
+    });
+  for (const item of items) {
+    const parked = item.parsed.test_design?.parked;
+    const count = parked ? parked.fields.length + parked.checks.length + parked.pinned.length : 0;
+    if (count)
+      add(
+        "weak",
+        `${item.name}: ${count} ${count === 1 ? "entry" : "entries"} of fields no longer in the request`,
+        {
+          item: item.id,
+          tab: "cases",
+        }
+      );
+  }
+  for (const text of [...(generated?.left ?? []), ...new Set(generated?.warnings ?? [])])
+    add("weak", text);
+
+  const undone = new Set(
+    suite.flows.flatMap((f) =>
+      f.steps.filter((s) => s.kind === "cleanUp").length ? f.steps.map((s) => s.item) : []
+    )
+  );
+  for (const item of items) {
+    if (item.parsed.method.toUpperCase() !== "POST" || undone.has(item.id)) continue;
+    const rows = rowsOf(item, suite);
+    const good = rows ? Math.max(rows.accepted.length, 1) : 1;
+    if (good > 1)
+      add("data", `${item.name}: about ${good} are made on each run, and nothing removes them`, {
+        item: item.id,
+        tab: "cases",
+      });
+  }
+  return lines;
+}
+
+const linked = (suite: SuiteDesign, item: string, place: string): boolean =>
+  suite.flows.some((flow) => {
+    const steps = new Set(flow.steps.filter((s) => s.item === item).map((s) => s.id));
+    return flow.links.some((l) => l.uses.some((u) => steps.has(u.step) && u.place === place));
+  });
+
+const suiteHasSetting = (items: readonly BatchItem[], suite: SuiteDesign, name: string): boolean =>
+  Object.values(suite.hosts).some((h) => h.name === name) ||
+  items.some((i) =>
+    Object.values(i.parsed.test_design?.sources ?? {}).some(
+      (s) => s.kind === "setting" && s.name === name
+    )
+  );
+
+function rowsOf(item: BatchItem, suite: SuiteDesign) {
+  const table = item.parsed.test_design?.cases;
+  if (!table || !hasRows(table)) return null;
+  return expandCases(table, {
+    places: listPlaces(item.parsed),
+    status: item.parsed.test_design?.status ?? [200],
+    badValueStatus: rejectedStatus(item.parsed.test_design, suite),
+    credentials: requestCredentials(item.parsed).places,
+  });
+}
+
+const caseFiles = (item: BatchItem): string[] => {
+  const table = item.parsed.test_design?.cases;
+  if (!table) return [];
+  const values = [
+    ...table.fields.flatMap((f) => [...f.good, ...f.bad].map((v) => v.value)),
+    ...table.pinned.flatMap((r) => r.set.map((s) => s.value)),
+  ];
+  return values.flatMap((v) => ("file" in v ? [v.file] : []));
+};
+
+/** "Ready: set 2 variables and run mvn test". */
+export function readySummary(lines: readonly ReadyLine[], needs: number, command: string): string {
+  const stops = lines.filter((l) => l.kind === "stops").length;
+  if (stops)
+    return `${stops} ${stops === 1 ? "thing keeps" : "things keep"} the tests from running.`;
+  return needs
+    ? `Ready: set ${needs} ${needs === 1 ? "variable" : "variables"} and run ${command}`
+    : `Ready: run ${command}`;
+}

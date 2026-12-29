@@ -3,19 +3,19 @@ import { encodePathValue, encodeQueryPart } from "@/lib/utils/urlBuilder";
 import { textField } from "@/lib/curl/formField";
 import { type CurlForm, type CurlParts, hasHeaderNamed, renderCurl } from "./curlText";
 
-type Obj = Record<string, unknown>;
+export type Obj = Record<string, unknown>;
 
-const HTTP_METHODS: HttpMethod[] = ["get", "post", "put", "patch", "delete", "head", "options"];
+export const HTTP_METHODS: HttpMethod[] = ["get", "post", "put", "patch", "delete", "head", "options"];
 
 const DEFAULT_BASE_URL = "https://api.example.com";
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 // ── $ref resolution ──────────────────────────────────────────────────────────
 
 /** Local `$ref`s only (`#/components/...`, `#/definitions/...`); external files are not fetched. */
-function lookup(spec: Obj, ref: string): unknown {
+export function lookup(spec: Obj, ref: string): unknown {
   if (!ref.startsWith("#/")) return undefined;
   let node: unknown = spec;
   for (const raw of ref.slice(2).split("/")) {
@@ -32,7 +32,7 @@ function lookup(spec: Obj, ref: string): unknown {
 }
 
 /** Follows a chain of `$ref`s. Returns the node unchanged when it is not a reference. */
-function deref(spec: Obj, node: unknown): unknown {
+export function deref(spec: Obj, node: unknown): unknown {
   let current = node;
   for (let i = 0; i < 10 && isObj(current) && typeof current.$ref === "string"; i++) {
     const target = lookup(spec, current.$ref);
@@ -74,7 +74,7 @@ function firstExample(spec: Obj, examples: unknown): unknown {
  * because a request never sends them. `refs` is the chain of references being expanded: a schema that
  * contains itself ends at `null` instead of recursing forever.
  */
-function exampleOf(spec: Obj, node: unknown, refs: string[] = [], depth = 0): unknown {
+export function exampleOf(spec: Obj, node: unknown, refs: string[] = [], depth = 0): unknown {
   if (depth > 10) return null;
   let schema: unknown = node;
   let chain = refs;
@@ -143,13 +143,13 @@ function exampleOf(spec: Obj, node: unknown, refs: string[] = [], depth = 0): un
 
 // ── parameters ───────────────────────────────────────────────────────────────
 
-interface Param {
+export interface Param {
   name: string;
   in: string;
   raw: Obj;
 }
 
-function collectParameters(spec: Obj, pathItem: Obj, operation: Obj): Param[] {
+export function collectParameters(spec: Obj, pathItem: Obj, operation: Obj): Param[] {
   const merged = new Map<string, Param>();
   // Path-level parameters apply to every operation; an operation can override one by name + location.
   for (const list of [pathItem.parameters, operation.parameters]) {
@@ -224,7 +224,7 @@ function trimmed(base: BaseUrl): BaseUrl {
   return { ...base, url: base.url.replace(/\/+$/, "") };
 }
 
-function resolveBaseUrl(spec: OpenApiSpec, scope: Obj[]): BaseUrl {
+export function resolveBaseUrl(spec: OpenApiSpec, scope: Obj[]): BaseUrl {
   for (const holder of scope) {
     const server = Array.isArray(holder.servers) ? holder.servers[0] : undefined;
     const url = expandServer(server);
@@ -308,10 +308,10 @@ interface BodyResult {
 }
 
 /** `application/json; charset=utf-8`, `application/vnd.api+json`, `text/json` ... */
-const JSON_MEDIA = /^[\w.+-]+\/(?:[\w.+-]*\+)?json\s*(?:;|$)/i;
+export const JSON_MEDIA = /^[\w.+-]+\/(?:[\w.+-]*\+)?json\s*(?:;|$)/i;
 const isMedia = (type: string, prefix: string) => type.trim().toLowerCase().startsWith(prefix);
 
-function schemaProperties(spec: Obj, schema: unknown, refs: string[] = []): Array<[string, unknown]> {
+export function schemaProperties(spec: Obj, schema: unknown, refs: string[] = []): Array<[string, unknown]> {
   let node: unknown = schema;
   let chain = refs;
   for (let i = 0; i < 10 && isObj(node) && typeof node.$ref === "string"; i++) {
@@ -326,7 +326,7 @@ function schemaProperties(spec: Obj, schema: unknown, refs: string[] = []): Arra
   return props;
 }
 
-function isBinary(spec: Obj, schema: unknown): boolean {
+export function isBinary(spec: Obj, schema: unknown): boolean {
   const s = deref(spec, schema);
   if (!isObj(s)) return false;
   if (s.type === "file" || s.format === "binary") return true;

@@ -163,6 +163,8 @@ export interface ModelOptions {
   certificates?: boolean;
   /** Values that come from an earlier answer of a flow, by place, with the text around them. */
   captures?: ReadonlyMap<Place, Val>;
+  /** Told the variable of each secret and where it stands. */
+  onSecret?: (place: Place, env: string) => void;
 }
 
 const FILE_MARKER = /\[File contents: ([^\]\n]+)\]/;
@@ -446,6 +448,13 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
 
   /** A secret value as an environment variable: the same value reuses its variable; a clash gets a suffix. */
   const secret = (name: string, value: string, place?: Place): Val => {
+    const out = secretVal(name, value, place);
+    const [part] = out;
+    if (place !== undefined && out.length === 1 && typeof part !== "string" && part && !part.from)
+      opts.onSecret?.(place, part.env);
+    return out;
+  };
+  const secretVal = (name: string, value: string, place?: Place): Val => {
     const given = place === undefined ? null : chosen(place, value);
     if (given) return given;
     if (!env || value === "") return [value];

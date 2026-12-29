@@ -37,15 +37,25 @@ type Section = Record<string, unknown>;
 const SHORT_WITH_VALUE = new Set("AbcCdDeEFHKmoPQrtTuUwxXyYz");
 const SHORT_BOOLEAN = new Set("0123456aBfgGiIjJklLMnNOpqRsSvVZ#:");
 const UNSUPPORTED_WITH_VALUE = new Set([
-  "-C", "--continue-at", "-D", "--dump-header", "-K", "--config", "-P", "--ftp-port",
-  "-Q", "--quote", "-r", "--range", "-t", "--telnet-option", "-T", "--upload-file",
-  "-w", "--write-out", "-y", "--speed-time", "-Y", "--speed-limit", "-z", "--time-cond",
+  "-C", "--continue-at", "-P", "--ftp-port",
+  "-Q", "--quote", "-t", "--telnet-option", "-y", "--speed-time", "-Y", "--speed-limit", "-z", "--time-cond",
   "--connect-to", "--resolve", "--doh-url", "--interface", "--unix-socket", "--abstract-unix-socket",
   "--proxy-header", "--limit-rate", "--local-port", "--max-filesize", "--retry-delay",
   "--retry-max-time", "--keepalive-time", "--expect100-timeout", "--request-target",
-  "--ciphers", "--pinnedpubkey", "--output-dir", "--trace", "--trace-ascii", "--stderr",
+  "--ciphers", "--pinnedpubkey", 
   "--proxy-cacert", "--proxy-cert", "--proxy-key", "--hostpubmd5", "--pubkey", "--krb",
-  "--variable", "--url-query", "--happy-eyeballs-timeout-ms",
+  "--variable", "--happy-eyeballs-timeout-ms",
+]);
+/** Options about what curl prints and where it saves: the request is the same with or without them. */
+const OUTPUT_WITH_VALUE = new Set([
+  "-D", "--dump-header", "-w", "--write-out", "--output-dir", "--trace", "--trace-ascii", "--trace-config",
+  "--stderr", "--etag-save", "--key-type", "--libcurl",
+]);
+const OUTPUT_ONLY = new Set([
+  "-S", "--show-error", "-#", "--progress-bar", "--no-progress-meter", "-N", "--no-buffer", "-O", "--remote-name",
+  "-J", "--remote-header-name", "--remote-name-all", "--create-dirs", "--trace-time", "--trace-ids",
+  "--styled-output", "--no-styled-output", "--fail-with-body", "--fail-early", "--remove-on-error", "--xattr",
+  "-q", "--disable", "-M", "--manual",
 ]);
 /** Headers whose repeated values combine into one comma-separated list (RFC 9110 5.3). */
 const LIST_HEADERS = new Set([
@@ -264,6 +274,8 @@ function parse(command: string): ParsedCurl {
   let explicitMethod: string | null = null;
   let verbFlag: "GET" | "HEAD" | null = null;
   let getFlag = false;
+  let upload: string | null = null;
+  const queryParts: string[] = [];
   let jsonFlag = false;
 
   const missingValue = (flag: string) => warnings.push(`Flag ${flag} provided without value`);
@@ -538,6 +550,29 @@ function parse(command: string): ParsedCurl {
       case "--url":
         valued(takeUrl);
         continue;
+      case "--pass":
+        valued((v) => (basicSection(result, "ssl_config").pass = v), false);
+        continue;
+      case "--url-query":
+        // +text goes in as it is; name=value is encoded as --data-urlencode does.
+        valued((v) => queryParts.push(v.startsWith("+") ? v.slice(1) : urlEncodeData(v)));
+        continue;
+      case "-r":
+      case "--range":
+        valued((v) => headers.set("Range", `bytes=${v}`, false));
+        continue;
+      case "-T":
+      case "--upload-file":
+        valued((file) => (upload = file));
+        continue;
+      case "-K":
+      case "--config":
+        valued((file) =>
+          warnings.push(
+            `The options in ${file} (${arg}) can't be read from here. Paste the content of that file into the command.`
+          )
+        );
+        continue;
       default:
         break;
     }
@@ -545,7 +580,9 @@ function parse(command: string): ParsedCurl {
     if (!arg.startsWith("-") && (arg.includes("://") || arg.startsWith("http"))) {
       takeUrl(arg);
       i++;
-    } else if (UNSUPPORTED_WITH_VALUE.has(arg)) {
+    } else if (OUTPUT_WITH_VALUE.has(arg)) i += 2;
+    else if (OUTPUT_ONLY.has(arg)) i++;
+    else if (UNSUPPORTED_WITH_VALUE.has(arg)) {
       // Unsupported, but its value must not be read as the URL or as a flag.
       ignoredFlags.push(arg);
       i += 2;
@@ -646,6 +683,26 @@ function parse(command: string): ParsedCurl {
     noSchemeWarnings.push(`No scheme in URL ${url as string} - using http:// as curl does`);
     url = `http://${url as string}`;
   }
+  if (upload !== null) {
+    // -T sends the file's bytes with PUT; to a folder's address curl adds the file's name.
+    const file = upload as string;
+    const base = file.split(/[\\/]/).pop()!;
+    if (file !== "-" && file !== "." && /^[^?#]*\/$/.test(url as string) && /:\/\/[^/]+\//.test(url as string))
+      url = `${url as string}${quote(base)}`;
+    dataParts.length = 0;
+    if (file === "-" || file === ".") dataParts.push("(standard input)");
+    else {
+      result.data_file = file;
+      dataFiles.push(file);
+      binaryFiles.push(file);
+      dataParts.push(`[File contents: ${file}]`);
+    }
+  }
+  if (queryParts.length) {
+    const [address = "", ...fragment] = (url as string).split("#");
+    const joined = `${address}${address.includes("?") ? (address.endsWith("?") ? "" : "&") : "?"}${queryParts.join("&")}`;
+    url = [joined, ...fragment].join("#");
+  }
   const check = validateUrl(url);
   if (check.errors.length) {
     throw new CurlParseError("INVALID_URL", "The provided URL is not valid", check.errors);
@@ -668,6 +725,7 @@ function parse(command: string): ParsedCurl {
   const hasBody = data !== null || hasForm;
   if (explicitMethod) result.method = explicitMethod;
   else if (verbFlag) result.method = verbFlag;
+  else if (upload !== null) result.method = "PUT";
   else if (hasBody) result.method = "POST";
 
   // -G/--get: the -d/--data-urlencode data is sent as the URL query string.

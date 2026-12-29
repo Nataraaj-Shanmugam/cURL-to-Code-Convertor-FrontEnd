@@ -183,8 +183,9 @@ export interface SpecRules {
   responses?: Record<string, unknown>;
   /** Words of the schema that draft-07 lacks and that were left out. */
   leftOut?: string[];
-  /** A body with oneOf/anyOf: the variants and the one in use. */
-  variants?: string[];
+  /** A body with oneOf/anyOf: each variant with its own rules; `variant` is the one in use (the first when absent). */
+  variants?: Array<{ name: string; fields: FieldRule[] }>;
+  variant?: number;
 }
 
 /** A comment kept above the test: a Postman check that could not be converted. */

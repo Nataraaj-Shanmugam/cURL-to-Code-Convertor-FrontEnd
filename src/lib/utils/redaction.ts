@@ -1226,6 +1226,56 @@ function redactPathParameter(item: unknown, sub: Sub): unknown {
   return out;
 }
 
+/** A bad value the app itself offers for a password or a token: not a secret, and worth keeping. */
+const VISIBLY_WRONG = /^$|^\s+$|wrong|invalid|not-a|no-such|test/i;
+
+/**
+ * The design around a request holds names, not values, but a user can type a real password into a data case or an
+ * expected value. Text under a secret name is replaced unless it is visibly a wrong one.
+ */
+function redactDesign(value: unknown, opts: RedactOptions, sub: Sub): unknown {
+  const nameOf = (place: string) => place.replace(/^\w+ /, "").split("/").pop()!.replace(/#\d+$/, "");
+  const scrub = (json: string, place: string): string => {
+    if (!json.startsWith('"')) return /^[[{]/.test(json) ? redactBodyString(json, opts) : json;
+    let text: string;
+    try {
+      text = JSON.parse(json) as string;
+    } catch {
+      return json;
+    }
+    const name = nameOf(place);
+    if (/^(header|cookie) /.test(place)) {
+      if (VISIBLY_WRONG.test(text)) return json;
+      const redacted = redactHeaderValue(place.startsWith("cookie") ? "Cookie" : name, place.startsWith("cookie") ? `${name}=${text}` : text, opts);
+      return JSON.stringify(place.startsWith("cookie") ? String(redacted).slice(name.length + 1) : redacted);
+    }
+    return isSecretName(name) && !VISIBLY_WRONG.test(text) ? JSON.stringify(sub(text)) : json;
+  };
+  const walk = (node: unknown, place: string): unknown => {
+    if (Array.isArray(node)) return node.map((item) => walk(item, place));
+    if (!isPlainObject(node)) return clone(node);
+    const here =
+      typeof node.place === "string" ? node.place : typeof node.path === "string" ? node.path : place;
+    return Object.fromEntries(
+      Object.entries(node).map(([k, v]) => {
+        if ((k === "json" || (k === "value" && node.kind === "equals")) && typeof v === "string")
+          return [k, scrub(v, here)];
+        if (k === "values" && node.kind === "oneOf" && Array.isArray(v))
+          return [k, v.map((x) => scrub(String(x), here))];
+        if (k === "pathValues" && isPlainObject(v))
+          return [
+            k,
+            Object.fromEntries(
+              Object.entries(v).map(([name, x]) => [name, isSecretName(name) ? sub(String(x)) : x])
+            ),
+          ];
+        return [k, walk(v, here)];
+      })
+    );
+  };
+  return walk(value, "");
+}
+
 /** Redacts one top-level section of a parsed request (`headers`, `cookies`, `data`, ...). */
 function redactSection(key: string, value: unknown, opts: RedactOptions): unknown {
   if (value === null || value === undefined) return value;
@@ -1265,6 +1315,7 @@ function redactSectionByName(key: string, value: unknown, opts: RedactOptions): 
       ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactPathParameter(v, sub)]))
       : clone(value);
   }
+  if (key === "test_design") return redactDesign(value, opts, sub);
   if (key === "auth_config" || key === "auth") return mapLeaves(value, sub, AUTH_CONFIG_SAFE_KEYS);
   if (CONFIG_SECTIONS.has(key)) return redactConfigSection(value, opts, sub);
   return redactGeneric(value, opts, sub);

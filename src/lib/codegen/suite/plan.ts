@@ -18,6 +18,7 @@ import { expandCases, hasRows } from "@/lib/design/cases";
 import { requestCredentials } from "@/lib/design/credentials";
 import { flowIssues } from "@/lib/design/flows";
 import { listPlaces } from "@/lib/design/places";
+import { rejectedStatus } from "@/lib/design/status";
 import { isSecretCookie, isSecretHeaderName, isSecretName } from "@/lib/utils/redaction";
 import { formPairs, locateXml, type BodyHole, type BodyPiece, type Span } from "../bodyText";
 import { hostSettings } from "../hosts";
@@ -707,7 +708,7 @@ function rowsOf(
   const expanded = expandCases(table, {
     places: listPlaces(item.parsed),
     status,
-    badValueStatus: suite.badValueStatus,
+    badValueStatus: rejectedStatus(design, suite),
     nullable: new Set((design.spec?.fields ?? []).filter((f) => f.nullable).map((f) => f.place)),
     credentials: requestCredentials(item.parsed).places,
   });

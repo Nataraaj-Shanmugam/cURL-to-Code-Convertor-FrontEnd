@@ -443,7 +443,7 @@ export function expandCases(table: CaseTable, context: CaseContext): ExpandedCas
   const deleted = new Set(table.deleted);
   const accepted: CaseRow[] = pinnedGood.map(({ group: _group, ...row }) => ({
     ...row,
-    name: names.unique(row.name),
+    name: names.unique(row.name || (row.set.length ? names.changes(row.set) : "as in the request")),
   }));
   const pinnedKeys = new Set(pinnedGood.map((r) => rowKey("good", r.set)));
   for (const pick of picks) {
@@ -517,7 +517,7 @@ function rejectedRows(
   const add = (row: Omit<CaseRow, "id"> & { id?: string }) => {
     const id = row.id ?? rowKey("bad", row.set);
     if (!deleted.has(id) && !rows.some((r) => r.id === id))
-      rows.push({ ...row, id, name: names.unique(row.name) });
+      rows.push({ ...row, id, name: names.unique(row.name || names.changes(row.set)) });
   };
   for (const { group, ...row } of table.pinned) if (group === "bad") add(row);
   for (const field of table.fields) {
