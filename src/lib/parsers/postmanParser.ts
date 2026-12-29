@@ -244,7 +244,7 @@ function buildUrl(
 
   for (const [k, v] of extraQuery) query.push(`${encodePart(k, true)}=${encodePart(v)}`);
 
-  if (base && !SCHEME.test(base) && !base.startsWith("{{")) base = `https://${base}`;
+  if (base && !SCHEME.test(base)) base = `https://${base}`;
   return { url: base + (query.length ? "?" + query.join("&") : ""), unresolved };
 }
 
@@ -412,7 +412,7 @@ const secretsIn = (...lists: Array<ReadonlyArray<{ key?: string; type?: string }
 const secretMarks = (names: Iterable<string>, vars: Vars): Marks =>
   [...names].flatMap((name, i) => {
     const value = resolve(vars[name] ?? "", vars);
-    const mark = /^-?\d+(\.\d+)?$/.test(value) ? String(8805550001 + i) : `curlcraftmark${i}x`;
+    const mark = /^-?(0|[1-9]\d*)(\.\d+)?$/.test(value) ? String(8805550001 + i) : `curlcraftmark${i}x`;
     return value ? [{ name, value, mark }] : [];
   });
 

@@ -193,8 +193,11 @@ test.describe("The workspace", () => {
     await expect(page.locator("main")).toContainText("/items/5");
     // Generous for a busy build machine; the performance check measures it properly.
     expect(Date.now() - started).toBeLessThan(3000);
-    await requests(page).evaluate((list) => (list.scrollTop = list.scrollHeight));
-    await expect(requests(page).getByText("/items/199")).toBeVisible();
+    // The panes beside the list are still loading, and the list gets its height with them: scroll until it is there.
+    await expect(async () => {
+      await requests(page).evaluate((list) => (list.scrollTop = list.scrollHeight));
+      await expect(requests(page).getByText("/items/199")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
     const { files } = await project(page, "python-pytest");
     expect(codeOf(files)).toContain("/items/199");
   });

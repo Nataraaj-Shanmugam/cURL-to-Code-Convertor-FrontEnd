@@ -1,6 +1,7 @@
 /** What a saved suite and its cURLs say once a secret was changed, moved or written another way. */
 import { describe, expect, it } from "vitest";
 import { parseCurl } from "@/lib/curl/parser";
+import { applyComparison, compareSuites } from "@/lib/design/compare";
 import { EMPTY_TABLE, expandCases } from "@/lib/design/cases";
 import { generateSuite } from "@/lib/codegen/suite";
 import { DEFAULT_SUITE_SETTINGS, suiteJob } from "@/lib/design/generateSettings";
@@ -180,7 +181,11 @@ describe("a suite file", () => {
 });
 
 describe("what Postman marks as secret", () => {
-  const read = (request: object, vars: Record<string, string>) => {
+  const read = (
+    request: object,
+    vars: Record<string, string>,
+    edit: (curl: string) => string = (curl) => curl
+  ) => {
     const { requests } = convertImport(
       "postman",
       {
@@ -194,7 +199,7 @@ describe("what Postman marks as secret", () => {
       } as unknown as PostmanCollection,
       null
     );
-    const { items } = readCommands(requests.map((r) => ({ curl: r.curlCommand, from: r })));
+    const { items } = readCommands(requests.map((r) => ({ curl: edit(r.curlCommand), from: r })));
     const parsed = items[0]!.parsed;
     return { parsed, sources: parsed.test_design?.sources, curl: items[0]!.originalCurl! };
   };
@@ -206,9 +211,9 @@ describe("what Postman marks as secret", () => {
       { url: "https://a.example.com/r/key-{{ref}}" },
       { ref: VALUE }
     );
-    expect(parsed.path_template).toBe("/r/{ref}");
-    expect(parsed.test_design?.pathValues).toEqual({ ref: `key-${VALUE}` });
-    expect(sources).toEqual({ "path ref": secret("REF") });
+    expect(parsed.path_template).toBe("/r/{refPart}");
+    expect(parsed.test_design?.pathValues).toEqual({ refPart: `key-${VALUE}` });
+    expect(sources).toEqual({ "path refPart": secret("REF_PART") });
     expect(curl).toContain("/r/key-{{ref}}");
   });
 
@@ -264,6 +269,81 @@ describe("what Postman marks as secret", () => {
       n: 4321,
     });
     expect(sources).toEqual({ "/n": secret("NUM") });
+  });
+
+  it("stays one when the command is changed before it is read", () => {
+    const edits: Array<(curl: string) => string> = [
+      (c) => c.replace("{{baseUrl}}", "https://b.example.com"),
+      (c) => `${c} -L`,
+      (c) => c.replace("X-One: 1", "X-One: 2"),
+      (c) => `curl -v ${c.slice(5)} -H 'X-New: ${VALUE}'`,
+    ];
+    for (const edit of edits) {
+      const { parsed, sources, curl } = read(
+        {
+          url: "{{baseUrl}}/partners?x={{ref}}",
+          header: [
+            { key: "X-One", value: "1" },
+            { key: "X-Partner", value: "{{ref}}" },
+          ],
+        },
+        { ref: VALUE },
+        edit
+      );
+      expect(sources).toMatchObject({
+        "query x": secret("REF"),
+        "header X-Partner": secret("REF"),
+      });
+      expect(parsed.headers).toMatchObject({ "X-Partner": VALUE });
+      expect(curl).not.toContain(VALUE);
+      expect(parsed.base_url).toMatch(/^https:\/\/(b\.example\.com|\{\{baseUrl\}\})$/);
+    }
+  });
+
+  it("is brought along when a new version is compared and taken over", () => {
+    const { parsed: next } = read(
+      {
+        url: "https://a.example.com/t/{{tenant}}/x?z={{ref}}",
+        header: [
+          { key: "Content-Type", value: "application/json" },
+          { key: "X-Partner", value: "{{ref}}" },
+        ],
+        body: { mode: "raw", raw: '{"a":2,"o":{"in":"{{ref}}"}}' },
+      },
+      { ref: VALUE, tenant: "made-up-3" }
+    );
+    const own = item("a", parseCurl(`curl https://a.example.com/t/12/x ${JSON_TYPE} -d '{"a":1}'`));
+    const incoming = [{ name: "r", parsed: next, originalCurl: "" }];
+    const comparison = compareSuites([own], incoming);
+    expect(
+      JSON.stringify(comparison.changes.map((c) => ("path" in c ? c.path : "")))
+    ).not.toContain("made-up");
+    const { items } = applyComparison([own], emptySuite("s"), comparison, {
+      update: new Map([["a", new Set()]]),
+      add: new Set(),
+      remove: new Set(),
+    });
+    expect(items[0]!.parsed.endpoint).toBe("/t/12/x");
+    expect(items[0]!.parsed.test_design?.sources).toEqual({
+      "query z": secret("REF"),
+      "header X-Partner": secret("REF"),
+      "/o/in": secret("REF"),
+    });
+    expect(writeSuiteFile(items, emptySuite("s"), null)).not.toContain("made-up");
+  });
+
+  it("is a variable in each part of an address, and as the name of a header", () => {
+    const { parsed, sources } = read(
+      {
+        url: "https://a.example.com/t/{{ref}}/users/{{ref}}-admin",
+        header: [{ key: "{{plainName}}", value: "{{ref}}" }],
+      },
+      { ref: VALUE, plainName: "X-Name" }
+    );
+    expect(parsed.path_template).toBe("/t/{ref}/users/{refPart}");
+    const names = Object.values(sources!).map((source) => ("name" in source ? source.name : ""));
+    expect(names.sort()).toEqual(["REF", "REF", "REF_PART"]);
+    expect(JSON.stringify(parsed)).not.toContain("curlcraft");
   });
 
   it("knows a part of the address by its name, too", () => {
@@ -388,6 +468,13 @@ describe("several commands", () => {
       `Login:\ncurl ${one}\nThe user's page:\ncurl ${two}`,
       `\`\`\`bash\ncurl ${one}\n\`\`\`\n\n\`\`\`\ncurl ${two};\n\`\`\``,
       `curl ${one} && curl ${two}`,
+    ])
+      expect(urls(text)).toEqual([one, two]);
+    for (const text of [
+      `TOKEN=$(curl -s ${one} | jq -r .token)\ncurl ${two} # it's the second`,
+      `(curl ${one})\n1. curl ${two}`,
+      `sudo curl ${one}\nme@host:~$ curl ${two}`,
+      `curl ${one} -d 'a << b'\ncurl ${two}`,
     ])
       expect(urls(text)).toEqual([one, two]);
     const heredoc = `curl ${one} -d @- <<EOF\n{"a":"it's"}\nEOF\ncurl ${two}`;

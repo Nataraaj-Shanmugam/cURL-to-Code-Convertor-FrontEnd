@@ -4,6 +4,9 @@ import { parseCurl } from "@/lib/curl/parser";
 import { generateSuite } from "@/lib/codegen/suite";
 import { emptySuite } from "@/lib/design/defaults";
 import { DEFAULT_SUITE_SETTINGS, suiteJob } from "@/lib/design/generateSettings";
+import { envName } from "@/lib/codegen/model";
+import { settingName } from "@/lib/design/importDesign";
+import { variableProblem } from "@/lib/design/settings";
 import type { TargetId } from "@/lib/codegen";
 import type { BatchItem } from "@/types/batch";
 
@@ -19,6 +22,13 @@ const items = [
   item("sign in", "curl https://auth.example.com/x"),
 ];
 
+/** The code alone: the README may speak of a host. */
+const codeOf = (files: ReadonlyArray<{ path?: string; name: string; content: string }>) =>
+  files
+    .filter((f) => !/\.md$/.test(f.path ?? f.name))
+    .map((f) => f.content)
+    .join("\n");
+
 async function project(target: TargetId, setsBaseUrl: boolean) {
   const suite = emptySuite("s");
   const result = await generateSuite(
@@ -32,7 +42,7 @@ async function project(target: TargetId, setsBaseUrl: boolean) {
       { ...DEFAULT_SUITE_SETTINGS, target, setup: "framework" }
     )
   );
-  const all = result.files.map((f) => f.content).join("\n");
+  const all = codeOf(result.files);
   return { all, left: result.left.join("\n") };
 }
 
@@ -65,8 +75,34 @@ describe("the user's own framework", () => {
 
   it("keeps the settings of the user's REST Assured specification", async () => {
     const { all } = await project("java-restassured", true);
-    expect(all).toContain(".spec(ApiSpec.of(");
-    expect(all).toContain("config(SpecificationQuerier.query(yours).getConfig())");
+    // Set where the request goes out: merging specifications would send the user's headers more than once.
+    expect(all).toContain("request.config(ApiSpec.config(request.getConfig()))");
     expect(all).not.toContain("RestAssuredConfig.config()");
+  });
+
+  it("takes the host most requests go to for the client's own, whatever comes first", async () => {
+    const suite = emptySuite("s");
+    const job = suiteJob(
+      [items[3]!, ...items.slice(0, 3)],
+      { ...suite, framework: { ...suite.framework, setsBaseUrl: true } },
+      { ...DEFAULT_SUITE_SETTINGS, target: "playwright-ts", setup: "framework" }
+    );
+    const result = await generateSuite(job);
+    const all = codeOf(result.files);
+    expect(all).toContain("https://auth.example.com");
+    expect(all).not.toContain(HOST);
+    expect(result.left.join()).toContain(`the one for ${HOST}`);
+  });
+
+  it("never reads a variable that the system sets", async () => {
+    expect(["pwd", "username", "home", "Path", "password"].map(envName)).toEqual([
+      "API_PWD",
+      "API_USERNAME",
+      "API_HOME",
+      "API_PATH",
+      "PASSWORD",
+    ]);
+    expect(settingName("username")).toBe("API_USERNAME");
+    expect(variableProblem("PWD")).toMatch(/set by the system/);
   });
 });

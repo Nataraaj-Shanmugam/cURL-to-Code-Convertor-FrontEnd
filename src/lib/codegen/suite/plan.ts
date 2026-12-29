@@ -516,6 +516,11 @@ export function planSuite(job: SuiteJob): SuitePlan {
 
   nameConnections(plan.connections);
   collectNames(plan);
+  const theirs = plan.connections.filter((c) => hostIsTheirs(plan, c));
+  if (theirs.length && theirs.length < plan.connections.length)
+    plan.left.push(
+      `Your own client is taken to be the one for ${theirs[0]!.baseUrl}, which most requests go to. The tests give the address of every other host.`
+    );
   return plan;
 }
 
@@ -960,7 +965,20 @@ function* valuesOf(plan: SuitePlan): Generator<Val> {
 export const hostIsTheirs = (plan: SuitePlan, c: Connection): boolean =>
   plan.settings.setup === "framework" &&
   plan.suite.framework.setsBaseUrl &&
-  c.setting === plan.connections[0]?.setting;
+  // java.net.http's client has no base URL to set.
+  plan.settings.target !== "java-httpclient" &&
+  c.setting === mainHost(plan);
+
+function mainHost(plan: SuitePlan): string | undefined {
+  const count = new Map<string, number>();
+  for (const { connection } of allRequests(plan))
+    count.set(connection.setting, (count.get(connection.setting) ?? 0) + 1);
+  // The first of them when several are used as much.
+  return [...count].reduce<[string, number] | undefined>(
+    (most, one) => (!most || one[1] > most[1] ? one : most),
+    undefined
+  )?.[0];
+}
 
 export function allRequests(plan: SuitePlan): PlannedRequest[] {
   return [

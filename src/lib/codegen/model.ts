@@ -286,8 +286,17 @@ export function envName(name: string): string {
     .replace(/^_+|_+$/g, "")
     .toUpperCase();
   if (!snake) return "SECRET";
-  return /^\d/.test(snake) ? `SECRET_${snake}` : snake;
+  return /^\d/.test(snake) ? `SECRET_${snake}` : notTheSystems(snake);
 }
+
+/** Names the shell or the system always sets: $PWD is the current folder, whatever a .env file says. */
+const SYSTEM_NAMES =
+  /^(PWD|OLDPWD|USER|USERNAME|LOGNAME|HOME|PATH|PATHEXT|HOST|HOSTNAME|COMPUTERNAME|USERDOMAIN|LANG|LANGUAGE|SHELL|TERM|TEMP|TMP|TMPDIR|OS|MAIL|EDITOR|DISPLAY|CI)$/;
+
+export const isSystemName = (name: string): boolean => SYSTEM_NAMES.test(name);
+
+/** The variable for a value called that: API_PWD for PWD. */
+export const notTheSystems = (name: string): string => (isSystemName(name) ? `API_${name}` : name);
 
 function fileSpec(spec: unknown): { path: string; mime: string | null } {
   let path: string;
@@ -352,7 +361,11 @@ function parseProxy(
       }
     };
     user = decode(colon >= 0 ? userinfo.slice(0, colon) : userinfo);
-    password = secret("PROXY_PASSWORD", decode(colon >= 0 ? userinfo.slice(colon + 1) : ""), "proxy password");
+    password = secret(
+      "PROXY_PASSWORD",
+      decode(colon >= 0 ? userinfo.slice(colon + 1) : ""),
+      "proxy password"
+    );
   }
   return {
     scheme,
@@ -703,7 +716,8 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
           typeof given === "string" &&
           !(given === REDACTED_PLACEHOLDER && design?.secretRaw?.includes(pointer));
         const written = typeof given === "string" ? given : body.text.slice(span.start, span.end);
-        const value = chosen(pointer, written) ?? (name ? secret(name, written, pointer) : [written]);
+        const value =
+          chosen(pointer, written) ?? (name ? secret(name, written, pointer) : [written]);
         if (value.every((p) => typeof p === "string")) continue;
         const hole: BodyHole<Val> = { value, encoding: isText ? "json" : "raw" };
         holes.set(pointer, hole);
@@ -724,7 +738,8 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
         if (spot.value === null) continue;
         const name = names.get(spot.path);
         const value =
-          chosen(`xml ${spot.path}`, spot.value) ?? (name ? secret(name, spot.value, `xml ${spot.path}`) : null);
+          chosen(`xml ${spot.path}`, spot.value) ??
+          (name ? secret(name, spot.value, `xml ${spot.path}`) : null);
         if (value?.some((p) => typeof p !== "string"))
           cuts.push({ span: spot.inner, hole: { value, encoding: "xml" } });
       }

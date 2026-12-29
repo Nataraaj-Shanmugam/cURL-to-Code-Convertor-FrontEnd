@@ -7,6 +7,7 @@ import { afterEach, vi } from "vitest";
 import Workspace from "@/components/features/workspace/Workspace";
 import { parseCurl } from "@/lib/curl/parser";
 import { useWorkspace, type Workspace as State } from "@/lib/hooks/useWorkspace";
+import type { ParsedCurl } from "@/types/curl";
 import type { SuiteDesign, TestDesign } from "@/types/design";
 import { renderWithProviders } from "../test-utils";
 
@@ -19,6 +20,8 @@ export interface Given {
   id?: string;
   curl: string;
   design?: TestDesign;
+  /** The request itself, when it is more than its command says. */
+  parsed?: ParsedCurl;
 }
 
 export interface World {
@@ -39,8 +42,7 @@ export async function openWorkspace(
   const saved = vi.fn();
   function Host() {
     const workspace = useWorkspace({
-      items: given.map(({ id, curl, design }) => {
-        const parsed = parseCurl(curl);
+      items: given.map(({ id, curl, design, parsed = parseCurl(curl) }) => {
         return {
           id,
           originalCurl: curl,

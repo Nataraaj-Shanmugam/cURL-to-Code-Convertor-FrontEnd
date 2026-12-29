@@ -1,6 +1,5 @@
 package support;
 
-import io.restassured.builder.RequestSpecBuilder;
 //@if files
 import io.restassured.builder.MultiPartSpecBuilder;
 //@end
@@ -85,18 +84,17 @@ public final class Parts {
 
     //@end
     public RequestSpecification spec() {
-        RequestSpecBuilder spec = new RequestSpecBuilder().addRequestSpecification(base);
         changed("header").forEach((name, value) -> {
             if (name.equalsIgnoreCase("Content-Type")) {
-                spec.setContentType(value);
+                base.contentType(value);
             } else {
-                spec.addHeader(name, value);
+                base.header(name, value);
             }
         });
-        changed("query").forEach((name, value) -> spec.addQueryParam(plain(name), value));
-        changed("cookie").forEach(spec::addCookie);
-        changed("path").forEach(spec::addPathParam);
-        changed("form").forEach((name, value) -> spec.addFormParam(plain(name), value));
+        changed("query").forEach((name, value) -> base.queryParam(plain(name), value));
+        changed("cookie").forEach((name, value) -> base.cookie(name, value));
+        changed("path").forEach((name, value) -> base.pathParam(name, value));
+        changed("form").forEach((name, value) -> base.formParam(plain(name), value));
         //@if files
         changed("part").forEach((name, value) -> {
             MultiPartSpecBuilder part = files.containsKey(name)
@@ -110,10 +108,10 @@ public final class Parts {
             if (types.get(name) != null) {
                 part.mimeType(types.get(name));
             }
-            spec.addMultiPart(part.build());
+            base.multiPart(part.build());
         });
         //@end
-        return spec.build();
+        return base;
     }
 
     private Parts put(String kind, String name, String value) {

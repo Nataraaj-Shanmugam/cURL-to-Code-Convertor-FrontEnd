@@ -2,6 +2,7 @@ package support;
 
 import io.restassured.RestAssured;
 import io.restassured.builder.MultiPartSpecBuilder;
+import io.restassured.builder.RequestSpecBuilder;
 import io.restassured.filter.Filter;
 import io.restassured.filter.FilterContext;
 import io.restassured.http.Header;
@@ -10,6 +11,7 @@ import io.restassured.specification.FilterableRequestSpecification;
 import io.restassured.specification.FilterableResponseSpecification;
 import io.restassured.specification.MultiPartSpecification;
 import io.restassured.specification.RequestSpecification;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -45,7 +47,7 @@ public final class RedirectFilter implements Filter {
             cookies &= next.sameHost;
             body &= next.withBody;
             headers = next.headers(headers);
-            RequestSpecification spec = RestAssured.given().config(request.getConfig()).urlEncodingEnabled(false).headers(headers);
+            RequestSpecification spec = next(request, cookies).urlEncodingEnabled(false).headers(headers);
             if (request.getProxySpecification() != null) {
                 spec.proxy(request.getProxySpecification());
             }
@@ -75,5 +77,18 @@ public final class RedirectFilter implements Filter {
             }
             answer = spec.request(method, url);
         }
+    }
+
+    /** A request like the first one, its sign-in included on the same host, without the values it starts with. */
+    private static RequestSpecification next(FilterableRequestSpecification first, boolean sameHost) {
+        RequestSpecBuilder same = new RequestSpecBuilder().setConfig(first.getConfig());
+        if (sameHost && first.getAuthenticationScheme() != null) {
+            same.setAuth(first.getAuthenticationScheme());
+        }
+        FilterableRequestSpecification spec = (FilterableRequestSpecification) RestAssured.given().spec(same.build());
+        // What RestAssured.requestSpecification adds is among the first request's own headers and cookies.
+        spec.removeHeaders().removeCookies();
+        new ArrayList<>(spec.getQueryParams().keySet()).forEach(spec::removeQueryParam);
+        return sameHost ? spec : spec.auth().none();
     }
 }

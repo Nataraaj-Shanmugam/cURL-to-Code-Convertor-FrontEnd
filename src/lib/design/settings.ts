@@ -1,4 +1,5 @@
 /** The settings and secrets of a whole suite: what the environments table lists. */
+import { isSystemName } from "@/lib/codegen/model";
 import type { BatchItem } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
 import { hostSettings } from "@/lib/codegen/hosts";
@@ -71,7 +72,9 @@ export const variableProblem = (name: string): string | null =>
   !name.trim()
     ? "Enter a name"
     : /^[A-Za-z_][A-Za-z0-9_]*$/.test(name.trim())
-      ? null
+      ? isSystemName(name.trim())
+        ? `${name.trim()} is always set by the system, so the tests would read that`
+        : null
       : "Letters, digits and _ only, not starting with a digit";
 
 /** Gives a setting another name everywhere: its host or its places, and its row in every environment. */

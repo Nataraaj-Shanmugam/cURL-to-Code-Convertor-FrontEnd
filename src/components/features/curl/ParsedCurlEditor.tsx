@@ -91,7 +91,7 @@ import { BodyChildList } from "./editor/BodyFieldNode";
 import RawBodyView from "./editor/RawBodyView";
 import OriginalRequestHeader, { type PersistenceNote } from "./editor/OriginalRequestHeader";
 import { isHugeBody } from "@/lib/utils/bodySize";
-import { chosenSecrets, chosenSecretValues, hideInOriginal } from "@/lib/design/setValue";
+import { chosenSecrets, chosenSecretValues, hideInOriginal, maskValues } from "@/lib/design/setValue";
 import { toRetype } from "@/lib/design/secretNames";
 import { placeOfPath } from "@/lib/design/sources";
 import type { EditorControl } from "@/lib/hooks/useEditorState";
@@ -377,6 +377,8 @@ function ParsedCurlEditor({
       "user_agent",
       "referer",
       "proxy",
+      // Cases, checks and names have tabs of their own.
+      "test_design",
     ];
 
     Object.keys(parsedRecord).forEach((key) => {
@@ -1148,7 +1150,11 @@ function ParsedCurlEditor({
                                         }
                                         maskedText={
                                           typeof parsed.data === "string"
-                                            ? redactBodyString(parsed.data, { placeholder: MASK })
+                                            ? maskValues(
+                                                redactBodyString(parsed.data, { placeholder: MASK }),
+                                                chosenSecretValues(parsed),
+                                                MASK
+                                              )
                                             : JSON.stringify(parsed.data, null, 2)
                                         }
                                         className="text-xs whitespace-pre-wrap break-all"

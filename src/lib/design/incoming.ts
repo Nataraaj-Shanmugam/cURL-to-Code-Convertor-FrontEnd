@@ -25,6 +25,32 @@ const NOTE = /^\s*(?:#|\/\/|```|~~~|$)/;
 /** A line of words. What goes on with a command without a backslash starts with an option, a quote or an address. */
 const PROSE = /^\s*(?!https?:|curl)[A-Za-z0-9]/i;
 const STARTS = /^\s*(\$\s+)?curl(\.exe)?\s/i;
+/** A command further on in a line: TOKEN=$(curl -s …), sudo curl …, 1. curl …, me@host:~$ curl … */
+const INSIDE = /^(.*?[\s(`"'])(curl(?:\.exe)?\s+(?:-|["'$]|https?:|[\w.-]+[.:/]\w).*)$/i;
+/** An address or a value on a line of its own, after a backslash that was lost. */
+const goesOn = (line: string, current: string): boolean =>
+  /^\s*[\w-]+(\.[\w-]+)+(:\d+)?([/?]\S*)?\s*$/.test(line) || /\s--?[\w-]+\s*$/.test(current);
+
+/** The command of a line that has something before it, without the end of the $( ) around it. */
+function inside(line: string): string {
+  const [, before = "", command = ""] = INSIDE.exec(line) ?? [];
+  if (!command || openQuote(before.replace(/["'`]$/, ""), "")) return line;
+  return /[(`]$/.test(before) ? command.replace(/[)`]([^)`]*)$/, "$1") : command;
+}
+
+/** The line without a note at its end or what its answer is piped to: curl https://a.io | jq . # the first one */
+function withoutNote(line: string): string {
+  for (const m of line.matchAll(/\s#(?=\s)|\s*(?<!\|)\|(?!\|)/g))
+    if (!openQuote(line.slice(0, m.index), "")) return line.slice(0, m.index);
+  return line;
+}
+
+/** The word that ends the text of a <<EOF, when one starts on this line. */
+function heredoc(line: string, quote: string): string {
+  for (const m of line.matchAll(/(?<!<)<<-?\s*(['"]?)([A-Za-z_]\w*)\1/g))
+    if (!openQuote(line.slice(0, m.index), quote)) return m[2]!;
+  return "";
+}
 
 /**
  * Several commands in one text: a new one starts at a line that begins with "curl". A line that only continues the
@@ -48,15 +74,16 @@ export function splitCommands(text: string): string[] {
     }
     const continued = /[\\^`]\s*$/.test(current.replace(/\n$/, "").split("\n").pop() ?? "");
     const free = !quote && !continued;
-    if (free && (NOTE.test(whole) || (current && !STARTS.test(whole) && PROSE.test(whole))))
-      continue;
+    if (free && NOTE.test(whole)) continue;
     // `curl a && curl b` on one line.
-    for (const line of free ? inTurn(whole) : [whole]) {
+    for (const part of free ? inTurn(withoutNote(whole)) : [quote ? whole : withoutNote(whole)]) {
+      const line = free && !STARTS.test(part) ? inside(part) : part;
       if (free && STARTS.test(line)) done();
-      else if (free && !current) continue;
+      else if (free && (!current || (PROSE.test(line) && !goesOn(line, current)))) continue;
+      const before = quote;
       current += `${line}\n`;
       quote = openQuote(line, quote);
-      if (!quote) until = /<<-?\s*(['"]?)(\w+)\1/.exec(line)?.[2] ?? "";
+      if (!quote) until = heredoc(line, before);
     }
   }
   done();
@@ -91,6 +118,56 @@ function openQuote(line: string, before: string): string {
   return quote;
 }
 
+/**
+ * An imported command with its marks, also after the user changed it: what stands before and after the change is as it
+ * was, so each secret there is where it was. One inside the changed part is looked for by its value.
+ */
+function remark(
+  curl: string,
+  { curl: marked, of }: { curl: string; of: string },
+  secrets: ReadonlyArray<{ mark: string; value: string }>
+): string {
+  if (curl === of) return marked;
+  // Where each secret stands in the command as it was made.
+  const spots: Array<{ mark: string; start: number; end: number }> = [];
+  const pieces = marked.split(new RegExp(`(${secrets.map((s) => s.mark).join("|")})`));
+  let at = pieces[0]!.length;
+  for (let i = 1; i < pieces.length; i += 2) {
+    const next = pieces[i + 1]!;
+    const end = i + 2 < pieces.length ? of.indexOf(next, at) : of.length - next.length;
+    if (end < at) return curl;
+    spots.push({ mark: pieces[i]!, start: at, end: next ? end : of.length });
+    at = end + next.length;
+  }
+  let same = 0;
+  while (same < curl.length && curl[same] === of[same]) same++;
+  let tail = 0;
+  while (
+    tail < Math.min(curl.length, of.length) - same &&
+    curl[curl.length - 1 - tail] === of[of.length - 1 - tail]
+  )
+    tail++;
+  const shift = curl.length - of.length;
+  let out = "";
+  let from = 0;
+  for (const { mark, start, end } of spots) {
+    const begin =
+      end <= same
+        ? start
+        : start >= of.length - tail
+          ? start + shift
+          : curl.indexOf(of.slice(start, end), Math.max(from, Math.min(start, same)));
+    if (begin < from) continue;
+    out += curl.slice(from, begin) + mark;
+    from = begin + (end - start);
+  }
+  // The value anywhere else is the same secret, unless it is short enough to be a word like any other.
+  return secrets.reduce(
+    (now, { value, mark }) => (value.length < 8 ? now : now.split(value).join(mark)),
+    out + curl.slice(from)
+  );
+}
+
 export function readCommands(sources: readonly SourceCommand[]): Incoming {
   const failures: BatchParseFailure[] = [];
   const captured = new Set(
@@ -101,10 +178,12 @@ export function readCommands(sources: readonly SourceCommand[]): Incoming {
   sources.forEach(({ curl, from }, index) => {
     // What Postman calls a secret is followed by its place in the request, and is no part of the kept command.
     const { marked, secrets = [] } = from?.design ?? {};
-    const use = marked?.of === curl;
+    const use = marked && remark(curl, marked, secrets);
     const shown = (text: string) =>
       secrets.reduce((now, s) => now.split(s.mark).join(`{{${s.name}}}`), text);
-    splitCommands(use ? marked.curl : curl).forEach((command, part) => {
+    // {{baseUrl}} got its scheme in the import; the address the user typed over it has one of its own.
+    const text = (use ?? curl).replace(/https:\/\/(?=https?:\/\/)/g, "");
+    splitCommands(text).forEach((command, part) => {
       const outcome = parseCurlCommand(command);
       if (!outcome.ok) {
         failures.push({ index, curl: shown(command), message: outcome.message });
@@ -113,11 +192,7 @@ export function readCommands(sources: readonly SourceCommand[]): Incoming {
       const id = newId("r");
       const parsed = part
         ? outcome.parsed
-        : withImportedDesign(
-            outcome.parsed,
-            use || !from?.design ? from?.design : { ...from.design, secrets: [] },
-            captured
-          );
+        : withImportedDesign(outcome.parsed, from?.design, captured);
       const name = part ? "" : (from?.name ?? "").trim();
       const own = name && !isAddress(name);
       items.push({

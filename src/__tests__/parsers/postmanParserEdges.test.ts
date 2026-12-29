@@ -143,7 +143,7 @@ describe('postman: urls', () => {
     ['protocol with ://', { host: 'h.test', protocol: 'http://' }, "'http://h.test'"],
     ['trailing empty segment kept', { host: 'h.test', path: ['a', ''] }, "'https://h.test/a/'"],
     ['empty middle segments dropped', { host: 'h.test', path: ['a', '', 'b'] }, "'https://h.test/a/b'"],
-    ['variable host', { host: '{{base}}', path: ['x'] }, "'{{base}}/x'"],
+    ['variable host', { host: '{{base}}', path: ['x'] }, "'https://{{base}}/x'"],
     ['raw with query, fragment', { raw: 'h.test/p?a=1&b&&c=%20#frag' }, "'https://h.test/p?a=1&b&c=%20'"],
     ['raw host only', { raw: 'https://h.test' }, "'https://h.test'"],
     ['raw with scheme and port', { raw: 'http://h.test:81/x/y' }, "'http://h.test:81/x/y'"],

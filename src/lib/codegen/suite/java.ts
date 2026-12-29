@@ -333,7 +333,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     if (ra) {
       lines.push("given()");
       const base = framework
-        ? `${API}.of(${framework.client.trim() || "given()"})`
+        ? framework.client.trim() || "given()"
         : `${API}.${r.connection.name}()`;
       if (!row && base !== "given()") at(`.spec(${base})`);
       if (row) {
@@ -346,7 +346,13 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
           ...calls("form", form, sent, "form"),
           ...parts.map(partCall),
         ];
-        at(`.spec(${[`Parts.of(c, ${base})`, ...pad([...chain, ".spec()"], I + I)].join("\n")})`);
+        if (framework) {
+          // The row's parts go straight on the user's specification: each merge would send its headers once more.
+          const own = base === "given()" ? base : `given().spec(${base})`;
+          lines[0] = `Parts.of(c, ${own})`;
+          [...chain, ".spec()"].forEach(at);
+        } else
+          at(`.spec(${[`Parts.of(c, ${base})`, ...pad([...chain, ".spec()"], I + I)].join("\n")})`);
       }
       if (framework) {
         if (!hostIsTheirs(plan, r.connection)) at(`.baseUri(${host(r.connection)})`);

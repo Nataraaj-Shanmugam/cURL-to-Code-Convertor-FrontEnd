@@ -1,5 +1,5 @@
 /** A value that only the user calls a secret is hidden wherever the page repeats it. */
-import { act, renderHook, screen } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import DiffViewDialog from "@/components/features/curl/DiffViewDialog";
 import ExportJsonDialog from "@/components/features/curl/ExportJsonDialog";
@@ -85,6 +85,43 @@ describe("a value the user made a secret", () => {
     await openTab(world, /^Data cases/);
     expect(holds(pageText()).filter((v) => v !== "88123")).toEqual([]);
   });
+});
+
+describe("the request's own editor", () => {
+  it.each([
+    ["a form", "-d 'ref=made-up-1&b=1'", "form ref"],
+    ["XML", "-H 'Content-Type: application/xml' -d '<a><b>made-up-1</b></a>'", "xml /a/b"],
+  ])(
+    "hides a chosen secret in %s, and shows no inner data of the suite",
+    async (_, rest, place) => {
+      const parsed = namePathPart(
+        parseBodyData(parseCurl(`curl https://a.io/t/made-up-4 ${rest}`)),
+        2,
+        "tenant"
+      );
+      const design = {
+        ...parsed.test_design,
+        sources: {
+          [place]: { kind: "secret" as const, name: "REF" },
+          "path tenant": { kind: "secret" as const, name: "TENANT" },
+        },
+        checks: [{ id: "c", kind: "contains" as const, text: "ok" }],
+      };
+      await openWorkspace([
+        {
+          id: "a",
+          curl: `curl https://a.io/t/made-up-4 ${rest}`,
+          parsed: { ...parsed, test_design: design },
+        },
+      ]);
+      await waitFor(() => expect(document.body.textContent).toContain("Request Details"));
+      const open = [...document.querySelectorAll("input:not([type=password]),textarea")].map(
+        (e) => (e as HTMLInputElement).value
+      );
+      expect(document.body.textContent + open.join()).not.toMatch(/made-up/);
+      expect(document.body.textContent).not.toMatch(/test.design/i);
+    }
+  );
 });
 
 describe("undo from a message", () => {

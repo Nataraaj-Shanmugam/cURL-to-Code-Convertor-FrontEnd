@@ -12,7 +12,7 @@ import type {
   TestDesign,
 } from "@/types/design";
 import { locateJson } from "@/lib/codegen/bodyText";
-import { bodyText, isFormUrlencoded, isMultipart } from "@/lib/codegen/model";
+import { bodyText, isFormUrlencoded, isMultipart, notTheSystems } from "@/lib/codegen/model";
 import { isSecretName } from "@/lib/utils/redaction";
 import { readAnswer, proposeChecks, shapeOf, checkKey, type Proposal } from "./answer";
 import { looksLikeSignIn } from "./flows";
@@ -73,7 +73,7 @@ export const settingName = (name: string): string => {
     .replace(/[^A-Za-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .toUpperCase();
-  return /^[A-Z]/.test(out) ? out : `VALUE_${out}`;
+  return /^[A-Z]/.test(out) ? notTheSystems(out) : `VALUE_${out}`;
 };
 
 /** Writes `text` at a place, keeping everything else of the request. */
@@ -181,8 +181,15 @@ function resolvePlaceholders(
   const secrets = imported.secrets ?? [];
   // A secret in the address becomes a variable part of it; /reset-{{key}} as a whole, since no name stands for a piece.
   const addressed = secrets.reduce((now, { name, mark }) => {
-    const part = pathParts(now).find((p) => !p.name && p.value.includes(mark));
-    return part ? namePathPart(now, part.index, linkName(name)) : now;
+    // The same secret can stand in two parts; each is a variable of its own.
+    for (const part of pathParts(now).filter((p) => !p.name && p.value.includes(mark))) {
+      const base = linkName(name) + (part.value === mark ? "" : "Part");
+      const taken = new Set((now.path_parameters ?? []).map(String));
+      let own = base;
+      for (let n = 2; taken.has(own); n++) own = `${base}${n}`;
+      now = namePathPart(now, part.index, own);
+    }
+    return now;
   }, pathVariables(parsed));
   const { parsed: filled, names } = numbersFor(addressed);
   let out = filled;
@@ -218,7 +225,14 @@ function resolvePlaceholders(
           p.json
         )
       );
-      if (!p.secret) sources[p.place] = { kind: "secret", name: settingName(secret.name) };
+      // A longer text around the secret is another value, and needs a variable of its own.
+      const name =
+        text === secret.mark
+          ? secret.name
+          : p.kind === "path"
+            ? p.label
+            : `${secret.name} ${p.label}`;
+      if (!p.secret) sources[p.place] = { kind: "secret", name: settingName(name) };
       continue;
     }
     const name = WHOLE.exec(bearer ? bearer[2]! : text)?.[1];
@@ -235,8 +249,15 @@ function resolvePlaceholders(
     else sources[p.place] = { kind: "setting", name: settingName(name), required: true };
   }
   if (secrets.length) out = withoutMarks(out, secrets, sources);
+  // A name that is itself a secret variable has gone back to {{name}}.
+  const named = Object.fromEntries(
+    Object.entries(sources).map(([place, source]) => [
+      secrets.reduce((now, s) => now.split(s.mark).join(`{{${s.name}}}`), place),
+      source,
+    ])
+  );
   return Object.keys(sources).length
-    ? { ...out, test_design: { ...out.test_design, sources } }
+    ? { ...out, test_design: { ...out.test_design, sources: named } }
     : out;
 }
 
@@ -254,7 +275,11 @@ function withoutMarks(
     secrets.reduce((now, s) => now.split(s.mark).join(by(s)), text);
   const user = parsed.auth_config?.user;
   const own = typeof user === "string" && secrets.find((s) => user.includes(s.mark));
-  if (own) sources["auth user"] = { kind: "secret", name: settingName(own.name) };
+  if (own)
+    sources["auth user"] = {
+      kind: "secret",
+      name: settingName(user === own.mark ? own.name : `${own.name} user`),
+    };
   const auth =
     parsed.auth_config &&
     Object.fromEntries(

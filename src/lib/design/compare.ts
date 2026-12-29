@@ -205,6 +205,8 @@ export function withOwnNames(next: ParsedCurl, own: ParsedCurl): ParsedCurl {
       return mine[at]!;
     }
     // A plain ID here stays one.
+    if (theirName && next.test_design?.sources?.[`path ${theirName}`]?.kind === "secret")
+      return part;
     return theirName ? (value ? encodeURIComponent(value) : mine[at]!) : part;
   });
   const names = out.flatMap((p) => varOf(p) ?? []);
@@ -250,7 +252,11 @@ export function compareRequest(
     !fromSpec || !/^(header|cookie) /.test(p.place) || required.has(p.place);
   const otherBody = bodyKind(own) !== bodyKind(next) || then.get("")?.type !== now.get("")?.type;
   const gone = before.filter((p) => isPart(p) && !now.has(p.place) && leaves(p));
-  const come = after.filter((p) => isPart(p) && !then.has(p.place) && comes(p));
+  // A part that is a variable there and plain here is the same address.
+  const sameAddress = fixedPath(own, versionKnown) === fixedPath(next, versionKnown);
+  const come = after.filter(
+    (p) => isPart(p) && !then.has(p.place) && comes(p) && !(p.kind === "path" && sameAddress)
+  );
   const fields: FieldChange[] = [];
   const top = (list: PlaceInfo[]) =>
     list.filter((p) => !list.some((o) => o !== p && p.place.startsWith(`${o.place}/`)));
@@ -400,13 +406,22 @@ export function applyComparison(
       ...(pathValues ? { pathValues: { ...design.pathValues, ...pathValues } } : {}),
     };
     parsed = { ...parsed, test_design: design };
-    const here = new Set(listPlaces(parsed).map((p) => p.place));
+    const json = new Map(listPlaces(parsed).map((p) => [p.place, p.json]));
+    const here = new Set(json.keys());
     const gone = new Set(
       listPlaces(own)
         .map((p) => p.place)
         .filter((p) => !here.has(p))
     );
     design = parkMissing(design, gone, here);
+    // What came from the new version brings along where it comes from: a secret stays one.
+    const before = new Map(listPlaces(own).map((p) => [p.place, p.json]));
+    const brought = Object.entries(next.test_design?.sources ?? {}).filter(
+      ([place]) =>
+        here.has(place) && !design.sources?.[place] && before.get(place) !== json.get(place)
+    );
+    if (brought.length)
+      design = { ...design, sources: { ...design.sources, ...Object.fromEntries(brought) } };
     const added = change.fields.flatMap((f): CaseField[] =>
       f.kind === "new" && f.required
         ? [{ place: f.place, required: "spec", good: [], bad: [] }]

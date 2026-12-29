@@ -51,7 +51,8 @@ export interface JavaSupportOptions {
 }
 
 export function javaSupport(plan: SuitePlan, o: JavaSupportOptions): TargetFile[] {
-  const flags = flagsOf(plan);
+  const flags = new Set(flagsOf(plan));
+  if (plan.settings.setup === "framework") flags.add("own");
   const ra = o.flavour === "restAssured";
   const jsonOn = flags.has("json");
   const api = ra ? specFile(plan, o) : clientFile(plan, o);
@@ -178,7 +179,7 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
     `${I}/** Sends the Content-Type as given and text as UTF-8, as curl does, and reads numbers with all their digits. */`,
     ...(own
       ? [
-          `${I}private static RestAssuredConfig config(RestAssuredConfig yours) {`,
+          `${I}static RestAssuredConfig config(RestAssuredConfig yours) {`,
           `${I}${I}return yours`,
           `${I}${I}${I}${I}.redirect(yours.getRedirectConfig().followRedirects(false))`,
           `${I}${I}${I}${I}.encoderConfig(yours.getEncoderConfig().defaultContentCharset("UTF-8")`,
@@ -243,21 +244,7 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
           `${I}}`,
         ];
       });
-  const theirs = own
-    ? [
-        "",
-        `${I}/** Your own specification: how it connects, and all else you set in it, stays as it is. */`,
-        `${I}public static RequestSpecification of(RequestSpecification yours) {`,
-        `${I}${I}return RestAssured.given().spec(yours).config(config(SpecificationQuerier.query(yours).getConfig()));`,
-        `${I}}`,
-      ]
-    : [];
-  const body = [
-    ...connections,
-    ...theirs,
-    ...credentialMethods(plan, o.val),
-    ...(jsonOn ? config : []),
-  ];
+  const body = [...connections, ...credentialMethods(plan, o.val), ...(jsonOn ? config : [])];
   return javaClass(o.pkg, "ApiSpec", "The set-up every request shares.", body);
 }
 
@@ -322,8 +309,6 @@ const caSetting = (c: Connection): string =>
 
 const API_IMPORTS: Array<[RegExp, string]> = [
   [/\bRequestSpecBuilder\b/, "io.restassured.builder.RequestSpecBuilder"],
-  [/\bRestAssured\b/, "io.restassured.RestAssured"],
-  [/\bSpecificationQuerier\b/, "io.restassured.specification.SpecificationQuerier"],
   [/\bEncoderConfig\b/, "io.restassured.config.EncoderConfig"],
   [/\bHttpClientConfig\b/, "io.restassured.config.HttpClientConfig"],
   [/\bJsonConfig\b/, "io.restassured.config.JsonConfig"],

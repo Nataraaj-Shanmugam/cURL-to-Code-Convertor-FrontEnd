@@ -140,7 +140,7 @@ public final class Env {
             for (String form : forms(secret.getKey())) {
                 // A short secret ("1234") would garble ordinary text, so it is hidden only where a value stands.
                 String pattern = secret.getKey().length() < 6
-                        ? "(?<=[\"=:>]|[:=] )" + form + "(?=[\"&,;}<\\\\\\s]|$)"
+                        ? "(?<=[\"=:>/]|[:=] )" + form + "(?=[\"'&,;}<\\\\\\s/?]|$)"
                         : form;
                 out = out.replaceAll(pattern, name);
             }

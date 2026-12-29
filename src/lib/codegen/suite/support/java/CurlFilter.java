@@ -26,6 +26,10 @@ import java.util.Map;
 public final class CurlFilter implements Filter {
     @Override
     public Response filter(FilterableRequestSpecification request, FilterableResponseSpecification response, FilterContext context) {
+        //@if own
+        // Your own settings for the connection and all else stay as they are.
+        request.config(ApiSpec.config(request.getConfig()));
+        //@end
         Map<String, String> headers = new LinkedHashMap<>();
         for (Header header : request.getHeaders()) {
             if (!header.getName().equalsIgnoreCase("Content-Type") || request.getMultiPartParams().isEmpty()) {
