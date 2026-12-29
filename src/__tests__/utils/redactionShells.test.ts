@@ -209,3 +209,22 @@ describe('originalCurl is scrubbed by the parsed secrets wherever it is kept (SE
     expect(redactCurlForRequest(pythonPaste, pythonParsed, { placeholder: MASK })).toContain(MASK);
   });
 });
+
+describe('a secret given to the command as NAME=value (3.2.1)', () => {
+  it.each([
+    'API_TOKEN=fake-token-1 curl https://a.example.com',
+    'export API_TOKEN=fake-token-1; curl https://a.example.com',
+    'env MODE=x DB_PASSWORD=fake-token-1 curl https://a.example.com',
+    'API_TOKEN="fake-token-1" curl https://a.example.com',
+  ])('%s', (command) => {
+    const redacted = redactCurlString(command);
+    expect(redacted).not.toContain('fake-token-1');
+    expect(redacted).toContain('curl https://a.example.com');
+    expect(redactCurlString(redacted)).toBe(redacted);
+  });
+
+  it('leaves other names and a variable alone', () => {
+    const command = 'MODE=dark API_TOKEN=$SAVED curl https://a.example.com';
+    expect(redactCurlString(command)).toBe(command);
+  });
+});

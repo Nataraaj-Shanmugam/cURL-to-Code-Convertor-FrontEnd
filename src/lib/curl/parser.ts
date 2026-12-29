@@ -13,11 +13,14 @@
  *   unsupported-flag warnings keep their order.
  */
 import { powershellWebRequestArgs } from "@/lib/curl/powershell";
+import { extractPathParameters } from "@/lib/curl/pathParams";
 import { commandText, describeUnclosedQuote, firstWord } from "@/lib/curl/commands";
 import { TokenizeError, tokenizeCurl } from "@/lib/curl/tokenizer";
 import { FORM_MODIFIERS, readFormWord } from "@/lib/curl/formField";
 import { parseQuery, putKey, quote, splitUrl, splitUserinfo, unquote } from "@/lib/curl/url";
 import type { ParsedCurl } from "@/types/curl";
+
+export { extractPathParameters };
 
 export type CurlParseErrorCode = "EMPTY_COMMAND" | "NOT_CURL" | "TOKENIZATION_ERROR" | "MISSING_URL" | "INVALID_URL" | "PARSER_ERROR";
 
@@ -105,20 +108,6 @@ export function detectContentType(data: string, headers: Record<string, string>)
   if (stripped.startsWith("{") || stripped.startsWith("[")) return "application/json";
   if (data.includes("=") && data.includes("&")) return "application/x-www-form-urlencoded";
   return null;
-}
-
-// A :param fills a whole segment; a colon inside one (/models/gemini:generateContent, urn:li:person) is literal.
-const PATH_PARAM_PATTERNS = [/\{([^}]+)\}/g, /(?<=\/):([a-zA-Z_][a-zA-Z0-9_]*)(?=\/|$)/g, /<([^>]+)>/g];
-
-/** Finds {param}, :param and <param> path parameters; the template writes them all as {param}. */
-export function extractPathParameters(path: string): { template: string; params: string[] } {
-  const params = new Set<string>();
-  let template = path;
-  for (const pattern of PATH_PARAM_PATTERNS) {
-    for (const m of path.matchAll(pattern)) params.add(m[1]!);
-    template = template.replace(pattern, (_m, name: string) => `{${name}}`);
-  }
-  return { template, params: [...params] };
 }
 
 /** Case-insensitive header list that keeps the first spelling of each name. */
@@ -248,7 +237,7 @@ function parse(command: string): ParsedCurl {
     const word = firstWord(text);
     throw new CurlParseError(
       "NOT_CURL",
-      word && word.length <= 30
+      word
         ? `This starts with "${word}", not curl. Paste a command that starts with curl.`
         : "This is not a cURL command. Paste a command that starts with curl.",
       ["Commands of other programs, such as wget or httpie, are not read"]

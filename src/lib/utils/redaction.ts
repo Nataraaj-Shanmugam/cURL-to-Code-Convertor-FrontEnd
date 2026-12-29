@@ -1086,7 +1086,17 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
 
 /** Redacts a raw cURL command. */
 export function redactCurlString(curl: string, opts: RedactOptions = {}): string {
-  return redactText(curl, opts);
+  // API_TOKEN=abc curl ... (or export API_TOKEN=abc above it), with no quotes around the value.
+  const sub = makeSub(opts);
+  const placeholder = opts.placeholder ?? REDACTED_PLACEHOLDER;
+  const text = curl.replace(
+    /(^|[\s;&|])([A-Za-z_]\w*)=(?=[^\s"'$])((?:\\.|[^\s"'\\;&|])+)/g,
+    (m: string, before: string, name: string, value: string) =>
+      isSecretName(name) && !value.includes(placeholder) && !value.includes(REDACTED_PLACEHOLDER)
+        ? `${before}${name}=${sub(value)}`
+        : m
+  );
+  return redactText(text, opts);
 }
 
 // ── parsed requests ──────────────────────────────────────────────────────────
