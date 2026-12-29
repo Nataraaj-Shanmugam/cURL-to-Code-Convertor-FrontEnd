@@ -47,6 +47,8 @@ export default function LiveCodePreview({
   onHide,
   onMoreOptions,
 }: LiveCodePreviewProps) {
+  // Several editors can stand on the page, one of them shown.
+  const targetId = useId();
   const Heading = useSectionHeadingLevel();
   const headingId = useId();
   const [settings, setSettings] = useState<PreviewSettings>(loadPreviewSettings);
@@ -145,11 +147,11 @@ export default function LiveCodePreview({
 
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-[12rem] flex-1">
-          <label htmlFor="preview-target" className="mb-1 block text-xs text-muted-foreground">
+          <label htmlFor={targetId} className="mb-1 block text-xs text-muted-foreground">
             Language &amp; framework
           </label>
           <select
-            id="preview-target"
+            id={targetId}
             className={SELECT_CLASS}
             value={settings.target}
             title={targetInfo(settings.target).description}

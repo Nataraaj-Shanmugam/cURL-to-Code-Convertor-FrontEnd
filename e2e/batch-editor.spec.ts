@@ -229,7 +229,7 @@ test.describe("Batch Editor Page", () => {
     await sidebarRow(page, "POST /orders").click();
     await sidebarRow(page, "GET /users").click();
 
-    await expect(page.getByRole("textbox")).toHaveValue("/typing-in-progress");
+    await expect(page.getByLabel("Value of Endpoint")).toHaveValue("/typing-in-progress");
   });
 
   test("removing a request never makes a later edit overwrite a different one", async ({

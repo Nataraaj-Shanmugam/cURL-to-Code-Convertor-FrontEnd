@@ -3,7 +3,7 @@
  * required, the documented statuses, and the shape of each answer as JSON Schema draft-07.
  */
 import type { ParsedCurl } from "@/types/curl";
-import type { CaseTable, FieldRule, SpecRules } from "@/types/design";
+import type { Place, CaseTable, FieldRule, SpecRules } from "@/types/design";
 import type { OpenApiSpec } from "@/types/import";
 import { pointerKey, pointerParts } from "@/lib/codegen/bodyText";
 import {
@@ -491,8 +491,15 @@ const fieldsOf = (rules: SpecRules): FieldRule[] => {
   return variant ? [...outside, ...variant.fields] : rules.fields;
 };
 
+/** Header names are the same in any case. */
+export const placeKey = (place: Place): Place =>
+  place.startsWith("header ") ? place.toLowerCase() : place;
+
 export const ruleFor = (rules: SpecRules | undefined, place: string): FieldRule | undefined =>
-  rules && fieldsOf(rules).find((f) => f.place === place.replace(/\/\d+(?=\/|$)/g, "/0"));
+  rules &&
+  fieldsOf(rules).find(
+    (f) => placeKey(f.place) === placeKey(place.replace(/\/\d+(?=\/|$)/g, "/0"))
+  );
 
 /**
  * The request's case table with what the spec says filled in: values that should work and should be rejected,
@@ -503,15 +510,15 @@ export function specCases(parsed: ParsedCurl): CaseTable {
   const rules = design?.spec;
   const table = design?.cases ?? EMPTY_TABLE;
   if (!rules) return table;
-  const places = new Map(listPlaces(parsed).map((p) => [p.place, p]));
+  const places = new Map(listPlaces(parsed).map((p) => [placeKey(p.place), p]));
   const fields = [...table.fields];
   for (const rule of fieldsOf(rules)) {
-    const info: PlaceInfo | undefined = places.get(rule.place);
+    const info: PlaceInfo | undefined = places.get(placeKey(rule.place));
     // A whole body, a type the request doesn't send, or a value whose spelling the rule can't know.
     if (rule.place === "" || !info || info.secret) continue;
     if (info.kind === "header" && /^(content-type|accept)$/i.test(info.label)) continue;
-    const at = fields.findIndex((f) => f.place === rule.place);
-    const given = fields[at] ?? { place: rule.place, good: [], bad: [] };
+    const at = fields.findIndex((f) => f.place === info.place);
+    const given = fields[at] ?? { place: info.place, good: [], bad: [] };
     const next = withRule(given, info.alwaysSent ? { ...rule, required: false } : rule, info);
     if (!next.required && !next.good.length && !next.bad.length) continue;
     if (at >= 0) fields[at] = next;

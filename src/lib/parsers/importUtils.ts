@@ -59,7 +59,7 @@ export async function parseInput(
       return {
         format: "unknown",
         data: null,
-        error: `Invalid JSON on line ${badLine(trimmed)}: ${e instanceof Error ? e.message : String(e)}`,
+        error: `Invalid JSON: ${e instanceof Error ? e.message : String(e)} (line ${badLine(trimmed)})`,
       };
     }
   } else {

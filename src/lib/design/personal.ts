@@ -4,7 +4,7 @@ import type { ParsedCurl } from "@/types/curl";
 import type { CaseTable, CaseValue, Place } from "@/types/design";
 import { listPlaces } from "./places";
 import { setValue } from "./setValue";
-import { plainText } from "./sources";
+import { pathParts, plainText } from "./sources";
 
 export interface PersonalValue {
   item: string;
@@ -85,17 +85,47 @@ export function personalValues(items: readonly BatchItem[]): PersonalValue[] {
     }
     for (const { place, value } of design?.cases ? caseValues(design.cases) : [])
       if ("json" in value) look(place, value.json);
+    for (const check of design?.checks ?? []) {
+      if (check.kind === "equals") look(check.path, check.value);
+      if (check.kind === "oneOf") check.values.forEach((v) => look(check.path, v));
+    }
+    for (const part of pathParts(parsed)) if (!part.name) look("", JSON.stringify(part.value));
     return [...found.values()];
   });
 }
 
-/** The request with a made-up value wherever it had this one, its data cases included. */
+/** An address with another value for the parts that are exactly this one. */
+const inAddress = (text: string | undefined, value: string, madeUp: string) =>
+  text
+    ?.split("/")
+    .map((part) => (part === value || part === encodeURIComponent(value) ? madeUp : part))
+    .join("/");
+
+/** The request with a made-up value wherever it had this one, its data cases and checks included. */
 export function replacePersonal(parsed: ParsedCurl, value: string, madeUp: string): ParsedCurl {
   const next = (json: string) => (json.startsWith('"') ? JSON.stringify(madeUp) : madeUp);
   const fits = (json: string) => !/^[[{]/.test(json) && plainText(json) === value;
-  const out = listPlaces(parsed)
+  const placed = listPlaces(parsed)
     .filter((p) => fits(p.json))
     .reduce((acc, p) => setValue(acc, p.place, next(p.json)), parsed);
+  const checks = placed.test_design?.checks?.map((check) =>
+    check.kind === "equals" && fits(check.value)
+      ? { ...check, value: next(check.value) }
+      : check.kind === "oneOf" && check.values.some(fits)
+        ? { ...check, values: check.values.map((v) => (fits(v) ? next(v) : v)) }
+        : check
+  );
+  const address = (key: "endpoint" | "url" | "path_template") => {
+    const text = inAddress(placed[key], value, madeUp);
+    return text !== placed[key] && { [key]: text };
+  };
+  const out: ParsedCurl = {
+    ...placed,
+    ...address("endpoint"),
+    ...address("url"),
+    ...address("path_template"),
+    ...(checks && { test_design: { ...placed.test_design, checks } }),
+  };
   const table = out.test_design?.cases;
   if (!table || !caseValues(table).some((c) => "json" in c.value && fits(c.value.json))) return out;
   const swap = <T extends { value: CaseValue }>(v: T): T =>

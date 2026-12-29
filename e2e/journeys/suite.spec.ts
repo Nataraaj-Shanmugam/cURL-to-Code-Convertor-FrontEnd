@@ -281,7 +281,7 @@ test.describe("Data cases and checks", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("checkbox", { name: "amount is required" }).click();
     await page.getByRole("checkbox", { name: "No credentials" }).click();
-    await expect(page.getByText(/^2 rows should work, 3 should be rejected\./)).toBeVisible();
+    await expect(page.getByText(/^2 rows should work, 4 should be rejected\./)).toBeVisible();
     const { files } = await project(page, "java-restassured");
     const code = codeOf(files);
     expect(code).toContain("@DataProvider");
@@ -361,7 +361,7 @@ test.describe("Data cases and checks", () => {
       ),
     });
     await page.getByRole("button", { name: "Use these rows" }).click();
-    await expect(page.getByText(/^1 row should work, 1 should be rejected\./)).toBeVisible();
+    await expect(page.getByText(/^2 rows should work, 1 should be rejected\./)).toBeVisible();
     await expect(
       page.getByRole("grid").getByRole("rowheader", { name: "Indian account" })
     ).toBeVisible();

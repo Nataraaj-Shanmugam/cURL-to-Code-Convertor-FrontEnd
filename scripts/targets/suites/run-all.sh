@@ -18,7 +18,7 @@ case $project in
     for suite in $suites options; do
       dir=$out/$suite/$project
       # Each suite lists the packages it needs, and an own framework brings its own package.json.
-      [ -e "$dir/package.json" ] || cp "$out/accounts/$project/package.json" "$dir/package.json"
+      [ -e "$dir/package.json" ] || cp "$out/wide/$project/package.json" "$dir/package.json"
       (cd "$dir" && npm install --prefer-offline --no-audit --no-fund && npm install --no-save --prefer-offline --no-audit --no-fund typescript@5)
       # An own framework brings a tsconfig of its own.
       [ -e "$dir/tsconfig.json" ] || echo '{"compilerOptions":{"strict":true,"target":"ES2022","module":"ESNext","moduleResolution":"bundler","noEmit":true,"noUnusedLocals":true,"skipLibCheck":true,"types":["node"]},"include":["**/*.ts"],"exclude":["node_modules"]}' > "$dir/tsconfig.json"

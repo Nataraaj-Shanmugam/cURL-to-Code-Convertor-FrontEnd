@@ -97,7 +97,7 @@ export default function SuiteBar({
     <div
       role="toolbar"
       aria-label="Suite"
-      className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border bg-gradient-to-r from-primary/10 via-card to-card p-2 shadow-sm"
+      className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border bg-gradient-to-r from-primary/10 via-card to-card p-1.5 shadow-sm"
     >
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary shadow-inner">
         <Layers className="h-4 w-4" aria-hidden="true" />

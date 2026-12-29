@@ -3,9 +3,7 @@ import {
   FAKE_TOKEN,
   downloadFrom,
   filesInZip,
-  generate,
   openEditor,
-  openGenerate,
   sectionButton,
 } from "./helpers";
 
@@ -224,11 +222,13 @@ test.describe("Commands the editor understands", () => {
     );
     await expect(page.getByLabel("Certificate", { exact: true })).toHaveValue("client.pem");
     await expect(page.getByLabel("Private key")).toHaveValue("client.key");
-    const dialog = await openGenerate(page);
-    await generate(dialog);
+    await page.getByRole("button", { name: "Generate Code", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Generate Code", exact: true }).click();
+    await expect(dialog.getByText("Generated project")).toBeVisible();
     const zip = await downloadFrom(
       page,
-      dialog.getByRole("button", { name: "Download All (.zip)" })
+      dialog.getByRole("button", { name: /Download All/ })
     );
     const files = await filesInZip(zip);
     expect([...files.values()].join("\n")).toContain('setting("CLIENT_CERT", "client.p12")');

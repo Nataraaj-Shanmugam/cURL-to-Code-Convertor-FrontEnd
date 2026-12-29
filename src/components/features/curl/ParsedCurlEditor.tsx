@@ -502,7 +502,7 @@ function ParsedCurlEditor({
 
   // What the Original cURL card shows while masked; Copy puts the redacted form on the clipboard
   // (never the secrets, whether or not the card is currently revealed).
-  const chosenValues = useMemo(() => chosenSecretValues(parsed), [parsed]);
+  const chosenValues = useMemo(() => (parsed ? chosenSecretValues(parsed) : []), [parsed]);
   // Masked by pattern and by the secret values of the request it was parsed into, which also covers
   // shell shapes the patterns miss (PowerShell cookie objects, cmd `^"` quoting).
   const maskedOriginal = useMemo(

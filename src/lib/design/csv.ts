@@ -152,6 +152,8 @@ export function withRows(
   const nameAt = uses.findIndex((u) => u.kind === "name");
   const statusAt = uses.findIndex((u) => u.kind === "status");
   const pinned: PinnedRow[] = [...table.pinned];
+  // Rows of the file itself never replace each other, also when two have the same name.
+  const own = new Set<PinnedRow>();
   for (const row of data.rows) {
     const set = uses.flatMap((use, i) => {
       const cell = row[i];
@@ -184,9 +186,12 @@ export function withRows(
       set,
       ...(expected.length > 0 && !same && { expected }),
     };
-    const at = pinned.findIndex((p) => (name ? p.name === name : p.id === made.id));
+    const at = pinned.findIndex((p) => !own.has(p) && (name ? p.name === name : p.id === made.id));
+    own.add(made);
     if (at >= 0) pinned[at] = made;
     else pinned.push(made);
   }
-  return { ...table, pinned };
+  // A row that was deleted once is wanted again when a file brings it.
+  const ids = new Set([...own].map((row) => row.id));
+  return { ...table, pinned, deleted: table.deleted.filter((id) => !ids.has(id)) };
 }

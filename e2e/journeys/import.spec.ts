@@ -106,7 +106,7 @@ test.describe("Import journeys", () => {
 
     await expect(page).toHaveURL(/\/batch-editor$/);
     const list = page.getByRole("list", { name: "Requests" });
-    await list.getByRole("button", { name: "POST /v1/pets", exact: true }).click();
+    await list.getByRole("button", { name: "POST Create a pet", exact: true }).click();
     const panel = page.getByTestId("batch-editor-panel");
     await expect(panel.getByText('"Rex"').filter({ visible: true })).toBeVisible();
   });
@@ -201,8 +201,8 @@ test.describe("Import journeys", () => {
     await expect(page).toHaveURL(/\/batch-editor$/);
     const list = page.getByRole("list", { name: "Requests" });
     await expect(list.getByRole("listitem")).toHaveCount(2);
-    await expect(list.getByRole("button", { name: "GET /orders", exact: true })).toBeVisible();
-    await expect(list.getByRole("button", { name: "GET /health", exact: true })).toBeVisible();
+    await expect(list.getByRole("button", { name: "GET List orders", exact: true })).toBeVisible();
+    await expect(list.getByRole("button", { name: "GET Health", exact: true })).toBeVisible();
   });
 
   test("IMP-09 text that is not a collection or a spec is explained, then corrected", async ({

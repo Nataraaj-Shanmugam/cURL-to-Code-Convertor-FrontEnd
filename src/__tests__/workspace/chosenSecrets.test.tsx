@@ -156,7 +156,7 @@ describe("undo from a message", () => {
 
 it("an import that is not JSON says on which line", async () => {
   expect((await parseInput('{\n  "a": 1,\n  "b": ,\n}')).error).toMatch(
-    /^Invalid JSON on line 3: /
+    /^Invalid JSON: [^]* \(line 3\)$/
   );
 });
 

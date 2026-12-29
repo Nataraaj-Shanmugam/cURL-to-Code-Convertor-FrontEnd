@@ -46,7 +46,8 @@ const renderPage = (state?: { items?: ParsedCurlEntry[]; failures?: BatchParseFa
 /** The page once the chosen request's editor has loaded. */
 const openPage = async (state: Parameters<typeof renderPage>[0]) => {
   const view = renderPage(state);
-  await screen.findByRole("button", { name: /Original cURL Command/ });
+  // The editor is a chunk of its own; loading it the first time can take a busy machine more than a second.
+  await screen.findByRole("button", { name: /Original cURL Command/ }, { timeout: 10_000 });
   return view;
 };
 

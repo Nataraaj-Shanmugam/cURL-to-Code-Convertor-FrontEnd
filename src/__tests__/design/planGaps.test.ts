@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { parseCurl } from "@/lib/curl/parser";
+import { EMPTY_TABLE } from "@/lib/design/cases";
+import { withRows } from "@/lib/design/csv";
 import { emptySuite } from "@/lib/design/defaults";
+import { personalValues, replacePersonal } from "@/lib/design/personal";
+import { listPlaces } from "@/lib/design/places";
 import { readyList } from "@/lib/design/ready";
-import { readSpec, withVariantRows } from "@/lib/design/spec";
+import { readSpec, ruleFor, specCases, withVariantRows } from "@/lib/design/spec";
 import { notPlaced } from "@/lib/design/waiting";
 import type { ParsedCurl } from "@/types/curl";
 import type { SpecRules, TestDesign } from "@/types/design";
@@ -137,4 +141,65 @@ describe("the ready list", () => {
     });
     expect(alone.map((l) => l.text)).toContain("API_TOKEN, a secret");
   });
+});
+
+describe("rows of a file", () => {
+  it("with the same name stay two rows, and a row deleted before comes back", () => {
+    const places = listPlaces(parseCurl(`curl https://a.io ${JSON_TYPE} -d '{"n":1}'`));
+    const data = {
+      header: ["name", "n"],
+      rows: [
+        ["same", "2"],
+        ["same", "3"],
+      ],
+      json: false,
+    };
+    const uses = [{ kind: "name" as const }, { kind: "field" as const, place: "/n" }];
+    const once = withRows(EMPTY_TABLE, data, uses, places, [200]);
+    expect(once.pinned.map((r) => r.set[0]!.value)).toEqual([{ json: "2" }, { json: "3" }]);
+    const without = { ...once, pinned: [], deleted: once.pinned.map((r) => r.id) };
+    expect(withRows(without, data, uses, places, [200])).toEqual(once);
+  });
+});
+
+describe("personal values", () => {
+  it("are found and swapped in the address and in the checks too", () => {
+    const mail = "asha.raman@gmail.com";
+    const parsed: ParsedCurl = {
+      ...parseCurl(`curl https://a.io/users/${mail}/notes`),
+      test_design: {
+        checks: [
+          { id: "1", kind: "equals", path: "/owner", value: JSON.stringify(mail) },
+          { id: "2", kind: "oneOf", path: "/by", values: ['"x"', JSON.stringify(mail)] },
+        ],
+      },
+    };
+    const [found, ...rest] = personalValues([item("a", parsed)]);
+    expect(rest).toEqual([]);
+    const text = JSON.stringify(replacePersonal(parsed, found!.value, found!.madeUp));
+    expect(text).not.toContain("asha");
+    expect(text).toContain(`/users/${found!.madeUp}/notes`);
+  });
+});
+
+it("a spec's header is the request's own in any case", () => {
+  const rules = readSpec({
+    openapi: "3.0.0",
+    info: { title: "a", version: "1" },
+    paths: {
+      "/x": {
+        get: {
+          parameters: [
+            { in: "header", name: "x-stage", required: true, schema: { enum: ["qa", "live"] } },
+          ],
+        },
+      },
+    },
+  } as unknown as OpenApiSpec)[0]!.rules;
+  const parsed = {
+    ...parseCurl("curl https://a.io/x -H 'X-Stage: qa'"),
+    test_design: { spec: rules },
+  };
+  expect(ruleFor(rules, "header X-Stage")?.required).toBe(true);
+  expect(specCases(parsed).fields.map((f) => f.place)).toEqual(["header X-Stage"]);
 });

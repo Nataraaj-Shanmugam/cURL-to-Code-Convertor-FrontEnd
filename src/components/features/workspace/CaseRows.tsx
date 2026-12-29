@@ -73,6 +73,8 @@ export function AcceptedRows({ parsed, rows, onChange, announce }: RowsProps) {
   }, [table.fields, rows.accepted, parsed]);
   const [at, setAt] = useState({ row: 0, column: 0 });
   const [editing, setEditing] = useState<{ row: number; column: number } | null>(null);
+  const editingNow = useRef(editing);
+  editingNow.current = editing;
   const [limit, setLimit] = useState(PAGE);
   const gridRef = useRef<HTMLTableElement>(null);
   const shown = rows.accepted.slice(0, limit);
@@ -84,11 +86,13 @@ export function AcceptedRows({ parsed, rows, onChange, announce }: RowsProps) {
       column: Math.max(0, Math.min(last, column)),
     };
     setAt(next);
-    requestAnimationFrame(() =>
-      gridRef.current
-        ?.querySelector<HTMLElement>(`[data-cell="${next.row}-${next.column}"]`)
-        ?.focus()
-    );
+    const cell = () =>
+      gridRef.current?.querySelector<HTMLElement>(`[data-cell="${next.row}-${next.column}"]`);
+    const now = cell();
+    // A cell that is still being edited can take the focus only after its box is gone; one the user has started to
+    // edit in the meantime keeps it.
+    if (now && !now.querySelector("input")) now.focus();
+    else requestAnimationFrame(() => !editingNow.current && cell()?.focus());
   };
 
   // An edited row is kept from then on and moves up to the other kept rows; the focus goes along with it.
