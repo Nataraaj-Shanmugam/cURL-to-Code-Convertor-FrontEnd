@@ -109,6 +109,13 @@ interface Written {
   sent: Map<string, string>;
 }
 
+/** -F 'data=<meta.json': reading it can fail, which Java wants said. */
+const readsText = (r: PlannedRequest): boolean =>
+  r.body.kind === "parts" &&
+  r.body.parts.some(
+    (p) => "value" in p && p.value.some((v) => typeof v !== "string" && v.from?.kind === "file")
+  );
+
 export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: string[] } {
   const { settings, suite } = plan;
   const flavour: Flavour =
@@ -148,6 +155,8 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
       const held = captures.get(from.name)!;
       return held.text ? held.name : `Json.${as === "json" ? "write" : "text"}(${held.name})`;
     }
+    if (from.kind === "file")
+      return `new String(Files.readAllBytes(Paths.get(${javaString(from.path)})), StandardCharsets.UTF_8)`;
     switch (from.make) {
       case "email":
         return `Unique.email(${from.length ?? 254})`;
@@ -337,7 +346,12 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
         : `${API}.${r.connection.name}()`;
       // Everything goes straight on the user's specification: each merge would send its headers once more. How text
       // is written has to be set before the first body or field.
-      if (framework) lines[0] = `${API}.on(${base === "given()" ? base : `given().spec(${base})`})`;
+      if (framework)
+        // A client that starts from given() has the static settings of REST Assured already. A body with parts takes no
+        // other type, and the user's specification may name one.
+        lines[0] =
+          `${API}.on(${/^(?:RestAssured\.)?given\(/.test(base) ? base : `given().spec(${base})`})` +
+          (parts.length ? '.contentType("multipart/form-data")' : "");
       else if (!row && base !== "given()") at(`.spec(${base})`);
       if (row) {
         const chain = [
@@ -420,7 +434,9 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     // eslint-disable-next-line no-control-regex
     if (p.value.every((v) => typeof v === "string" && /^[\u0000-\u007f]*$/.test(v)))
       return `.multiPart(${name}, ${val(p.value)}${p.mime ? `, ${javaString(p.mime)}` : ""})`;
-    return `.multiPart(new MultiPartSpecBuilder(${val(p.value)}).controlName(${name})${p.mime ? `.mimeType(${javaString(p.mime)})` : ""}.charset("UTF-8").build())`;
+    // Without a type of its own a part would take the one that is set for the whole request.
+    const mime = p.mime ?? (framework && "text/plain");
+    return `.multiPart(new MultiPartSpecBuilder(${val(p.value)}).controlName(${name})${mime ? `.mimeType(${javaString(mime)})` : ""}.charset("UTF-8").build())`;
   };
 
   const partCall = (
@@ -672,7 +688,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
   function requestTests(r: PlannedRequest): string[][] {
     captures = new Map();
     const out: string[][] = [];
-    const throws = ra && r.body.kind !== "file" ? "" : " throws Exception";
+    const throws = ra && r.body.kind !== "file" && !readsText(r) ? "" : " throws Exception";
     // Both tables send the same request, so it is written once.
     const helper = r.accepted && r.rejected ? sender(r, throws) : null;
     const test = (name: string, list: Rows | null, tags: string[], provider: string | null) => {

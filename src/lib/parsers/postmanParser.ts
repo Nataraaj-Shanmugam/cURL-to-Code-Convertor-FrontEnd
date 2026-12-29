@@ -60,12 +60,15 @@ const VARIABLE = /\{\{\s*([^{}]+?)\s*\}\}/g;
 
 /**
  * Replaces `{{name}}` with its value (values may reference other variables). Unknown names stay as written, and so do
- * the ones without a value: a shared collection has its secrets emptied, and a script fills others in.
+ * the ones without a value that stand alone: a shared collection has its secrets emptied, and a script fills others in.
  */
 function resolve(text: string, vars: Vars, depth = 0): string {
   if (!text.includes("{{")) return text;
-  return text.replace(VARIABLE, (whole, name: string) => {
-    if (!Object.prototype.hasOwnProperty.call(vars, name) || vars[name] === "") return whole;
+  return text.replace(VARIABLE, (whole, name: string, at: number) => {
+    if (!Object.prototype.hasOwnProperty.call(vars, name)) return whole;
+    // {{baseUrl}}{{prefix}}/users: beside other text nothing is a value too.
+    const alone = /(^|[/\s"':=&?])$/.test(text.slice(0, at)) && /^($|[/\s"':&?#,}\]])/.test(text.slice(at + whole.length));
+    if (vars[name] === "" && alone) return whole;
     const value = vars[name]!;
     return depth < 5 ? resolve(value, vars, depth + 1) : value;
   });
@@ -535,7 +538,12 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
         return !isDynamic(name) && !scope.captured.has(name);
       });
       const { design: known, checks } = readDesign(item, scope);
-      const typed = new Set([...scope.secrets, ...secretsIn(item.variable)]);
+      // Secret as the user says, or by its name: where it stands may have a name that says nothing.
+      const typed = new Set([
+        ...scope.secrets,
+        ...secretsIn(item.variable),
+        ...Object.keys(vars).filter((name) => isSecretName(name)),
+      ]);
       const { request, parts } = markedParts(item.request, vars);
       const named = secretMarks(typed, vars);
       const secrets = [...named, ...parts];

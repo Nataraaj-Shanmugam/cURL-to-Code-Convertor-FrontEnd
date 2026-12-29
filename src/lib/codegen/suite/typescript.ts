@@ -121,6 +121,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       const held = captures.get(from.name)!;
       return held.text || as === "json" ? held.name : `textOf(${held.name})`;
     }
+    if (from.kind === "file") return `readFileSync(${tsString(from.path)}, "utf8")`;
     switch (from.make) {
       case "email":
         return `unique.email(${from.length ?? ""})`;

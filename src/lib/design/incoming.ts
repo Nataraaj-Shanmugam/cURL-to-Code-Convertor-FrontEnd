@@ -10,7 +10,7 @@ import { flowFromStored, newId, withImportedDesign, type ImportedDesign } from "
 
 export interface SourceCommand {
   curl: string;
-  from?: Pick<ImportedRequest, "name" | "folder" | "design" | "unresolvedVariables">;
+  from?: Pick<ImportedRequest, "name" | "folder" | "design">;
 }
 
 export interface Incoming {
@@ -98,11 +98,14 @@ function scan(line: string, before: string, dropping = false, until = ""): Scan 
       parts.push("");
       dropping = false;
       i++;
-    } else if (c === ";" && /^\s*$/.test(next)) {
+    } else if (c === ";" && (/^[\s;]*$/.test(next) || /^curl\s/i.test(line.slice(i + 1)))) {
       parts.push("");
       dropping = false;
     } else if (c === "|") {
       dropping = true;
+    } else if (c === "&" && /^\s+curl\s/i.test(line.slice(i + 1))) {
+      parts.push("");
+      dropping = false;
     } else if (c === "&" && /^\s*$/.test(line.slice(i + 1))) {
       return result();
     } else keep(c);
@@ -296,17 +299,23 @@ export function readCommands(sources: readonly SourceCommand[]): Incoming {
     const { text: use, secrets } = marked
       ? remark(curl, marked, from?.design?.secrets ?? [])
       : { text: curl, secrets: [] };
-    // A {{name}} without a value becomes a setting or a secret, also when nothing else is known of the request.
-    const known = from?.design ?? (from?.unresolvedVariables && {});
+    // A {{name}} without a value becomes a setting, a secret or a link, also when nothing else is known of the request.
+    const known = from ? (from.design ?? {}) : undefined;
     const design = marked ? { ...known, secrets: [...secrets] } : known;
     const shown = (text: string) =>
       secrets.reduce((now, s) => now.split(s.mark).join(`{{${s.name}}}`), text);
     // {{baseUrl}} got its scheme in the import; the address the user typed over it has one of its own.
     const text = use.replace(/https:\/\/(?=https?:\/\/)/g, "");
-    splitCommands(text).forEach((command, part) => {
+    const commands = splitCommands(text);
+    commands.forEach((command, part) => {
       const outcome = parseCurlCommand(command);
       if (!outcome.ok) {
-        failures.push({ index, curl: shown(command), message: outcome.message });
+        failures.push({
+          index,
+          ...(commands.length > 1 && { part }),
+          curl: shown(command),
+          message: outcome.message,
+        });
         return;
       }
       const id = newId("r");

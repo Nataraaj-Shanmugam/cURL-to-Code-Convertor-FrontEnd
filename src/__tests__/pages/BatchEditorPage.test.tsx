@@ -421,6 +421,23 @@ describe("BatchEditorPage", () => {
       expect(row("PUT /fixed")).toHaveAttribute("aria-current", "true");
     });
 
+    it("keeps the others of the same box when one of them is fixed", async () => {
+      const user = userEvent.setup();
+      const failed = (part: number) => ({ index: 0, part, curl: `curl "$B/${part}"`, message: "x" });
+      await openPage({ items: [ITEMS[0]!], failures: [failed(1), failed(2)] });
+
+      await user.click(screen.getByRole("button", { name: "Edit and retry command 1.2" }));
+      const box = screen.getByRole("textbox", { name: "cURL for command 1.2" });
+      await user.clear(box);
+      await user.type(box, "curl https://api.example.com/fixed");
+      await user.click(screen.getByRole("button", { name: "Retry command 1.2" }));
+
+      await waitFor(() => expect(rowNames()).toEqual(["GET /a", "GET /fixed"]));
+      expect(
+        screen.getByRole("button", { name: "Edit and retry command 1.3" })
+      ).toBeInTheDocument();
+    });
+
     it("keeps the entry, with the new error, when the retry fails again", async () => {
       const user = userEvent.setup();
       await openPage({ items: ITEMS, failures: failing });

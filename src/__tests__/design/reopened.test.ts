@@ -318,6 +318,68 @@ describe("what Postman marks as secret", () => {
     });
   });
 
+  it("is found by its name too, wherever it stands", () => {
+    const { parsed, sources, curl } = read(
+      {
+        url: "https://a.example.com/r",
+        header: [{ key: "X-Client", value: "{{plainClientSecret}}" }],
+        auth: {
+          type: "basic",
+          basic: [
+            { key: "username", value: "{{plainApiKey}}" },
+            { key: "password", value: "x" },
+          ],
+        },
+      },
+      { plainClientSecret: VALUE, plainApiKey: "made-up-key-3" }
+    );
+    expect(sources).toMatchObject({
+      "header X-Client": secret("PLAIN_CLIENT_SECRET"),
+      "auth user": secret("PLAIN_API_KEY"),
+    });
+    expect(curl + writeSuiteFile([item("a", parsed)], emptySuite("s"), null)).not.toMatch(
+      /made-up/
+    );
+  });
+
+  it("keeps a host beside an empty variable", () => {
+    const { parsed } = read(
+      { url: "{{plainBase}}{{plainPrefix}}/users" },
+      { plainBase: "https://a.example.com", plainPrefix: "" }
+    );
+    expect(`${parsed.base_url}${parsed.endpoint}`).toBe("https://a.example.com/users");
+  });
+
+  it("links a value that one request stores to an address that says nothing else", () => {
+    const { requests } = convertImport(
+      "postman",
+      {
+        info: { name: "c" },
+        item: [
+          {
+            name: "Create",
+            request: { method: "POST", url: "https://a.example.com/users" },
+            event: [
+              {
+                listen: "test",
+                script: { exec: ["pm.environment.set('userId', pm.response.json().id);"] },
+              },
+            ],
+          },
+          {
+            name: "Read",
+            request: { method: "GET", url: "https://a.example.com/users/{{userId}}" },
+          },
+        ],
+      } as unknown as PostmanCollection,
+      null
+    );
+    const { flows, items } = readCommands(requests.map((r) => ({ curl: r.curlCommand, from: r })));
+    expect(items[1]!.parsed.path_template).toBe("/users/{userId}");
+    expect(flows[0]!.links).toHaveLength(1);
+    expect(flows[0]!.links[0]!.uses[0]!.place).toBe("path userId");
+  });
+
   it("asks for the host once when the whole collection has none", () => {
     const { parsed } = read({ url: "{{baseUrl}}/orders" }, {});
     expect(parsed.base_url).toBe("https://{{baseUrl}}");
@@ -591,6 +653,11 @@ describe("a command that a shell wraps", () => {
   it("goes on with the next one after && and ; on any line", () => {
     expect(read("curl https://a.io/1 \\\n -d a && curl https://a.io/2")).toEqual(["/1 a", "/2"]);
     expect(read("curl https://a.io/1 -d a && \\\ncurl https://a.io/2")).toEqual(["/1 a", "/2"]);
+    expect(read("curl https://a.io/1 & curl 'https://a.io/2';curl https://a.io/3 &")).toEqual([
+      "/1",
+      "/2",
+      "/3",
+    ]);
     expect(
       read("if curl -f https://a.io/1; then\n echo ok\nfi\ncurl https://a.io/2; done")
     ).toEqual(["/1", "/2"]);

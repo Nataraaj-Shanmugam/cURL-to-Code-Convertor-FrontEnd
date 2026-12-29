@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { MaskedString } from "@/components/features/curl/editor/SecretValue";
 import { readCommands } from "@/lib/design/incoming";
+import { failureNumber } from "@/lib/utils/parseCurlBatch";
 import { MASK, redactCurlString } from "@/lib/utils/redaction";
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 
@@ -22,7 +23,7 @@ function FailedCommandRow({
   const [curl, setCurl] = useState(failure.curl);
   const [message, setMessage] = useState(failure.message);
   const [editing, setEditing] = useState(false);
-  const number = failure.index + 1;
+  const number = failureNumber(failure);
 
   const retry = () => {
     if (!curl.trim()) {
@@ -109,7 +110,7 @@ export default function ParseFailureBanner({
         </p>
         <ul className="space-y-3 max-h-48 overflow-y-auto pr-1">
           {failures.map((failure) => (
-            <FailedCommandRow key={failure.index} failure={failure} onParsed={onParsed} />
+            <FailedCommandRow key={failureNumber(failure)} failure={failure} onParsed={onParsed} />
           ))}
         </ul>
       </div>

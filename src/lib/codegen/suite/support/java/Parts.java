@@ -105,9 +105,7 @@ public final class Parts {
                 // REST Assured would write a question mark for each other letter.
                 part.charset("UTF-8");
             }
-            if (types.get(name) != null) {
-                part.mimeType(types.get(name));
-            }
+            part.mimeType(types.get(name) == null ? "text/plain" : types.get(name));
             base.multiPart(part.build());
         });
         //@end

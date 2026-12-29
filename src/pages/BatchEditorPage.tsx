@@ -14,6 +14,7 @@ import {
   resolveBatchRestore,
   saveBatchCopy,
 } from "@/lib/utils/batchStorage";
+import { failureNumber } from "@/lib/utils/parseCurlBatch";
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 
 /** A suite that came as several requests, or from a file. The Editor page is the same workspace with one request. */
@@ -58,8 +59,8 @@ export default function BatchEditorPage() {
 
   const handleParsed = (failure: BatchParseFailure, entries: ParsedCurlEntry[]) => {
     workspace.add(entries);
-    setFailures((prev) => prev.filter((f) => f.index !== failure.index));
-    toast.success(`Command ${failure.index + 1} parsed and added to the batch`);
+    setFailures((prev) => prev.filter((f) => f !== failure));
+    toast.success(`Command ${failureNumber(failure)} parsed and added to the batch`);
   };
   const banner =
     failures.length > 0 ? (

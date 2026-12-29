@@ -45,7 +45,7 @@ export interface SecretPart {
   /** The value from the cURL command (for .env.example it stays out; only the name is written). */
   value: string;
   /** Where else the test gets the value: a setting, one made during the run, an earlier answer. */
-  from?: Extract<Source, { kind: "setting" | "unique" }> | Capture;
+  from?: Extract<Source, { kind: "setting" | "unique" }> | Capture | { kind: "file"; path: string };
 }
 
 /** A value made of literal text and secrets: "Bearer " + API_TOKEN. */
@@ -164,6 +164,8 @@ export interface ModelOptions {
   certificates?: boolean;
   /** Values that come from an earlier answer of a flow, by place, with the text around them. */
   captures?: ReadonlyMap<Place, Val>;
+  /** The emitter can read a text field from a file, as -F 'data=<meta.json' does. */
+  readsFiles?: boolean;
   /** Told the variable of each secret and where it stands. */
   onSecret?: (place: Place, env: string, value: string) => void;
 }
@@ -645,11 +647,21 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
       parts.push({ kind: "file", name, ...fileSpec(value.slice(1)) });
     else {
       const text = value === null || value === undefined ? "" : pyText(value);
+      // -F 'data=<meta.json' sends what the file holds, as text.
+      const path = literal.has(name)
+        ? undefined
+        : /^\[File contents: ([^\]\n]+)\]$/.exec(text)?.[1];
+      if (path && !opts.readsFiles)
+        warnings.push(
+          `The form field '${name}' is the text of ${path}: read the file in the test.`
+        );
       parts.push({
         kind: "text",
         name,
         value:
-          chosen(`part ${name}`, text) ??
+          ((path &&
+            opts.readsFiles && [{ env: "", value: "", from: { kind: "file" as const, path } }]) ||
+            chosen(`part ${name}`, text)) ??
           (isSecretName(name) ? secret(name, text, `part ${name}`) : [text]),
         mime: formTypes[name] ?? null,
       });

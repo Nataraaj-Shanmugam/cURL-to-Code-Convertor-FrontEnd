@@ -105,6 +105,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
       const held = captures.get(from.name)!;
       return held.text || as === "json" ? held.name : `text_of(${held.name})`;
     }
+    if (from.kind === "file") return `Path(${pyString(from.path)}).read_text(encoding="utf-8")`;
     switch (from.make) {
       case "email":
         return `unique_email(${from.length ?? ""})`;

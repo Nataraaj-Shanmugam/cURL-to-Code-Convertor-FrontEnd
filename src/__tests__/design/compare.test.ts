@@ -344,3 +344,21 @@ describe("a part of the address that is a secret in the new version", () => {
     expect(next.test_design?.sources).toEqual({ "path tid": { kind: "secret", name: "TENANT" } });
   });
 });
+
+describe("a new version with the same requests", () => {
+  it("moves each address, and leaves the values of the suite alone", () => {
+    const host = "https://a.example.com";
+    const items = [
+      item("a", parseCurl(`curl ${host}/v1/users`)),
+      item("b", parseCurl(`curl '${host}/v1/orders/12?page=3'`)),
+    ];
+    const next = [coming(`curl ${host}/v2/users`), coming(`curl '${host}/v2/orders/12?page=1'`)];
+    const { comparison, items: moved } = takeAll(items, next);
+    expect(comparison.changes).toMatchObject([
+      { kind: "changed", path: "GET /v2/users", fields: [] },
+      { kind: "changed", path: "GET /v2/orders/12", fields: [] },
+    ]);
+    expect(moved.map((i) => i.parsed.endpoint)).toEqual(["/v2/users", "/v2/orders/12"]);
+    expect(JSON.stringify(moved[1]!.parsed)).toContain('"page":"3"');
+  });
+});

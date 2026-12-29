@@ -169,8 +169,7 @@ export default function CompareDialog({ onOpenChange }: { onOpenChange: (open: b
               {comparison.version && (
                 <Alert>
                   Every address moves from <code>/{comparison.version.from}</code> to{" "}
-                  <code>/{comparison.version.to}</code>. That is one change, taken over with the
-                  requests below.
+                  <code>/{comparison.version.to}</code>. Each request that stays ticked below moves.
                 </Alert>
               )}
               <ul className="divide-y rounded-lg border shadow-sm" aria-label="Changes">

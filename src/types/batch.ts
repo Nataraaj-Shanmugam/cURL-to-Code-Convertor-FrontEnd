@@ -12,6 +12,8 @@ export interface ParsedCurlEntry {
 export interface BatchParseFailure {
   /** 0-based position among the commands that were submitted for parsing. */
   index: number;
+  /** 0-based position among the commands of one box, when it held several. */
+  part?: number;
   curl: string;
   message: string;
 }

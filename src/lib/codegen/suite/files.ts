@@ -329,7 +329,7 @@ export function workflowFile(
   const examples = envFiles(plan).length > 0;
   const required = plan.settingsList.filter((s) => s.value === null).map((s) => s.name);
   const environments = suite.environments.slice(1).map((e) => e.name);
-  const tags = [...new Set(allRequests(plan).flatMap((r) => r.tags))];
+  const tags = [...new Set([...allRequests(plan), ...plan.flows].flatMap((tagged) => tagged.tags))];
   if (allRequests(plan).some((r) => r.rejected)) tags.push("rejected");
   const inputs = [
     ...(environments.length

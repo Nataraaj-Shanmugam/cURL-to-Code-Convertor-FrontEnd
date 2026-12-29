@@ -315,10 +315,13 @@ export function compareRequest(
   }
   const real = fields.length - values;
   const path =
-    own.method !== next.method || fixedPath(own, versionKnown) !== fixedPath(next, versionKnown)
+    // Moving to another version is a change of its own, to take over or not, also when nothing else is new.
+    own.method !== next.method || fixedPath(own, false) !== fixedPath(next, false)
       ? `${next.method} ${next.path_template || next.endpoint}`
       : undefined;
   if (otherBody && !real) fields.push({ kind: "body" });
+  // A new version's sample values are no reason to lose the ones this suite has.
+  if (path && !real && !otherBody && own.method === next.method && sameAddress) fields.length = 0;
   if (real || path || otherBody)
     return { kind: "changed", item: item.id, name: item.name, next, fields, ...(path && { path }) };
   if (values) return { kind: "values", item: item.id, name: item.name, next, fields };

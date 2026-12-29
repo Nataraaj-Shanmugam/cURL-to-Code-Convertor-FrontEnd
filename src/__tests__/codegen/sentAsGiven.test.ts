@@ -6,6 +6,8 @@ import { generateSuite } from "@/lib/codegen/suite";
 import { EMPTY_TABLE } from "@/lib/design/cases";
 import { emptySuite } from "@/lib/design/defaults";
 import { DEFAULT_SUITE_SETTINGS, suiteJob } from "@/lib/design/generateSettings";
+import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
+import { holdsSecret, redactBodyString, redactCurlString } from "@/lib/utils/redaction";
 import type { CaseTable } from "@/types/design";
 import type { SuiteSettings } from "@/lib/codegen/suite";
 
@@ -85,4 +87,88 @@ it("a name with spaces becomes one that Maven takes", async () => {
   const project = { ...DEFAULT_SUITE_SETTINGS.project, artifactId: " my api tests " };
   const { all } = await suite("java-restassured", RAW, { project });
   expect(all).toContain("<artifactId>my-api-tests</artifactId>");
+});
+
+describe("files of a form", () => {
+  it.each(TARGET_IDS)("have the type that curl gives them by their name: %s", async (target) => {
+    const { all } = await suite(
+      target,
+      "curl https://a.example.com/x -F f=@a.png -F g=@b.PDF -F h=@c.bin -F 'i=@d.png;type=image/x-own'"
+    );
+    for (const type of ["image/png", "application/pdf", "application/octet-stream", "image/x-own"])
+      expect(all).toContain(type);
+  });
+
+  it.each([
+    ["playwright-ts", 'readFileSync("meta.json", "utf8")'],
+    ["python-pytest", 'Path("meta.json").read_text(encoding="utf-8")'],
+    ["java-restassured", 'Files.readAllBytes(Paths.get("meta.json"))'],
+    ["java-httpclient", 'Files.readAllBytes(Paths.get("meta.json"))'],
+    ["playwright-java", 'Files.readAllBytes(Paths.get("meta.json"))'],
+  ] as const)("are read as text for -F 'x=<file': %s", async (target, code) => {
+    const { all } = await suite(
+      target,
+      `curl https://a.example.com/x -F 'data=<meta.json;type=application/json' -F f=@a.png`
+    );
+    expect(all).toContain(code);
+    expect(all).not.toContain("File contents");
+  });
+
+  it("in the user's own REST Assured set-up, whatever type that names", async () => {
+    const { all } = await suite("java-restassured", "curl https://a.example.com/x -F a=1", {
+      setup: "framework",
+    });
+    expect(all).toContain('ApiSpec.on(given()).contentType("multipart/form-data")');
+  });
+});
+
+describe("a form that a browser wrote out as one body", () => {
+  const field = (name: string, text: string, more = "") =>
+    `--b1\\r\\nContent-Disposition: form-data; name="${name}"${more}\\r\\n\\r\\n${text}\\r\\n`;
+  const command = (...fields: string[]) =>
+    `curl https://a.example.com/login -H 'content-type: multipart/form-data; boundary=b1' --data-raw $'${fields.join("")}--b1--\\r\\n'`;
+  const read = (curl: string) => {
+    const outcome = parseCurlCommand(curl);
+    if (!outcome.ok) throw new Error(outcome.message);
+    return outcome.parsed;
+  };
+
+  it("is read back into its fields, so a password is a secret", async () => {
+    const curl = command(
+      field("user", "@bob"),
+      field("password", "made-up-1"),
+      field("f", "", `; filename="a.png"\\r\\nContent-Type: image/png`)
+    );
+    const parsed = read(curl);
+    expect(parsed).toMatchObject({
+      form_data: { user: "@bob", password: "made-up-1" },
+      form_data_literal: ["user"],
+      form_files: { f: "a.png" },
+      form_file_types: { f: "image/png" },
+    });
+    expect(parsed.data).toBeUndefined();
+    expect(redactCurlString(curl)).not.toContain("made-up-1");
+    for (const target of TARGET_IDS) {
+      const item = { id: "a", name: "login", originalCurl: curl, parsed, baseline: parsed };
+      const result = await generateSuite(
+        suiteJob([item], emptySuite("s"), { ...DEFAULT_SUITE_SETTINGS, target })
+      );
+      expect(result.needs).toContain("PASSWORD");
+      expect(result.files.map((f) => f.content).join()).not.toContain("made-up-1");
+    }
+  });
+
+  it("stays as it was written when a field could not be sent alone, and still hides its secrets", () => {
+    for (const odd of [
+      command(field("password", "made-up-1"), field("a", "1"), field("a", "2")),
+      command(field("password", "made-up-1"), field("f", "", '; filename=""')),
+      command(field("password", "made-up-1"), field("f", "bytes", '; filename="a.png"')),
+    ]) {
+      const parsed = read(odd);
+      expect(parsed.form_data).toBeUndefined();
+      expect(holdsSecret(String(parsed.data))).toBe(true);
+      expect(redactBodyString(String(parsed.data))).not.toContain("made-up-1");
+    }
+    expect(read(RAW).form_data).toBeUndefined();
+  });
 });

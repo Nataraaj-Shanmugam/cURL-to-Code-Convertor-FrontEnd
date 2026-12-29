@@ -784,6 +784,14 @@ function redactPowerShell(
 const DATA_FLAGS = String.raw`-d|--data|--data-raw|--data-binary|--data-ascii|--data-urlencode|--json|-F|--form|--form-string`;
 const UNCLOSED_FLAGS = String.raw`(-H|--header|--proxy-header|-[uU]|--user|--proxy-user|-b|--cookie|--oauth2-bearer|--pass|--proxy-pass|-x|--proxy|${DATA_FLAGS})`;
 
+/** A line's end in a body, and in the ways bash, cmd and PowerShell write one. */
+const LINE_END = String.raw`(?:\r?\n|\\r\\n|\\n|\^\r?\n\r?\n|${"`"}r${"`"}n)`;
+/** One field of a form that was written out by hand: name="password", an empty line, the value. */
+const FORM_FIELD = new RegExp(
+  `(\\bname=[\\\\^\`]*"([^"\\\\^\`\\r\\n]+)[\\\\^\`]*"(?:${LINE_END}Content-[^\\\\^\`\\r\\n]*)*${LINE_END}{2})([\\s\\S]*?)(?=${LINE_END}--)`,
+  "gi"
+);
+
 /**
  * `-H 'X-Api-Key: abc https://x.com` (the quote never closes): curl would not run it, so the patterns above,
  * which need the closing quote, never see the value. The value runs to the end of the line, or to the URL or
@@ -860,6 +868,10 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // Windows shells (Chrome's "Copy as cURL (cmd)" and "Copy as PowerShell").
   out = redactCmdArgs(out, opts, placeholder);
   out = redactPowerShell(out, opts, sub, placeholder);
+
+  out = out.replace(FORM_FIELD, (whole, lead: string, name: string, value: string) =>
+    value && isSecretName(name) ? lead + String(sub(value)) : whole
+  );
 
   // curl -H / --header '<Name>: <value>'
   out = out.replace(

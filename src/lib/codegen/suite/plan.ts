@@ -320,6 +320,7 @@ export function planSuite(job: SuiteJob): SuitePlan {
       registry,
       hosts,
       certificates: true,
+      readsFiles: true,
       captures,
     });
     if (!step) model.warnings.forEach((w) => plan.warnings.push(prefixed(job, item, w)));
@@ -345,9 +346,11 @@ export function planSuite(job: SuiteJob): SuitePlan {
     for (const { step, captures } of planned.steps) {
       const item = items.get(step.request.id)!;
       if (inFlow.has(item.id))
-        buildRequestModel(item.parsed, { secrets: "inline", certificates: true }).warnings.forEach(
-          (w) => plan.warnings.push(prefixed(job, item, w))
-        );
+        buildRequestModel(item.parsed, {
+          secrets: "inline",
+          certificates: true,
+          readsFiles: true,
+        }).warnings.forEach((w) => plan.warnings.push(prefixed(job, item, w)));
       draft(item, captures, step);
     }
   }
@@ -505,7 +508,11 @@ export function planSuite(job: SuiteJob): SuitePlan {
     if (request.body.kind === "file")
       request.body.pieces.forEach((p) => p.file && plan.files.push(p.text));
     if (request.body.kind === "parts")
-      request.body.parts.forEach((p) => "path" in p && plan.files.push(p.path));
+      for (const p of request.body.parts)
+        if ("path" in p) plan.files.push(p.path);
+        else
+          for (const v of p.value)
+            if (typeof v !== "string" && v.from?.kind === "file") plan.files.push(v.from.path);
     for (const rows of [d.accepted, d.rejected])
       for (const row of rows?.rows ?? [])
         for (const { value } of row.set) if ("file" in value) plan.files.push(value.file);
@@ -648,6 +655,22 @@ function splitCookies(value: Val): Entry[] | null {
   return close() ? out : null;
 }
 
+/** The types curl knows by a file's name; it sends any other as application/octet-stream. */
+const FILE_TYPES: Readonly<Record<string, string>> = {
+  gif: "image/gif",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  svg: "image/svg+xml",
+  txt: "text/plain",
+  htm: "text/html",
+  html: "text/html",
+  pdf: "application/pdf",
+  xml: "application/xml",
+};
+const fileType = (path: string): string =>
+  FILE_TYPES[/\.(\w+)$/.exec(path)?.[1]?.toLowerCase() ?? ""] ?? "application/octet-stream";
+
 const APART = /^(form|xml|part) /;
 
 function planBody(m: RequestModel, varied: ReadonlySet<Place>): PlanBody {
@@ -658,7 +681,7 @@ function planBody(m: RequestModel, varied: ReadonlySet<Place>): PlanBody {
       kind: "parts",
       parts: m.parts.map((p, i) =>
         p.kind === "file"
-          ? { key: keys[i]!, path: p.path, mime: p.mime ?? "application/octet-stream" }
+          ? { key: keys[i]!, path: p.path, mime: p.mime ?? fileType(p.path) }
           : { key: keys[i]!, value: p.value, mime: p.mime }
       ),
     };
