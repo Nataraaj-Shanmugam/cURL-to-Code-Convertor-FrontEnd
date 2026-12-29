@@ -2,7 +2,7 @@
  * Java tests that use only the JDK's java.net.http.HttpClient (Java 11+), with TestNG or JUnit 5. Every test
  * builds its own client, so each request keeps its own redirects, timeouts, proxy and -k.
  */
-import { commentSafe, javaString, sanitizeJavaName } from "../java";
+import { commentSafe, javaPieces, javaString, sanitizeJavaName } from "../java";
 import { hasSecret } from "../model";
 import {
   baseName,
@@ -12,16 +12,15 @@ import {
   loggedRequest,
   mergeVal,
   modelWarnings,
-  pathParamPlaceholder,
+  pathParamValue,
   requestHeaders,
-  testSecrets,
   urlPieces,
 } from "./common";
 import type { TargetFile, TargetModule, TargetOptions, TestCase } from "./info";
 import {
   concat,
   queryExpr,
-  JAVA_ENV_HELPER,
+  javaHelpers,
   javaParamLocal,
   atLeastJava,
   javaAssertEquals,
@@ -92,21 +91,26 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
   // URL: path parameters as variables the user fills in, the query encoded.
   const pieces: Array<{ text: string } | { expr: string }> = [];
   const params: string[] = [];
+  let todos = false;
   for (const piece of urlPieces(m)) {
-    if ("text" in piece) pieces.push({ text: uriText(piece.text, pieces.length === 0) });
+    if ("text" in piece) pieces.push({ text: uriText(piece.text, false) });
     else {
       const local = javaParamLocal(piece.param, used);
       used.add(local);
+      const { value, todo } = pathParamValue(m, piece.param);
+      todos ||= todo;
       params.push(
-        `${I}String ${local} = ${javaString(pathParamPlaceholder(piece.param))};  // Replace with actual value`
+        `${I}String ${local} = ${javaString(value)};${todo ? "  // Replace with actual value" : ""}`
       );
       pieces.push({ expr: local });
     }
   }
-  if (params.length) add(`${I}// TODO: Set actual path parameter values`, ...params, "");
+  if (todos) add(`${I}// TODO: Set actual path parameter values`);
+  if (params.length) add(...params, "");
   const query = queryExpr(m.query);
   if (query.some((p) => "expr" in p)) needs.enc = true;
-  add(`${I}String url = ${concat([...pieces, ...query])};`, "");
+  const base = `setting(${javaString(m.baseSetting)}, ${javaString(uriText(m.baseUrl, true))})`;
+  add(`${I}String url = ${concat([{ expr: base }, ...pieces, ...query])};`, "");
 
   // Body
   let publisher = "HttpRequest.BodyPublishers.noBody()";
@@ -160,7 +164,11 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
       publisher = "HttpRequest.BodyPublishers.ofString(requestBody)";
     }
   } else if (b.kind === "text") {
-    add(`${I}// Request body`, `${I}String requestBody = ${javaLongString(b.text, I)};`, "");
+    add(
+      `${I}// Request body`,
+      `${I}String requestBody = ${b.pieces ? javaPieces(b.pieces, (t) => javaLongString(t, I), javaVal) : javaLongString(b.text, I)};`,
+      ""
+    );
     publisher = "HttpRequest.BodyPublishers.ofString(requestBody)";
   }
 
@@ -430,7 +438,6 @@ export function emit(
     );
 
   const helpers: string[][] = [];
-  if (testSecrets(tests).length) helpers.push(JAVA_ENV_HELPER);
   if (needs.headerValue) helpers.push(HEADER_VALUE_HELPER);
   if (needs.enc) helpers.push(ENC_HELPER);
   if (needs.multipart) helpers.push(MULTIPART_HELPER);
@@ -446,6 +453,7 @@ export function emit(
     "",
     ...(statics.length ? ["    static {", ...statics, "    }", ""] : []),
     body,
+    ...javaHelpers(body),
     ...helpers.flatMap((h) => ["", ...h]),
     "}",
     "",

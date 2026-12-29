@@ -2,6 +2,7 @@
  * Python API tests with pytest and requests: one test module with a test function per request, and a
  * requirements.txt to install the two libraries.
  */
+import type { BodyPiece } from "../bodyText";
 import type { RequestModel, Val } from "../model";
 import {
   MAX_LITERAL_VALUES,
@@ -14,7 +15,7 @@ import {
   literal,
   modelWarnings,
   numbersFitPython,
-  pathParamPlaceholder,
+  pathParamValue,
   requestHeaders,
   snakeCase,
   testSecrets,
@@ -58,6 +59,10 @@ const RESERVED = new Set([
   "start",
   "elapsed_ms",
   "env",
+  "setting",
+  "json",
+  "re",
+  "escape",
   "send",
   "pytest",
   "requests",
@@ -80,10 +85,31 @@ function pyName(raw: string, used: Set<string>, prefix: string): string {
 
 const oneLine = (text: string) => text.replace(/[\r\n\u2028\u2029]+/g, " ");
 
+/** A body's text with a value put in at each hole. */
+function pyPieces(pieces: ReadonlyArray<BodyPiece<Val>>, needs: Needs): string {
+  return pieces
+    .map((p) => {
+      if (typeof p === "string") return pyString(p);
+      const value = pyVal(p.value);
+      if (p.encoding === "raw") return value;
+      if (p.encoding === "json") {
+        needs.json = true;
+        return `json.dumps(${value})[1:-1]`;
+      }
+      if (p.encoding === "form") {
+        needs.quote = true;
+        return `quote(${value}, safe="")`;
+      }
+      needs.xml = true;
+      return `escape(${value}, {'"': "&quot;"})`;
+    })
+    .join(" + ");
+}
+
 interface Needs {
-  os: boolean;
+  json: boolean;
+  xml: boolean;
   time: boolean;
-  path: boolean;
   quote: boolean;
   digest: boolean;
   insecure: boolean;
@@ -108,15 +134,17 @@ function emitTest(
 
   // URL with path parameters as variables the user fills in.
   const params: string[] = [];
+  let todos = false;
   const pieces = urlPieces(m).map((p) => {
     if ("text" in p) return pyString(p.text);
     const local = pyName(p.param, used, "param");
-    params.push(
-      `${I}${local} = ${pyString(pathParamPlaceholder(p.param))}  # Replace with actual value`
-    );
+    const { value, todo } = pathParamValue(m, p.param);
+    todos ||= todo;
+    params.push(`${I}${local} = ${pyString(value)}${todo ? "  # Replace with actual value" : ""}`);
     return local;
   });
-  if (params.length) add(`${I}# TODO: Set actual path parameter values`, ...params, "");
+  if (todos) add(`${I}# TODO: Set actual path parameter values`);
+  if (params.length) add(...params, "");
 
   const args: string[] = [`${O}${pyString(m.method)},`, `${O}url,`];
 
@@ -151,13 +179,11 @@ function emitTest(
     const parts = m.parts.map((part) => {
       if (part.kind === "text")
         return `${O}    (${pyString(part.name)}, (None, ${pyVal(part.value)}${part.mime ? `, ${pyString(part.mime)}` : ""})),`;
-      needs.path = true;
       return `${O}    (${pyString(part.name)}, (${pyString(baseName(part.path))}, Path(${pyString(part.path)}).read_bytes(), ${pyString(part.mime ?? "application/octet-stream")})),`;
     });
     args.push(`${O}files=[`, ...parts, `${O}],`);
   } else if (b.kind === "files") {
     warnings.push(fileBodyWarning(m, "requests")!);
-    needs.path = true;
     if (b.pieces.length === 1)
       args.push(`${O}data=Path(${pyString(b.pieces[0]!.text)}).read_bytes(),`);
     else
@@ -178,10 +204,19 @@ function emitTest(
       numbersFitPython(v) &&
       countValues(v, MAX_LITERAL_VALUES) <= MAX_LITERAL_VALUES;
     // A str body goes out Latin-1 encoded (and fails past Latin-1); curl sends the bytes as typed, UTF-8.
+    const holes = new Map(
+      [...(b.holes ?? [])].map(([at, h]) => {
+        if (h.encoding !== "raw") return [at, pyVal(h.value)];
+        needs.json = true;
+        return [at, `json.loads(${pyVal(h.value)})`];
+      })
+    );
     args.push(
       asObject
-        ? `${O}json=${literal(v, O, PY_SYNTAX)},`
-        : `${O}data=${pyString(b.text)}.encode("utf-8"),`
+        ? `${O}json=${literal(v, O, PY_SYNTAX, holes)},`
+        : b.pieces
+          ? `${O}data=(${pyPieces(b.pieces, needs)}).encode("utf-8"),`
+          : `${O}data=${pyString(b.text)}.encode("utf-8"),`
     );
   }
 
@@ -236,7 +271,8 @@ function emitTest(
     );
     caller = "session";
   }
-  add(`${I}url = ${pieces.join(" + ")}`, "");
+  const base = `setting(${pyString(m.baseSetting)}, ${pyString(m.baseUrl)})`;
+  add(`${I}url = ${[base, ...pieces].join(" + ")}`, "");
   if (opts.assertResponseTime) {
     needs.time = true;
     add(`${I}start = time.perf_counter()`);
@@ -273,6 +309,14 @@ const ENV_HELPER = [
   '        raise RuntimeError(f"Set the {name} environment variable or add it to a .env file")',
   "    # A line break at the end comes from the file or command that set it, and no header can carry one.",
   '    return value.rstrip("\\r\\n")',
+  "",
+  "",
+];
+
+const SETTING_HELPER = [
+  "def setting(name, fallback):",
+  '    """A setting that changes by environment: an environment variable or a line of .env, or else the default."""',
+  "    return (os.environ.get(name) or _dot_env().get(name) or fallback).strip()",
   "",
   "",
   "_DOT_ENV = None",
@@ -326,9 +370,9 @@ export function emit(
   opts: TargetOptions
 ): ReturnType<TargetModule["emit"]> {
   const needs: Needs = {
-    os: false,
+    json: false,
+    xml: false,
     time: false,
-    path: false,
     quote: false,
     digest: false,
     insecure: false,
@@ -348,10 +392,13 @@ export function emit(
   const secrets = testSecrets(tests).length > 0;
 
   const std = [
-    ...(secrets ? ["import os", "import re"] : []),
+    ...(needs.json ? ["import json"] : []),
+    "import os",
+    "import re",
     ...(needs.time ? ["import time"] : []),
-    ...(needs.path || secrets ? ["from pathlib import Path"] : []),
+    "from pathlib import Path",
     ...(needs.quote ? ["from urllib.parse import quote"] : []),
+    ...(needs.xml ? ["from xml.sax.saxutils import escape"] : []),
   ];
   const third = [
     "import pytest",
@@ -359,7 +406,7 @@ export function emit(
     ...(needs.insecure ? ["import urllib3"] : []),
     ...(needs.digest ? ["from requests.auth import HTTPDigestAuth"] : []),
   ];
-  const header = [...(std.length ? [...std, ""] : []), ...third];
+  const header = [...std, "", ...third];
   if (needs.insecure)
     header.push(
       "",
@@ -373,7 +420,10 @@ export function emit(
     ...header,
     "",
     "",
-    ...(secrets ? [...ENV_HELPER, "", ""] : []),
+    ...(secrets ? ENV_HELPER : []),
+    ...SETTING_HELPER,
+    "",
+    "",
     ...SEND_HELPER,
     "",
     "",

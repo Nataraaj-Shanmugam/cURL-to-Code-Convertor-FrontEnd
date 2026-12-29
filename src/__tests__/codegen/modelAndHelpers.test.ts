@@ -78,19 +78,39 @@ describe("request model", () => {
     expect(cookie[2]).toBe("; =x");
   });
 
-  it("warns for secret keys left in a JSON or form body", () => {
+  it("reads the secrets of a JSON, form or XML body from the environment", () => {
     const json = env(
       `curl -X POST https://api.example.com/u -H 'Content-Type: application/json' -d '{"user":{"password":"p"},"list":[{"api_key":"k"}],"n":1}'`
     );
-    expect(json.warnings).toContain(
-      "The request body holds 'password', 'api_key', written into the test as given. Move these values to test data or an environment variable before you commit the test or share its reports, which can quote it."
+    expect(json.warnings).toEqual([]);
+    expect(json.secrets.map((s) => [s.env, s.value])).toEqual([
+      ["PASSWORD", "p"],
+      ["API_KEY", "k"],
+    ]);
+    const body = json.body as Extract<typeof json.body, { kind: "text" }>;
+    expect([...body.holes!.keys()]).toEqual(["/user/password", "/list/0/api_key"]);
+    expect(body.pieces!.map((p) => (typeof p === "string" ? p : "?")).join("")).toBe(
+      '{"user":{"password":"?"},"list":[{"api_key":"?"}],"n":1}'
     );
     const form = env(
       "curl -X POST https://api.example.com/u -d 'client_secret=s&bad=%E0%A4&page=1'"
     );
-    expect(
-      form.warnings.some((w) => w.includes("'client_secret'") && w.includes("this value"))
-    ).toBe(true);
+    expect(form.warnings).toEqual([]);
+    expect(form.secrets.map((s) => s.env)).toEqual(["CLIENT_SECRET"]);
+    expect((form.body as { pieces: unknown[] }).pieces).toEqual([
+      "client_secret=",
+      { value: form.secrets, encoding: "form" },
+      "&bad=%E0%A4&page=1",
+    ]);
+    const xml = env(
+      `curl https://api.example.com/u -H 'Content-Type: text/xml' -d '<a pin="12&amp;3"><password>p</password></a>'`
+    );
+    expect(xml.secrets.map((s) => [s.env, s.value])).toEqual([
+      ["PIN", "12&3"],
+      ["PASSWORD", "p"],
+    ]);
+    // A count of tokens is a setting of a language model, not a credential.
+    expect(env(`curl https://api.example.com/u -d '{"max_tokens":100}'`).secrets).toEqual([]);
     expect(env("curl -X POST https://api.example.com/u -d @f.json").warnings).toEqual([]);
   });
 });

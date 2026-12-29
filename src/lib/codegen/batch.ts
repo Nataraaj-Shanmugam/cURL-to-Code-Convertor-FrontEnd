@@ -21,7 +21,9 @@ import {
   type TestCase,
 } from "./targets/info";
 import { emitRestAssured } from "./emitters/restAssured";
-import { JAVA_ENV_HELPER, sanitizeJavaName } from "./java";
+import { hostSettings } from "./hosts";
+import { javaHelpers, sanitizeJavaName } from "./java";
+import { hostLines } from "./targets/common";
 import { generatePom } from "./pom";
 import { pomOptions, restAssuredOptions } from "./index";
 import { testngSuiteFile } from "./targets/javaProject";
@@ -151,8 +153,9 @@ const POM_PROJECT = {
   description: "Automated REST API tests using REST Assured",
 };
 
-/** Whether a REST Assured method reads a secret through the class's env() helper. */
-const usesEnvHelper = (body: string): boolean => /\benv\("/.test(body);
+/** The setting that holds each host of the job. */
+const jobHosts = (job: BatchJob): Map<string, string> =>
+  hostSettings(job.items.map((item) => item.parsed?.base_url || ""));
 
 /** The generation config for one request of the batch. */
 export function batchItemConfig(job: BatchJob, item: BatchJobItem): CodeGenerationConfig {
@@ -198,6 +201,7 @@ export function generateBatchItem(
       const model = buildRequestModel(item.parsed, {
         secrets: job.settings.secretsAsEnv ? "env" : "inline",
         registry,
+        hosts: jobHosts(job),
       });
       const test: TestCase = {
         model,
@@ -220,6 +224,7 @@ export function generateBatchItem(
     const model = buildRequestModel(item.parsed, {
       secrets: job.settings.secretsAsEnv ? "env" : "inline",
       registry,
+      hosts: jobHosts(job),
     });
     const result = emitRestAssured(model, {
       ...restAssuredOptions(item.parsed, config, format),
@@ -385,14 +390,14 @@ export function assembleBatch(
     `public class ${className} {`,
     "",
     methods.join("\n\n"),
-    ...(methods.some(usesEnvHelper) ? ["", ...JAVA_ENV_HELPER] : []),
+    ...javaHelpers(methods.join("\n")),
     "}",
     "",
   ].join("\n");
 
   const s = job.settings;
   const pomXml = batchPom(job, formats);
-  const envExample = envList(registry);
+  const envExample = envList(registry, jobHosts(job));
 
   return { code, pomXml, pomIsFull: s.pom === "full" && !!pomXml, envExample, warnings, failures };
 }
@@ -404,12 +409,13 @@ function batchPom(job: BatchJob, formats: DataFormat[]): string {
   return generatePom(pomOptions(config, false, combinedFormat(formats), s.pom === "dependencies"));
 }
 
-function envList(registry: SecretPart[]): string {
+function envList(registry: SecretPart[], hosts: ReadonlyMap<string, string>): string {
   return registry.length
     ? [
         "# Secrets the generated tests read. Set each one as an environment variable, or copy this file",
         "# to .env in the folder you run the tests from and fill in the values. Never commit real values.",
         ...registry.map((secret) => `${secret.env}=`),
+        ...hostLines([...hosts].map(([url, name]) => [name, url])),
         "",
       ].join("\n")
     : "";
@@ -436,7 +442,7 @@ function assemblePerRequest(
       `public class ${className} {`,
       "",
       result.body.replace(/^\n+|\n+$/g, ""),
-      ...(usesEnvHelper(result.body) ? ["", ...JAVA_ENV_HELPER] : []),
+      ...javaHelpers(result.body),
       "}",
       "",
     ].join("\n");
@@ -464,7 +470,7 @@ function assemblePerRequest(
       language: "xml",
     });
   if (pomIsFull && s.testFramework === "testng") files.push(testngSuiteFile(classNames));
-  const envExample = envList(registry);
+  const envExample = envList(registry, jobHosts(job));
   if (envExample)
     files.push({ tab: "env", label: ".env.example", name: ".env.example", content: envExample });
 

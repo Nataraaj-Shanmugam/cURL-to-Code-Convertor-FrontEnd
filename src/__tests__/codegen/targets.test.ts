@@ -127,7 +127,7 @@ describe("Java · HttpClient", () => {
     expect(r.code).toContain("public class UserApiTest {");
     expect(r.code).toContain("import org.testng.annotations.Test;");
     expect(r.code).toContain('String id = "idValue";  // Replace with actual value');
-    expect(r.code).toContain('"https://api.example.com/users/" + id + "?q=a%20b"');
+    expect(r.code).toContain('setting("BASE_URL", "https://api.example.com") + "/users/" + id + "?q=a%20b"');
     expect(r.code).toContain("Assert.assertEquals(response.statusCode(), 200");
     expect(r.files.map((f) => f.name)).toEqual(["UserApiTest.java", "pom.xml", "testng.xml"]);
     expect(r.file("pom.xml")).toContain("<artifactId>testng</artifactId>");
@@ -184,7 +184,7 @@ describe("Java · HttpClient", () => {
 
   it("warns about digest auth and reads bodies from files and multipart parts", async () => {
     const odd = await emit("java-httpclient", "curl 'https://a.io/a|b/[c]/100%/%20?q=x|y'");
-    expect(odd.code).toContain('"https://a.io/a%7Cb/%5Bc%5D/100%25/%20?q=x%7Cy"');
+    expect(odd.code).toContain('setting("BASE_URL", "https://a.io") + "/a%7Cb/%5Bc%5D/100%25/%20?q=x%7Cy"');
     const digest = await emit("java-httpclient", "curl --digest -u a:b https://a.io");
     expect(digest.warnings.join(" ")).toMatch(/digest/);
     const file = await emit("java-httpclient", "curl https://a.io -d @body.json");
@@ -212,7 +212,7 @@ describe("Playwright · TypeScript", () => {
     expect(r.code).toContain('test.describe("UserApiTest", () => {');
     expect(r.code).toContain("async ({ request }) =>");
     expect(r.code).toContain('const userId = "userIdValue";');
-    expect(r.code).toContain("`https://a.io/users/${userId}`");
+    expect(r.code).toContain('setting("BASE_URL", "https://a.io") + `/users/${userId}`');
     expect(r.code).toContain("data: {");
     expect(r.code).toContain("maxRedirects: 0");
     expect(r.files.map((f) => f.name)).toEqual([
@@ -336,7 +336,7 @@ describe("Playwright · Java", () => {
     expect(r.code).toContain("new APIRequest.NewContextOptions()");
     expect(r.code).toContain(".setIgnoreHTTPSErrors(true)");
     expect(r.code).toContain('.setProxy(new Proxy("http://px:1").setUsername("u")');
-    expect(r.code).toContain('"https://a.io/q?t=1&t=');
+    expect(r.code).toContain('setting("BASE_URL", "https://a.io") + "/q?t=1&t=');
     expect(r.code).toContain("t=x%20y");
     expect(r.code).toContain('"Basic " + Base64');
     expect(r.code).toContain(".setMaxRedirects(4)");
@@ -439,7 +439,7 @@ describe("Python · pytest", () => {
     expect(r.code).toContain("import requests");
     expect(r.code).toContain("def test_request1():");
     expect(r.code).toContain('param_class = "classValue"  # Replace with actual value');
-    expect(r.code).toContain('url = "https://a.io/users/" + param_class');
+    expect(r.code).toContain('url = setting("BASE_URL", "https://a.io") + "/users/" + param_class');
     expect(r.code).toContain('params={\n            "a": "1",');
     expect(r.code).toContain('"ok": False');
     expect(r.code).toContain('"x": None');
@@ -477,7 +477,7 @@ describe("Python · pytest", () => {
   it("writes basic auth, multipart, file and form bodies, and keeps exact decimals as text", async () => {
     const basic = await emit("python-pytest", "curl -u a:b https://a.io", {}, "inline");
     expect(basic.code).toContain('auth=("a", "b")');
-    expect(basic.code).not.toContain("import os");
+    expect(basic.code).not.toContain("def env(");
     const multi = await emit(
       "python-pytest",
       "curl https://a.io -F 'a=1;type=text/plain' -F f=@d/p.png"

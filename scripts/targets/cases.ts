@@ -16,6 +16,8 @@ export interface Expectation {
   json?: unknown;
   /** The body, compared as text. */
   text?: string;
+  /** The fields of a form body, decoded, in order. */
+  form?: Array<[string, string]>;
   /** JSON compared digit for digit, ignoring spaces between tokens. */
   jsonText?: string;
   /** Multipart part names, file names and contents. */
@@ -33,6 +35,8 @@ export interface TargetCase {
 const BASE = "http://localhost:8787";
 // Built here so no credential-shaped literal sits in the repository.
 const TOKEN = ["fixture", "token", "123"].join("-");
+/** A password with a quote and a backslash, as JSON writes it. */
+const ODD = 'pw\\"1\\\\2';
 
 export const CASES: TargetCase[] = [
   {
@@ -192,5 +196,43 @@ export const CASES: TargetCase[] = [
     curl: `curl '${BASE}/c14/import' -H 'Content-Type: text/csv' -d 'a,b'`,
     statusCode: 200,
     expect: { method: "POST", path: "/c14/import", text: "a,b" },
+  },
+  {
+    id: "c15",
+    title: "Secrets inside a JSON body, one with quotes and one a number",
+    curl: `curl '${BASE}/c15/login' -H 'Content-Type: application/json' -d '{"user":"alice","password":"${ODD}","mfa":{"otp":123456},"list":[{"api_key":"${TOKEN}"}]}'`,
+    statusCode: 200,
+    expect: {
+      method: "POST",
+      path: "/c15/login",
+      jsonText: `{"user":"alice","password":"${ODD}","mfa":{"otp":123456},"list":[{"api_key":"${TOKEN}"}]}`,
+    },
+  },
+  {
+    id: "c16",
+    title: "A secret inside a form body",
+    curl: `curl '${BASE}/c16/token' -d 'grant_type=client_credentials&client_secret=a%26b%20c%3D&scope=read'`,
+    statusCode: 200,
+    expect: {
+      method: "POST",
+      path: "/c16/token",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      form: [
+        ["grant_type", "client_credentials"],
+        ["client_secret", "a&b c="],
+        ["scope", "read"],
+      ],
+    },
+  },
+  {
+    id: "c17",
+    title: "Secrets inside an XML body",
+    curl: `curl '${BASE}/c17/soap' -H 'Content-Type: text/xml' -d '<login pin="7&amp;9"><user>al</user><password>p&lt;w</password></login>'`,
+    statusCode: 200,
+    expect: {
+      method: "POST",
+      path: "/c17/soap",
+      text: '<login pin="7&amp;9"><user>al</user><password>p&lt;w</password></login>',
+    },
   },
 ];

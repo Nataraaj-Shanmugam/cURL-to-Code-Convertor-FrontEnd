@@ -69,8 +69,8 @@ describe("BatchCodeGenerationDialog base URI", () => {
     ]);
 
     const methods = code.split("@Test").slice(1);
-    expect(methods[0]).toContain('given().baseUri("https://api.example.com")');
-    expect(methods[1]).toContain('given().baseUri("https://other.example.org")');
+    expect(methods[0]).toContain('given().baseUri(setting("BASE_URL", "https://api.example.com"))');
+    expect(methods[1]).toContain('given().baseUri(setting("OTHER_BASE_URL", "https://other.example.org"))');
   });
 
   it("keeps the base URI alongside relaxed HTTPS", async () => {
@@ -78,6 +78,6 @@ describe("BatchCodeGenerationDialog base URI", () => {
       makeItem("1", "/a", { ssl_config: { basic: { insecure: true } } }),
     ]);
 
-    expect(code).toContain('given().relaxedHTTPSValidation().baseUri("https://api.example.com")');
+    expect(code).toContain('given().relaxedHTTPSValidation().baseUri(setting("BASE_URL", "https://api.example.com"))');
   });
 });

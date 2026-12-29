@@ -9,6 +9,7 @@ import type {
   ParsedCurl,
 } from "@/types/curl";
 import { buildRequestModel, resolveFormat, type RequestModel } from "./model";
+import { hostLines } from "./targets/common";
 import { emitRestAssured, type RestAssuredOptions } from "./emitters/restAssured";
 import { generatePom, javaMajor, type PomOptions } from "./pom";
 
@@ -39,6 +40,7 @@ export function envExample(model: RequestModel, dotEnv = false): string {
           "# never commit real values.",
         ]),
     ...model.secrets.map((s) => `${s.env}=`),
+    ...hostLines([[model.baseSetting, model.baseUrl]]),
     "",
   ].join("\n");
 }

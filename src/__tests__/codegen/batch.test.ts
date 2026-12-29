@@ -80,8 +80,8 @@ describe("generateBatch", () => {
     expect(result.code).toContain("public class BatchApiTest {");
     expect(result.code.match(/@Test/g)).toHaveLength(2);
     expect(result.code).toContain("public void test1()");
-    expect(result.code).toContain('baseUri("https://a.test")');
-    expect(result.code).toContain('baseUri("https://b.test")');
+    expect(result.code).toContain('baseUri(setting("BASE_URL", "https://a.test"))');
+    expect(result.code).toContain('baseUri(setting("B_BASE_URL", "https://b.test"))');
     expect(result.code.trimEnd().endsWith("}")).toBe(true);
     expect(result.failures).toEqual([]);
   });
@@ -149,7 +149,7 @@ describe("generateBatch", () => {
     );
     const [withSecret, without] = result.files!.filter((f) => f.name.endsWith(".java"));
     expect(withSecret!.content).toContain("private static String env(String name)");
-    expect(without!.content).not.toContain("env(");
+    expect(without!.content).not.toMatch(/\benv\(/);
   });
 
   it("has no environment list when secrets stay in the code", () => {

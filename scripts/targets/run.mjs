@@ -6,6 +6,8 @@
  * The command runs in the project folder, with the values of the project's env.json in its environment; with
  * --dotenv they go in a .env file in the project folder instead (copied from .env.example and filled in, as a
  * user would), and the environment has none of them.
+ * PORT picks the mock server's port (8787 by default); the tests are then pointed at it with BASE_URL, so
+ * several projects can run at the same time.
  * Exit code 1 when the command fails or any case was not received as expected.
  */
 import { spawn } from "node:child_process";
@@ -22,6 +24,7 @@ if (!outDir || !projectName || sep !== "--" || !command) {
   console.error("Usage: node scripts/targets/run.mjs <out-dir> <project> [--dotenv] -- <command> [args...]");
   process.exit(2);
 }
+const port = Number(process.env.PORT ?? 8787);
 const projectDir = resolve(outDir, projectName);
 const expectations = JSON.parse(readFileSync(join(outDir, "expectations.json"), "utf8"));
 const values = JSON.parse(readFileSync(join(projectDir, "env.json"), "utf8"));
@@ -60,13 +63,13 @@ const server = createServer((req, res) => {
     res.end(JSON.stringify({ ok: true, path: url.pathname }));
   });
 });
-await new Promise((done) => server.listen(8787, "127.0.0.1", done));
+await new Promise((done) => server.listen(port, "127.0.0.1", done));
 
 const code = await new Promise((done) => {
   const child = spawn(command, args, {
     cwd: projectDir,
     stdio: "inherit",
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...(port === 8787 ? {} : { BASE_URL: `http://localhost:${port}` }), ...env },
     shell: process.platform === "win32",
   });
   child.on("exit", (c) => done(c ?? 1));
@@ -135,6 +138,10 @@ for (const [id, want] of Object.entries(expectations)) {
   }
   if (want.text !== undefined && got.body.toString("utf8") !== want.text)
     fail(`body ${JSON.stringify(got.body.toString("utf8"))} != ${JSON.stringify(want.text)}`);
+  if (want.form) {
+    const pairs = [...new URLSearchParams(got.body.toString("utf8")).entries()];
+    if (!isDeepStrictEqual(pairs, want.form)) fail(`form ${JSON.stringify(pairs)} != ${JSON.stringify(want.form)}`);
+  }
   // JSON whose numbers must arrive digit for digit; spacing between tokens may differ.
   if (want.jsonText !== undefined && compactJson(got.body.toString("utf8")) !== want.jsonText)
     fail(`body ${JSON.stringify(got.body.toString("utf8"))} != ${JSON.stringify(want.jsonText)}`);

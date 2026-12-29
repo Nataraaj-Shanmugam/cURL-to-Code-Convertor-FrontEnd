@@ -34,7 +34,7 @@ export const LIVE_RESULT = `public class BatchApiTest {
         // Secrets come from environment variables or a .env file (names in .env.example)
         String apiToken = env("API_TOKEN");
 
-        RequestSpecification request = RestAssured.given().baseUri("https://api.example.com");
+        RequestSpecification request = RestAssured.given().baseUri(setting("BASE_URL", "https://api.example.com"));
 
         // Request configuration: secret headers hidden from the log
         request.config(RestAssured.config()`;

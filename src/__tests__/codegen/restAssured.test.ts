@@ -92,7 +92,7 @@ describe("redirects, proxy and timeouts", () => {
       option: "method",
     });
     expect(method).toContain(
-      'RequestSpecification request = RestAssured.given().relaxedHTTPSValidation().baseUri("https://api.example.com");'
+      'RequestSpecification request = RestAssured.given().relaxedHTTPSValidation().baseUri(System.getenv().getOrDefault("BASE_URL", "https://api.example.com"));'
     );
     expect(method).toContain("request.config(RestAssured.config()");
     expect(method).toContain('.setParam("http.connection.timeout", 2000))');
@@ -179,7 +179,9 @@ describe("given/when/then", () => {
         dataFormat: "xml",
       }
     );
-    expect(out).toContain('.baseUri("https://api.example.com")');
+    expect(out).toContain(
+      '.baseUri(System.getenv().getOrDefault("BASE_URL", "https://api.example.com"))'
+    );
     expect(out).toContain(".relaxedHTTPSValidation()");
     expect(out).toContain(".config(RestAssured.config()");
     expect(out).toContain(
@@ -333,7 +335,7 @@ describe("secrets as environment variables", () => {
     );
     expect(out).toContain('headers.put("X-A", requestValue);');
     expect(envExample(model)).toBe(
-      "# Environment variables the generated test reads. Set them before running it;\n# never commit real values.\nREQUEST=\nREQUEST_VALUE=\n"
+      "# Environment variables the generated test reads. Set them before running it;\n# never commit real values.\nREQUEST=\nREQUEST_VALUE=\n\n# Settings with a default. Remove the # to run the tests against another environment.\n# BASE_URL=https://api.example.com\n"
     );
   });
 

@@ -11,6 +11,7 @@
  * - the method snippet sets the base URI and -k on the RequestSpecification (3.0 did that in the UI);
  * - multipart text parts keep their ;type=;
  * - there is no retry loop, and no Excel or Faker dependency in the pom (the app never offered them);
+ * - the host is a setting with the request's host as its default;
  * - the "(POJOGenerationError)" detail is gone from the POJO warning.
  */
 import { readFileSync } from "node:fs";
@@ -123,6 +124,12 @@ function normaliseNew(code: string): string {
   }
   return out
     .join("\n")
+    // 3.3 reads the host from a setting whose default is the host itself, through helpers at the class's end.
+    .replace(/RestAssured\.baseURI = setting\("BASE_URL", ("(?:\\.|[^"\\])*")\);/, "RestAssured.baseURI = $1;")
+    .replace(
+      /\n\n {4}\/\*\* A setting that changes by environment[\s\S]*return dotEnvValues;\n {4}\}(?=\n\}$)/,
+      ""
+    )
     .replace(
       /RequestSpecification request = RestAssured\.given\(\)[^;]*;/,
       "RequestSpecification request = RestAssured.given();"

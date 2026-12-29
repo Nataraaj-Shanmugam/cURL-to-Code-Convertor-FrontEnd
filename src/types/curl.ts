@@ -1,3 +1,5 @@
+import type { TestDesign } from "@/types/design";
+
 /**
  * Type definitions for cURL parsing and handling
  */
@@ -29,6 +31,9 @@ export interface ParsedCurl {
   data_file?: string;
   cookie_file?: string;
   warnings?: string[];
+
+  /** What the user designed around the request: value sources, data cases, checks. */
+  test_design?: TestDesign;
 
   // Config sections — returned by BE as grouped objects
   auth_config?: Record<string, unknown>;

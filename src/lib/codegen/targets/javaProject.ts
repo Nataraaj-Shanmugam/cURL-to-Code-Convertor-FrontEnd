@@ -169,7 +169,7 @@ export function javaVal(v: Val): string {
   return parts.length ? parts.join(" + ") : '""';
 }
 
-export { JAVA_ENV_HELPER } from "../java";
+export { javaHelpers } from "../java";
 
 /** `Assert.assertEquals(actual, expected, message)` (TestNG) or `assertEquals(expected, actual, message)` (JUnit). */
 export function javaAssertEquals(

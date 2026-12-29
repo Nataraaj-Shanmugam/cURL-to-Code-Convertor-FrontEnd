@@ -9,7 +9,8 @@ import type { DataFormat } from "@/types/curl";
 import {
   commentSafe,
   envVarLocal,
-  JAVA_ENV_HELPER,
+  javaHelpers,
+  javaPieces,
   javaEscape,
   javaString,
   sanitizeJavaName,
@@ -43,6 +44,9 @@ import {
   type BodyValue,
   type ExactNumber,
 } from "../values";
+import { pointerKey } from "../bodyText";
+import { pathParamValue } from "../targets/common";
+import { javaLongString } from "../targets/javaProject";
 import { parseXml, usesNamespaces, xmlToValue } from "../xml";
 
 /** A Java string constant holds at most 65535 bytes; 10,000 characters stay below that. */
@@ -227,6 +231,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
   const junit = opts.framework === "junit5";
   const A = junit ? "Assertions" : "Assert";
   const full = opts.option === "full";
+  const envHelper = full || !!opts.envHelper;
 
   // ── POJO ──
   const pojoModelName = sanitizePojoName(
@@ -307,7 +312,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     ([n, v]) => hasSecret(v) || isSecretCookie(n, valText(v))
   );
   const secretBody =
-    (model.body.kind === "text" && holdsSecret(model.body.text)) ||
+    (model.body.kind === "text" && (!!model.body.pieces || holdsSecret(model.body.text))) ||
     (model.body.kind === "files" &&
       model.body.pieces.some((p) => !p.file && holdsSecret(p.text))) ||
     model.parts.some(
@@ -327,7 +332,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       junit ? "    @BeforeAll" : "    @BeforeClass",
       junit ? "    public static void setup() {" : "    public void setup() {"
     );
-    if (model.baseUrl) setup.push(`${I}RestAssured.baseURI = ${javaString(model.baseUrl)};`);
+    if (model.baseUrl) setup.push(`${I}RestAssured.baseURI = ${host()};`);
     if (model.connectMs || model.maxMs || model.insecure) {
       const what: string[] = [];
       if (model.connectMs || model.maxMs)
@@ -349,7 +354,6 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
   const filePieces = model.body.kind === "files" ? model.body.pieces : null;
   const throwsIo = filePieces && filePieces.length > 1 ? " throws java.io.IOException" : "";
   add("", ...testAnnotation(opts), `    public void ${methodName}()${throwsIo} {`);
-  const envHelper = full || !!opts.envHelper;
   if (model.secrets.length) {
     if (envHelper) {
       add(`${I}// Secrets come from environment variables or a .env file (names in .env.example)`);
@@ -435,7 +439,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       "",
       ...setup,
       ...lines,
-      ...(model.secrets.length ? ["", ...JAVA_ENV_HELPER] : []),
+      ...javaHelpers([...setup, ...lines].join("\n")),
       "}",
     ].join("\n");
   } else {
@@ -458,10 +462,16 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
 
   // ── pieces ──
 
+  /** The host: a setting, whose default is the host from the cURL command. */
+  function host(): string {
+    const args = `${javaString(model.baseSetting)}, ${javaString(model.baseUrl)}`;
+    return envHelper ? `setting(${args})` : `System.getenv().getOrDefault(${args})`;
+  }
+
   function emitSpec() {
     let given = "RestAssured.given()";
     if (!full && model.insecure) given += ".relaxedHTTPSValidation()";
-    if (!full && model.baseUrl) given += `.baseUri(${javaString(model.baseUrl)})`;
+    if (!full && model.baseUrl) given += `.baseUri(${host()})`;
     add(`${I}RequestSpecification request = ${given};`, "");
     if (requestConfig.length)
       add(
@@ -493,7 +503,7 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     const chain: string[] = [];
     const c = (l: string) => chain.push(`${G}${l}`);
     if (!full && model.insecure) c(".relaxedHTTPSValidation()");
-    if (!full && model.baseUrl) c(`.baseUri(${javaString(model.baseUrl)})`);
+    if (!full && model.baseUrl) c(`.baseUri(${host()})`);
     if (requestConfig.length) {
       c(".config(RestAssured.config()");
       chain.push(...requestConfig.map((l) => `    ${l}`));
@@ -505,8 +515,12 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     for (const [name, value] of model.headers) c(`.header(${javaString(name)}, ${jv(value)})`);
     for (const [name, value] of model.query) c(`.queryParam(${javaString(name)}, ${jv(value)})`);
     for (const [name, value] of model.cookies) c(`.cookie(${javaString(name)}, ${jv(value)})`);
-    for (const p of model.pathParams)
-      c(`.pathParam(${javaString(p)}, ${javaString(`${p}Value`)})  // TODO: set the real value`);
+    for (const p of model.pathParams) {
+      const { value, todo } = pathParamValue(model, p);
+      c(
+        `.pathParam(${javaString(p)}, ${javaString(value)})${todo ? "  // TODO: set the real value" : ""}`
+      );
+    }
     for (const l of authLines("."))
       if (!l.trim().startsWith("//") && l.trim()) c(l.trim().replace(/;$/, ""));
     for (const l of proxyAndRedirectLines("."))
@@ -595,10 +609,15 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
       out.push("");
     }
     if (model.pathParams.length) {
-      out.push(`${I}// TODO: Set actual path parameter values`);
-      for (const p of model.pathParams)
+      const values = model.pathParams.map((p) => ({ p, ...pathParamValue(model, p) }));
+      out.push(
+        values.some((v) => v.todo)
+          ? `${I}// TODO: Set actual path parameter values`
+          : `${I}// Path parameters`
+      );
+      for (const { p, value, todo } of values)
         out.push(
-          `${I}request.pathParam(${javaString(p)}, ${javaString(`${p}Value`)});  // Replace with actual value`
+          `${I}request.pathParam(${javaString(p)}, ${javaString(value)});${todo ? "  // Replace with actual value" : ""}`
         );
       out.push("");
     }
@@ -729,7 +748,11 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
           prep.push(
             `${I}// Create request body: the POJO is filled from the cURL JSON (too large for a builder)`
           );
-          prep.push(...stringVariable("requestBodyJson", b.text));
+          if (b.pieces)
+            prep.push(
+              `${I}String requestBodyJson = ${javaPieces(b.pieces, (t) => javaLongString(t, I), jv)};`
+            );
+          else prep.push(...stringVariable("requestBodyJson", b.text));
           prep.push(
             `${I}${pojoModelName} requestBody;`,
             `${I}try {`,
@@ -759,7 +782,8 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
           builderData as BodyObject,
           I,
           `${pojoModelName} requestBody = `,
-          ";"
+          ";",
+          ""
         );
         if (format === "xml") prep.push("");
         return { prep, spec: [`${I}request.body(requestBody);`, ""], fluent: ".body(requestBody)" };
@@ -772,7 +796,11 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
           ? `${I}// Add XML request body`
           : `${I}// Add JSON request body`
     );
-    prep.push(...stringVariable("requestBody", b.text));
+    if (b.pieces)
+      prep.push(
+        `${I}String requestBody = ${javaPieces(b.pieces, (t) => javaLongString(t, I), jv)};`
+      );
+    else prep.push(...stringVariable("requestBody", b.text));
     return { prep, spec: [`${I}request.body(requestBody);`, ""], fluent: ".body(requestBody)" };
   }
 
@@ -794,8 +822,18 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     data: BodyObject,
     indent: string,
     prefix: string,
-    suffix: string
+    suffix: string,
+    at: string
   ) {
+    const holes = model.body.kind === "text" ? model.body.holes : undefined;
+    /** The value's own literal, or the variable that holds it. */
+    const written = (v: BodyValue, type: string, pointer: string): string => {
+      const hole = holes?.get(pointer);
+      if (!hole) return javaValue(v, type);
+      const text = jv(hole.value);
+      const boxed = type === "BigDecimal" || type === "BigInteger" ? `java.math.${type}` : type;
+      return type === "String" ? text : type === "Object" ? text : `new ${boxed}(${text})`;
+    };
     out.push(`${indent}${prefix}${node.qualifiedName}.builder()`);
     const inner = `${indent}    `;
     for (const [key, value] of data.entries) {
@@ -807,18 +845,29 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
           const items = value.filter((v): v is BodyObject => v instanceof BodyObject);
           out.push(`${inner}.${field.fieldName}(Arrays.asList(`);
           items.forEach((item, idx) =>
-            emitBuilder(out, child, item, `${inner}    `, "", idx < items.length - 1 ? "," : "")
+            emitBuilder(
+              out,
+              child,
+              item,
+              `${inner}    `,
+              "",
+              idx < items.length - 1 ? "," : "",
+              `${at}/${pointerKey(key)}/${value.indexOf(item)}`
+            )
           );
           out.push(`${inner}))`);
         } else
           out.push(
-            `${inner}.${field.fieldName}(Arrays.asList(${value.map((v) => javaValue(v, field.type)).join(", ")}))`
+            `${inner}.${field.fieldName}(Arrays.asList(${value.map((v, i) => written(v, field.type, `${at}/${pointerKey(key)}/${i}`)).join(", ")}))`
           );
       } else if (child && value instanceof BodyObject) {
         out.push(`${inner}.${field.fieldName}(`);
-        emitBuilder(out, child, value, `${inner}    `, "", "");
+        emitBuilder(out, child, value, `${inner}    `, "", "", `${at}/${pointerKey(key)}`);
         out.push(`${inner})`);
-      } else out.push(`${inner}.${field.fieldName}(${javaValue(value, field.type)})`);
+      } else
+        out.push(
+          `${inner}.${field.fieldName}(${written(value, field.type, `${at}/${pointerKey(key)}`)})`
+        );
     }
     out.push(`${inner}.build()${suffix}`);
   }

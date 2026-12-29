@@ -4,6 +4,7 @@
  * keeps secrets out of the reports.
  */
 import { toCamelCase } from "../java";
+import type { BodyPiece } from "../bodyText";
 import type { RequestModel, Val } from "../model";
 import {
   MAX_LITERAL_VALUES,
@@ -18,7 +19,7 @@ import {
   literal,
   modelWarnings,
   numbersFitDouble,
-  pathParamPlaceholder,
+  pathParamValue,
   requestHeaders,
   testSecrets,
   urlPieces,
@@ -50,6 +51,23 @@ function tsVal(v: Val): string {
   return parts.length ? parts.join(" + ") : '""';
 }
 
+/** A body's text with a value put in at each hole. */
+function tsPieces(pieces: ReadonlyArray<BodyPiece<Val>>): string {
+  return pieces
+    .map((p) =>
+      typeof p === "string"
+        ? tsString(p)
+        : p.encoding === "json"
+          ? `JSON.stringify(${tsVal(p.value)}).slice(1, -1)`
+          : p.encoding === "form"
+            ? `encodeURIComponent(${tsVal(p.value)})`
+            : p.encoding === "xml"
+              ? `xmlText(${tsVal(p.value)})`
+              : tsVal(p.value)
+    )
+    .join(" + ");
+}
+
 const I = "    ";
 const O = "      ";
 
@@ -59,6 +77,7 @@ const RESERVED = new Set([
   "start",
   "elapsedMs",
   "env",
+  "setting",
   "send",
   "test",
   "expect",
@@ -76,12 +95,7 @@ function localName(param: string, used: Set<string>): string {
 
 const oneLine = (text: string) => text.replace(/[\r\n\u2028\u2029]+/g, " ");
 
-function emitTest(
-  test: TestCase,
-  opts: TargetOptions,
-  needs: { readFile: boolean },
-  warnings: string[]
-): string[] {
+function emitTest(test: TestCase, opts: TargetOptions, warnings: string[]): string[] {
   const m: RequestModel = test.model;
   const out: string[] = [];
   const add = (...lines: string[]) => out.push(...lines);
@@ -93,16 +107,21 @@ function emitTest(
 
   // URL with path parameters as constants the user fills in.
   const params: string[] = [];
+  let todos = false;
   const pieces = urlPieces(m).map((p) => {
     if ("text" in p) return p.text.replace(/[`\\$]/g, (c) => `\\${c}`);
     const local = localName(p.param, used);
+    const { value, todo } = pathParamValue(m, p.param);
+    todos ||= todo;
     params.push(
-      `${I}const ${local} = ${tsString(pathParamPlaceholder(p.param))}; // Replace with actual value`
+      `${I}const ${local} = ${tsString(value)};${todo ? " // Replace with actual value" : ""}`
     );
     return `\${${local}}`;
   });
-  if (params.length) add(`${I}// TODO: Set actual path parameter values`, ...params, "");
-  const url = params.length ? `\`${pieces.join("")}\`` : tsString(m.baseUrl + m.endpoint);
+  if (todos) add(`${I}// TODO: Set actual path parameter values`);
+  if (params.length) add(...params, "");
+  const base = `setting(${tsString(m.baseSetting)}, ${tsString(m.baseUrl)})`;
+  const url = `${base} + ${params.length ? `\`${pieces.join("")}\`` : tsString(m.endpoint)}`;
 
   if (proxied) {
     const p = m.proxy!;
@@ -157,7 +176,6 @@ function emitTest(
   if (m.multipart && m.parts.length) {
     const parts = m.parts.map((part) => {
       if (part.kind === "text") return `${O}  ${tsKey(part.name)}: ${tsVal(part.value)},`;
-      needs.readFile = true;
       return `${O}  ${tsKey(part.name)}: { name: ${tsString(baseName(part.path))}, mimeType: ${tsString(part.mime ?? "application/octet-stream")}, buffer: readFileSync(${tsString(part.path)}) },`;
     });
     if (m.parts.some((p) => p.kind === "text" && p.mime))
@@ -167,7 +185,6 @@ function emitTest(
     options.push(`${O}multipart: {`, ...parts, `${O}},`);
   } else if (b.kind === "files") {
     warnings.push(fileBodyWarning(m, "Playwright")!);
-    needs.readFile = true;
     const exprs = b.pieces.map((p) =>
       p.file
         ? `readFileSync(${tsString(p.text)}${b.pieces.length > 1 ? ', "utf8"' : ""})`
@@ -183,7 +200,15 @@ function emitTest(
       typeof v === "object" &&
       numbersFitDouble(v) &&
       countValues(v, MAX_LITERAL_VALUES) <= MAX_LITERAL_VALUES;
-    options.push(`${O}data: ${asObject ? literal(v, O, TS_SYNTAX) : tsString(b.text)},`);
+    const holes = new Map(
+      [...(b.holes ?? [])].map(([at, h]) => [
+        at,
+        h.encoding === "raw" ? `JSON.parse(${tsVal(h.value)})` : tsVal(h.value),
+      ])
+    );
+    options.push(
+      `${O}data: ${asObject ? literal(v, O, TS_SYNTAX, holes) : b.pieces ? tsPieces(b.pieces) : tsString(b.text)},`
+    );
   }
 
   if (m.insecure) options.push(`${O}ignoreHTTPSErrors: true, // -k`);
@@ -240,6 +265,22 @@ const ENV_HELPER = [
   "  if (!value) throw new Error(`Set the ${name} environment variable or add it to a .env file`);",
   "  // A line break at the end comes from the file or command that set it, and no header can carry one.",
   '  return value.replace(/[\\r\\n]+$/, "");',
+  "}",
+  "",
+];
+
+const XML_HELPER = [
+  "/** A value inside an XML element or attribute, escaped. */",
+  "function xmlText(value: string): string {",
+  '  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");',
+  "}",
+  "",
+];
+
+const SETTING_HELPER = [
+  "/** A setting that changes by environment: an environment variable or a line of .env, or else the default. */",
+  "function setting(name: string, fallback: string): string {",
+  "  return (process.env[name] || dotEnv()[name] || fallback).trim();",
   "}",
   "",
   "let dotEnvValues: Record<string, string> | undefined;",
@@ -328,11 +369,10 @@ export function emit(
   tests: readonly TestCase[],
   opts: TargetOptions
 ): ReturnType<TargetModule["emit"]> {
-  const needs = { readFile: false };
   const perTest: string[][] = [];
   const bodies = tests.map((t) => {
     const w: string[] = [];
-    const lines = emitTest(t, opts, needs, w);
+    const lines = emitTest(t, opts, w);
     perTest.push(w);
     return lines.join("\n");
   });
@@ -342,13 +382,12 @@ export function emit(
   const fileBase = kebabCase(suite) || "api-test";
   const code = [
     'import { test, expect, type APIRequestContext, type APIResponse } from "@playwright/test";',
-    ...(needs.readFile || testSecrets(tests).length
-      ? [
-          `import { ${testSecrets(tests).length ? "existsSync, " : ""}readFileSync } from "node:fs";`,
-        ]
-      : []),
+    'import { existsSync, readFileSync } from "node:fs";',
     "",
-    ...(testSecrets(tests).length ? [...ENV_HELPER, ""] : []),
+    ...(testSecrets(tests).length ? ENV_HELPER : []),
+    ...(bodies.some((b) => b.includes("xmlText(")) ? XML_HELPER : []),
+    ...SETTING_HELPER,
+    "",
     `test.describe(${tsString(suite)}, () => {`,
     bodies.join("\n\n"),
     "});",

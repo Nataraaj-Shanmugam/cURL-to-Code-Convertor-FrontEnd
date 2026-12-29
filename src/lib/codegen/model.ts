@@ -5,6 +5,18 @@
  */
 import type { DataFormat, ParsedCurl } from "@/types/curl";
 import { FORM_MODIFIERS } from "@/lib/curl/formField";
+import {
+  atPointer,
+  cutHoles,
+  formPairs,
+  locateJson,
+  secretPlaces,
+  secretXmlPlaces,
+  type BodyHole,
+  type BodyPiece,
+  type Span,
+} from "./bodyText";
+import { hostSettings } from "./hosts";
 import { isInsecureCurl } from "@/lib/utils/insecureFlag";
 import {
   holdsSecret,
@@ -13,14 +25,7 @@ import {
   isSecretName,
   redactAuthorizationValue,
 } from "@/lib/utils/redaction";
-import {
-  BodyObject,
-  fromJs,
-  parseJsonExact,
-  pyFloatRepr,
-  pyJsonDumps,
-  type BodyValue,
-} from "./values";
+import { fromJs, parseJsonExact, pyFloatRepr, pyJsonDumps, type BodyValue } from "./values";
 
 /** A secret part of a value, read from an environment variable when the test runs. */
 export interface SecretPart {
@@ -55,8 +60,17 @@ export type Body =
   | { kind: "none" }
   /** `-d @file`: text pieces and file names, in order. */
   | { kind: "files"; pieces: Array<{ file: boolean; text: string }> }
-  /** `text` is what is sent; `value` is the parsed JSON (exact numbers) when it is JSON. */
-  | { kind: "text"; text: string; value: BodyValue | undefined };
+  /**
+   * `text` is what is sent; `value` is the parsed JSON (exact numbers) when it is JSON. With secrets in it,
+   * `pieces` is the text with a hole at each, and `holes` names them by JSON Pointer.
+   */
+  | {
+      kind: "text";
+      text: string;
+      value: BodyValue | undefined;
+      pieces?: Array<BodyPiece<Val>>;
+      holes?: Map<string, BodyHole<Val>>;
+    };
 
 export interface Proxy {
   scheme: string;
@@ -69,6 +83,8 @@ export interface Proxy {
 export interface RequestModel {
   method: string;
   baseUrl: string;
+  /** The setting (environment variable) that holds the host; `baseUrl` is its default. */
+  baseSetting: string;
   /** The path with path parameters written as {name}. */
   endpoint: string;
   pathParams: string[];
@@ -92,6 +108,8 @@ export interface RequestModel {
   maxRedirects: number | null;
   /** Format seen in the request (Content-Type, then the body's first character). */
   detectedFormat: "json" | "xml";
+  /** Values of path parameters that the request came with (/users/123 with 123 as userId). */
+  pathValues: Record<string, string>;
   /** Environment variables the test reads, in first-use order. */
   secrets: SecretPart[];
   warnings: string[];
@@ -105,6 +123,8 @@ export interface ModelOptions {
    * variable and a different value gets a suffix, across all of them. New secrets are added to it.
    */
   registry?: SecretPart[];
+  /** Setting names of the hosts of a batch (hosts.ts); the request's own host is BASE_URL without it. */
+  hosts?: ReadonlyMap<string, string>;
 }
 
 const FILE_MARKER = /\[File contents: ([^\]\n]+)\]/;
@@ -322,34 +342,9 @@ function certificateWarnings(ssl: Record<string, unknown>, insecure: boolean): s
   return out;
 }
 
-/** Secret keys in a JSON body or a form body, for a warning (their values stay in the body). */
-function secretBodyKeys(body: Body, form: boolean): string[] {
-  const keys = new Set<string>();
-  if (body.kind !== "text") return [];
-  const walk = (v: BodyValue | undefined, depth: number) => {
-    if (depth > 64 || v === undefined || v === null) return;
-    if (Array.isArray(v)) v.forEach((item) => walk(item, depth + 1));
-    else if (v instanceof BodyObject)
-      for (const [k, item] of v.entries) {
-        if (isSecretName(k) && (typeof item === "string" || typeof item === "object")) keys.add(k);
-        walk(item, depth + 1);
-      }
-  };
-  walk(body.value, 0);
-  if (form)
-    for (const pair of body.text.split("&")) {
-      const name = pair.split("=")[0] ?? "";
-      let decoded = name;
-      try {
-        decoded = decodeURIComponent(name.replace(/\+/g, " "));
-      } catch {
-        /* keep as is */
-      }
-      // A piece of a value cut at its own "&" is no name, and could hold the secret itself.
-      if (/^[\w.[\]-]+$/.test(decoded) && isSecretName(decoded)) keys.add(decoded);
-    }
-  return [...keys];
-}
+/** Whether a form pair is a secret: by its name, or by what its value holds. */
+const isSecretFormPair = (name: string, value: string): boolean =>
+  isSecretName(name) || holdsSecret(value);
 
 const SENTINEL = "\u0000SECRET\u0000";
 
@@ -550,20 +545,54 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     }
   }
   const form = isFormUrlencoded(parsed);
+  if (env && body.kind === "text") {
+    const cuts: Array<{ span: Span; hole: BodyHole<Val> }> = [];
+    if (form) {
+      for (const pair of formPairs(body.text))
+        if (pair.value && isSecretFormPair(pair.name, pair.value))
+          cuts.push({
+            span: pair.span,
+            hole: { value: secret(pair.name, pair.value), encoding: "form" },
+          });
+    } else if (body.value !== undefined) {
+      const holes = new Map<string, BodyHole<Val>>();
+      const places = secretPlaces(body.value);
+      const spans = places.length ? locateJson(body.text) : new Map<string, Span>();
+      for (const { pointer, name } of places) {
+        const span = spans.get(pointer);
+        const given = atPointer(body.value, pointer);
+        if (!span || given === undefined || given === null) continue;
+        const text = typeof given === "string";
+        const hole: BodyHole<Val> = {
+          value: secret(name, text ? given : body.text.slice(span.start, span.end)),
+          encoding: text ? "json" : "raw",
+        };
+        holes.set(pointer, hole);
+        cuts.push({ span: text ? { start: span.start + 1, end: span.end - 1 } : span, hole });
+      }
+      if (holes.size) body.holes = holes;
+    } else if (detectFormat(parsed) === "xml") {
+      for (const { spot, name } of secretXmlPlaces(body.text))
+        cuts.push({
+          span: spot.inner,
+          hole: { value: secret(name, spot.value!), encoding: "xml" },
+        });
+    }
+    if (cuts.length) body.pieces = cutHoles(body.text, cuts);
+  }
   if (env) {
-    const keys = secretBodyKeys(body, form);
-    const texts = [
-      ...(body.kind === "text" ? [body.text] : []),
-      ...(body.kind === "files" ? body.pieces.filter((p) => !p.file).map((p) => p.text) : []),
-      ...parts.flatMap((p) => (p.kind === "text" && !hasSecret(p.value) ? [valText(p.value)] : [])),
-    ];
-    if (!keys.length && texts.some(holdsSecret))
+    // What stays as given: text of a kind whose values can't be told apart, and what surrounds a file.
+    const texts =
+      body.kind === "files"
+        ? body.pieces.filter((p) => !p.file).map((p) => p.text)
+        : body.kind === "text" && !body.pieces && body.value === undefined
+          ? [body.text]
+          : [];
+    for (const p of parts)
+      if (p.kind === "text" && !hasSecret(p.value)) texts.push(valText(p.value));
+    if (texts.some(holdsSecret))
       warnings.push(
         "The request body holds a secret, written into the test as given. Move it to test data or an environment variable before you commit the test or share its reports, which can quote it."
-      );
-    if (keys.length)
-      warnings.push(
-        `The request body holds ${keys.map((k) => `'${k}'`).join(", ")}, written into the test as given. Move ${keys.length > 1 ? "these values" : "this value"} to test data or an environment variable before you commit the test or share its reports, which can quote it.`
       );
   }
 
@@ -581,11 +610,14 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
       : truthy(transfer.location);
   const maxRedirs = typeof transfer.max_redirs === "number" ? transfer.max_redirs : null;
 
+  const baseUrl = parsed.base_url || "";
   return {
     method: String(parsed.method || "GET").toUpperCase(),
-    baseUrl: parsed.base_url || "",
+    baseUrl,
+    baseSetting: (opts.hosts ?? hostSettings([baseUrl])).get(baseUrl) ?? "BASE_URL",
     endpoint: endpointOf(parsed),
     pathParams: (parsed.path_parameters ?? []).map(pyText),
+    pathValues: parsed.test_design?.pathValues ?? {},
     contentType: headerValue(parsed, "content-type"),
     headers: headerList,
     query,

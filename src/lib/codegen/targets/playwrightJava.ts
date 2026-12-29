@@ -2,7 +2,7 @@
  * Playwright for Java API tests (TestNG or JUnit 5): one Playwright for the class, and a request context per
  * test, so each request keeps its own -k and proxy. No browser is started or downloaded.
  */
-import { commentSafe, javaString, sanitizeJavaName } from "../java";
+import { commentSafe, javaPieces, javaString, sanitizeJavaName } from "../java";
 import {
   baseName,
   envFile,
@@ -11,15 +11,14 @@ import {
   loggedRequest,
   mergeVal,
   modelWarnings,
-  pathParamPlaceholder,
+  pathParamValue,
   requestHeaders,
-  testSecrets,
   urlPieces,
 } from "./common";
 import type { TargetFile, TargetModule, TargetOptions, TestCase } from "./info";
 import {
   concat,
-  JAVA_ENV_HELPER,
+  javaHelpers,
   javaParamLocal,
   type JavaPiece,
   queryExpr,
@@ -82,13 +81,16 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
 
   const pieces: JavaPiece[] = [];
   const params: string[] = [];
+  let todos = false;
   for (const piece of urlPieces(m)) {
     if ("text" in piece) pieces.push({ text: piece.text });
     else {
       const local = javaParamLocal(piece.param, used);
       used.add(local);
+      const { value, todo } = pathParamValue(m, piece.param);
+      todos ||= todo;
       params.push(
-        `${I}String ${local} = ${javaString(pathParamPlaceholder(piece.param))};  // Replace with actual value`
+        `${I}String ${local} = ${javaString(value)};${todo ? "  // Replace with actual value" : ""}`
       );
       pieces.push({ expr: local });
     }
@@ -101,8 +103,10 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
     if (query.some((p) => "expr" in p)) needs.enc = true;
     pieces.push(...query);
   }
-  if (params.length) add(`${I}// TODO: Set actual path parameter values`, ...params, "");
-  add(`${I}String url = ${concat(pieces)};`, "");
+  if (todos) add(`${I}// TODO: Set actual path parameter values`);
+  if (params.length) add(...params, "");
+  const base = `setting(${javaString(m.baseSetting)}, ${javaString(m.baseUrl)})`;
+  add(`${I}String url = ${concat([{ expr: base }, ...pieces])};`, "");
 
   // A request context of its own: -k and the proxy are context settings.
   const ctx: string[] = [];
@@ -189,7 +193,10 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
           .join(`\n${CONT}        + `)})`
       );
     }
-  } else if (b.kind === "text") options.push(`.setData(${javaLongString(b.text, CONT)})`);
+  } else if (b.kind === "text")
+    options.push(
+      `.setData(${b.pieces ? javaPieces(b.pieces, (t) => javaLongString(t, CONT), javaVal) : javaLongString(b.text, CONT)})`
+    );
 
   if (!m.followRedirects) withComment(".setMaxRedirects(0)", "curl follows redirects only with -L");
   else if (m.maxRedirects !== null && m.maxRedirects >= 0)
@@ -310,7 +317,7 @@ export function emit(
     "",
     ...SEND_HELPER,
     ...(needs.enc ? ["", ...ENC_HELPER] : []),
-    ...(testSecrets(tests).length ? ["", ...JAVA_ENV_HELPER] : []),
+    ...javaHelpers(body),
     "}",
     "",
   ].join("\n");

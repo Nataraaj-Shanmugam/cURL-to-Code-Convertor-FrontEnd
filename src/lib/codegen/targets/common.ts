@@ -5,6 +5,7 @@
  */
 import { isSecretHeaderName, redactHeaderValue, redactUrlString } from "@/lib/utils/redaction";
 import { hasSecret, valText, type RequestModel, type SecretPart, type Val } from "../model";
+import { pointerKey } from "../bodyText";
 import { BodyObject, intValue, isNumber, type BodyValue } from "../values";
 import type { TargetFile, TestCase } from "./info";
 
@@ -82,9 +83,9 @@ export const loggedRequest = (m: RequestModel): string =>
 
 export type UrlPiece = { text: string } | { param: string };
 
-/** The URL (base + path, no query) with each {param} as a piece of its own. */
+/** The path (no host, no query) with each {param} as a piece of its own. */
 export function urlPieces(model: RequestModel): UrlPiece[] {
-  const url = model.baseUrl + model.endpoint;
+  const url = model.endpoint;
   if (!model.pathParams.length) return [{ text: url }];
   const out: UrlPiece[] = [];
   const re = new RegExp(
@@ -101,8 +102,23 @@ export function urlPieces(model: RequestModel): UrlPiece[] {
   return out;
 }
 
-/** The placeholder a path parameter starts with, for the user to replace. */
-export const pathParamPlaceholder = (name: string): string => `${name}Value`;
+/** What a path parameter starts with: the value the request came with, or a placeholder for the user to replace. */
+export const pathParamValue = (
+  model: RequestModel,
+  name: string
+): { value: string; todo: boolean } => {
+  const given = Object.prototype.hasOwnProperty.call(model.pathValues, name)
+    ? model.pathValues[name]
+    : undefined;
+  return given === undefined
+    ? { value: `${name}Value`, todo: true }
+    : { value: given, todo: false };
+};
+
+/** Hosts of the tests, each once: the setting's name and its default. */
+export function testHosts(tests: readonly TestCase[]): Array<[string, string]> {
+  return [...new Map(tests.map((t) => [t.model.baseSetting, t.model.baseUrl]))];
+}
 
 /** Environment variables every test reads, each once, in first-use order. */
 export function testSecrets(tests: readonly TestCase[]): SecretPart[] {
@@ -110,6 +126,16 @@ export function testSecrets(tests: readonly TestCase[]): SecretPart[] {
   for (const t of tests) for (const s of t.model.secrets) if (!seen.has(s.env)) seen.set(s.env, s);
   return [...seen.values()];
 }
+
+/** The lines of .env.example for the hosts: comments, since each has a default. */
+export const hostLines = (hosts: ReadonlyArray<readonly [string, string]>): string[] =>
+  hosts.length
+    ? [
+        "",
+        "# Settings with a default. Remove the # to run the tests against another environment.",
+        ...hosts.map(([name, url]) => `# ${name}=${url}`),
+      ]
+    : [];
 
 /** The .env.example file: variable names only, never the values from the cURL command. */
 export function envFile(tests: readonly TestCase[]): TargetFile | null {
@@ -123,6 +149,7 @@ export function envFile(tests: readonly TestCase[]): TargetFile | null {
       "# Secrets the generated tests read. Set each one as an environment variable, or copy this file",
       "# to .env in the folder you run the tests from and fill in the values. Never commit real values.",
       ...secrets.map((s) => `${s.env}=`),
+      ...hostLines(testHosts(tests)),
       "",
     ].join("\n"),
     hint: "The tests read these secrets from environment variables, or from a .env file in the folder you run them from: copy this file to .env and fill in the values. Keep .env out of version control.",
@@ -221,8 +248,16 @@ interface LiteralSyntax {
   step: string;
 }
 
+const NO_HOLES: ReadonlyMap<string, string> = new Map();
+
 /** A multi-line object/array literal for `value`, starting at `indent`; short lists of plain values stay on one line. */
-export function literal(value: BodyValue, indent: string, syntax: LiteralSyntax): string {
+export function literal(
+  value: BodyValue,
+  indent: string,
+  syntax: LiteralSyntax,
+  /** Expressions written in place of the values at these JSON Pointers. */
+  holes: ReadonlyMap<string, string> = NO_HOLES
+): string {
   const scalar = (v: BodyValue): string | null => {
     if (v === null) return syntax.null;
     if (typeof v === "boolean") return syntax.bool(v);
@@ -230,25 +265,25 @@ export function literal(value: BodyValue, indent: string, syntax: LiteralSyntax)
     if (isNumber(v)) return v.text;
     return null;
   };
-  const write = (v: BodyValue, pad: string): string => {
-    const plain = scalar(v);
+  const write = (v: BodyValue, pad: string, at: string): string => {
+    const plain = holes.get(at) ?? scalar(v);
     if (plain !== null) return plain;
     const inner = pad + syntax.step;
     if (Array.isArray(v)) {
       if (!v.length) return "[]";
-      const items = v.map(scalar);
+      const items = v.map((item, i) => holes.get(`${at}/${i}`) ?? scalar(item));
       if (items.every((i) => i !== null)) {
         const line = `[${items.join(", ")}]`;
         if (line.length <= 72) return line;
       }
-      return `[\n${v.map((item) => `${inner}${write(item, inner)}`).join(",\n")},\n${pad}]`;
+      return `[\n${v.map((item, i) => `${inner}${write(item, inner, `${at}/${i}`)}`).join(",\n")},\n${pad}]`;
     }
     const obj = v as BodyObject;
     if (!obj.size) return "{}";
     const lines = [...obj.entries].map(
-      ([k, item]) => `${inner}${syntax.key(k)}: ${write(item, inner)}`
+      ([k, item]) => `${inner}${syntax.key(k)}: ${write(item, inner, `${at}/${pointerKey(k)}`)}`
     );
     return `{\n${lines.join(",\n")},\n${pad}}`;
   };
-  return write(value, indent);
+  return write(value, indent, "");
 }

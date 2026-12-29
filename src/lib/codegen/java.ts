@@ -1,4 +1,5 @@
 /** Java naming and literal helpers shared by the Java emitters (REST Assured, HttpClient, Playwright Java). */
+import type { BodyPiece } from "./bodyText";
 
 export const JAVA_KEYWORDS: ReadonlySet<string> = new Set([
   "abstract",
@@ -133,11 +134,10 @@ export function envVarLocal(envName: string): string {
 }
 
 /**
- * The env() helper every Java test with secrets declares: the environment first, then a .env file in the
- * folder the tests run from (Maven and Gradle run them from the project folder). Java 8 compatible, and
- * fully qualified so it needs no imports.
+ * Reads a secret: the environment first, then a .env file in the folder the tests run from (Maven and Gradle run
+ * them from the project folder). Java 8 compatible, and fully qualified so it needs no imports.
  */
-export const JAVA_ENV_HELPER = [
+const ENV = [
   "    /**",
   "     * Reads a secret from an environment variable, or from a .env file in the folder the tests run from",
   "     * (copy .env.example to .env and fill it in; keep .env out of version control).",
@@ -153,7 +153,20 @@ export const JAVA_ENV_HELPER = [
   "        // A line break at the end comes from the file or command that set it, and no header can carry one.",
   '        return value.replaceAll("[\\\\r\\\\n]+$", "");',
   "    }",
-  "",
+];
+
+const SETTING = [
+  "    /** A setting that changes by environment: an environment variable or a line of .env, or else the default. */",
+  "    private static String setting(String name, String fallback) {",
+  "        String value = System.getenv(name);",
+  "        if (value == null || value.isEmpty()) {",
+  "            value = dotEnv().get(name);",
+  "        }",
+  "        return value == null || value.isEmpty() ? fallback : value.trim();",
+  "    }",
+];
+
+const DOT_ENV = [
   "    private static java.util.Map<String, String> dotEnvValues;",
   "",
   "    /** The NAME=value lines of .env, read once; empty when there is no .env file. */",
@@ -187,3 +200,76 @@ export const JAVA_ENV_HELPER = [
   "        return dotEnvValues;",
   "    }",
 ];
+
+const JSON_TEXT = [
+  "    /** A value inside a JSON string, with its quotes and line breaks escaped. */",
+  "    private static String jsonText(String value) {",
+  "        StringBuilder out = new StringBuilder();",
+  "        for (char c : value.toCharArray()) {",
+  "            if (c == '\"' || c == '\\\\') {",
+  "                out.append('\\\\').append(c);",
+  "            } else if (c < ' ') {",
+  '                out.append(String.format("\\\\u%04x", (int) c));',
+  "            } else {",
+  "                out.append(c);",
+  "            }",
+  "        }",
+  "        return out.toString();",
+  "    }",
+];
+
+const FORM_TEXT = [
+  "    /** A value of a form body, encoded. */",
+  "    private static String formText(String value) {",
+  "        try {",
+  '            return java.net.URLEncoder.encode(value, "UTF-8");',
+  "        } catch (java.io.UnsupportedEncodingException e) {",
+  "            throw new IllegalStateException(e);",
+  "        }",
+  "    }",
+];
+
+const XML_TEXT = [
+  "    /** A value inside an XML element or attribute, escaped. */",
+  "    private static String xmlText(String value) {",
+  '        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\\"", "&quot;");',
+  "    }",
+];
+
+const HELPERS: Array<[RegExp, string[]]> = [
+  [/\benv\("/, ENV],
+  [/\bsetting\("/, SETTING],
+  [/\b(?:env|setting)\("/, DOT_ENV],
+  [/\bjsonText\(/, JSON_TEXT],
+  [/\bformText\(/, FORM_TEXT],
+  [/\bxmlText\(/, XML_TEXT],
+];
+
+const STRING = /"(?:\\.|[^"\\])*"/g;
+
+/** The helper methods that `code` (methods of one class) calls, each after an empty line. */
+export function javaHelpers(code: string): string[] {
+  // A call reads env("NAME"), so the text of every string is dropped but its quotes stay.
+  const calls = code.replace(STRING, '""');
+  return HELPERS.flatMap(([used, lines]) => (used.test(calls) ? ["", ...lines] : []));
+}
+
+/** Everything a class with secrets needs to read them: env() and .env. */
+export const JAVA_ENV_HELPER = [...ENV, "", ...DOT_ENV];
+
+/** A Java expression for a body's text with a value put in at each hole. */
+export function javaPieces<V>(
+  pieces: ReadonlyArray<BodyPiece<V>>,
+  text: (literal: string) => string,
+  value: (v: V) => string
+): string {
+  return pieces
+    .map((p) =>
+      typeof p === "string"
+        ? text(p)
+        : p.encoding === "raw"
+          ? value(p.value)
+          : `${p.encoding}Text(${value(p.value)})`
+    )
+    .join(" + ");
+}

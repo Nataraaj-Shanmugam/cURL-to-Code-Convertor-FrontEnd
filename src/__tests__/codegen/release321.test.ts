@@ -85,11 +85,18 @@ describe("what the test leaves out or writes down", () => {
 
   it.each([
     `-F 'data={"password":"pw"};type=application/json'`,
-    "-H 'Content-Type: text/xml' -d '<a><password>pw</password></a>'",
-    `-d 'payload={"password":"pw"}'`,
     "-d @a.txt -d 'password=pw'",
   ])("warns about a secret written in the body: %s", (options) => {
     expect(model(`curl https://a.io ${options}`).warnings.join()).toContain("The request body holds a secret");
+  });
+
+  it.each([
+    "-H 'Content-Type: text/xml' -d '<a><password>pw</password></a>'",
+    `-d 'payload={"password":"pw"}'`,
+  ])("reads a secret in the body from the environment: %s", (options) => {
+    const { warnings, secrets } = model(`curl https://a.io ${options}`);
+    expect(warnings).toEqual([]);
+    expect(secrets).toHaveLength(1);
   });
 
   it("never quotes a value that its own & cut in two", () => {
