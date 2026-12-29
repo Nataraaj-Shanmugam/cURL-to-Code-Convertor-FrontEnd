@@ -511,6 +511,12 @@ describe("secrets of an environment", () => {
       { k: "MadeUpValue29" },
     ],
     [
+      "with a field that repeats it",
+      { body: { mode: "raw", raw: '{"password":"{{first}}","confirm":"{{first}}"}' } },
+      { first: "Welcome123" },
+    ],
+    ["by name, in one word", {}, { dbPw: "Welcome123" }],
+    [
       "in an address in a header",
       header("X-Callback", "https://cb.example.com/?token={{k}}"),
       { k: "madeup-key-29" },
@@ -607,6 +613,21 @@ describe("ordinary values of an environment", () => {
   });
 });
 
+describe("a password in an address", () => {
+  it.each(["guest", "482913", "changeme"])("is not kept with the host: %s", (password) => {
+    const source = {
+      info: { _postman_id: "a", name: "a" },
+      item: [
+        { name: "q", request: { method: "GET", url: "http://{{user}}:{{password}}@{{host}}/q" } },
+      ],
+    } as unknown as PostmanCollection;
+    const env = environment({ user: "admin", password, host: "api.example.com" });
+    const kept = suiteFrom([[source, env]]).suite;
+    expect(kept.collections!.a!.qa).toEqual({ host: "api.example.com" });
+    expect(JSON.stringify(kept)).not.toContain(password);
+  });
+});
+
 describe("a variable that a script fills in", () => {
   it("keeps no value when a request sends it as a secret", () => {
     const source = {
@@ -692,6 +713,35 @@ describe("a value that is one request's code", () => {
     expect(read).toMatchObject({
       entries: [{ parsed: {} }, { parsed: { endpoint: "/products/PROD-1001" } }],
     });
+  });
+
+  it.each(["TSH-RED-42-M", "newCheckoutFlow", "50100234567890", "ord-2026-0001"])(
+    "stays whatever it looks like: %s",
+    (product) => {
+      const made = suiteFrom([[source, environment({ baseUrl: HOST, product })]]);
+      expect(made.suite.environments[0]!.values).toMatchObject({ PRODUCT: product });
+      expect(made.suite.collections!.a!.qa).toMatchObject({ product });
+    }
+  );
+
+  it("leaves a user name that is also the password", () => {
+    const login = {
+      info: { _postman_id: "a", name: "a" },
+      item: [
+        {
+          name: "in",
+          request: {
+            method: "POST",
+            url: "{{baseUrl}}/login",
+            body: { mode: "raw", raw: '{"user":"{{user}}","password":"{{pass}}"}' },
+          },
+        },
+        { name: "get", request: { method: "GET", url: "{{baseUrl}}/users/{{user}}" } },
+      ],
+    } as unknown as PostmanCollection;
+    const env = environment({ baseUrl: HOST, user: "testuser1", pass: "testuser1" });
+    const kept = suiteFrom([[login, env]]).suite.collections!.a!.qa;
+    expect(kept).toEqual({ baseUrl: HOST, user: "testuser1" });
   });
 
   it("keeps the values a setting has in each environment", () => {

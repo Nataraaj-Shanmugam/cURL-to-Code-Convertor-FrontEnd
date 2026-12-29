@@ -9,7 +9,8 @@ import type {
 } from "@/types/import";
 import { readSpec } from "@/lib/design/spec";
 import { settingName } from "@/lib/design/importDesign";
-import { openPlaces, plainText, secretTexts } from "@/lib/design/sources";
+import { listPlaces, type PlaceInfo } from "@/lib/design/places";
+import { maybeSecret, openPlaces, plainText, secretTexts } from "@/lib/design/sources";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import { isSecretName, redactText } from "@/lib/utils/redaction";
 import type { ImportSource } from "./importUtils";
@@ -95,13 +96,18 @@ const PLAIN_PIECE =
 
 /** acme-corp, PROD-1001, qa.user@example.com, 42. */
 const ORDINARY =
-  /^(([a-z]+|[A-Z][a-z]*|[A-Z]+)([-_.@ ]([a-z]+|[A-Z][a-z]*|[A-Z]+))*[-_.]?\d{0,6}|\d{1,6})$/;
+  /^(([a-z]+|[A-Z][a-z]+|[A-Z]+)([-_.@ ]([a-z]+|[A-Z][a-z]+|[A-Z]+))*[-_.]?\d{0,6}|\d{1,6})$/;
 
-/** Server=db;User=me;Password=... */
-const NAMES_A_SECRET = /(password|passwd|pwd|secret|api_?key|token)["']?\s*[=:]/i;
+/** Server=db;User=me;Password=..., or a key file. */
+const NAMES_A_SECRET =
+  /(password|passwd|pwd|secret|(api|account|access)_?key|token)["']?\s*[=:]|PRIVATE KEY-/i;
 
-/** {{cookie}} holds a session, though its name says no more than what it is. */
-const soundsSecret = (name: string) => isSecretName(name) || /cookie|(^|_)pw$/i.test(name);
+/** {{cookie}} holds a session, and {{dbPw}} a password. */
+const soundsSecret = (name: string) =>
+  isSecretName(name) || /cookie|(^|_)pw$/i.test(name) || /[a-z]Pw$/.test(name);
+
+/** A place for nothing but a secret. What stands there is one, also when a "confirm" field has it once more. */
+const ONLY_SECRETS = /pass|pwd|secret|api[-_ ]?key|token$/i;
 
 /**
  * The variables of an environment that requests of the collection send as a secret, whatever they are called: each gets
@@ -133,39 +139,75 @@ function sentAsSecret(
       value: marked.get(key) ?? value,
     })),
   });
-  const stands = marks.map(([name, mark]) => ({ name, at: [mark, `{{${name}}}`] }));
+  const names = new Map(marks.flatMap(([name, mark]) => [[mark, name] as const]));
   // A value that a script fills in stays {{name}} in the command.
-  const inside = (text: string) =>
-    stands.flatMap(({ name, at }) => (at.some((one) => text.includes(one)) ? [name] : []));
+  const inside = (text: string): string[] =>
+    [...text.matchAll(/curlcraftvalue\d+x|880666\d{4}|\{\{([^{}]*)\}\}/g)].flatMap(
+      ([one, name]) => {
+        const known = name === undefined ? names.get(one) : name.trim();
+        return known !== undefined && marked.has(known) ? [known] : [];
+      }
+    );
   // The sign-in's own fields, also the ones that no request carries as they are: a client secret, a signing key.
   const secret = new Set(signInValues(collection).flatMap(inside));
+  /** Sent in a place that can hold a secret, in one that is only a "code", openly, and as a piece of an address. */
   const sent = new Set<string>();
+  const doubtful = new Set<string>();
   const open = new Set<string>();
+  const pieces = new Set<string>();
+  const add = (to: Set<string>, texts: string[]) => {
+    for (const name of texts.flatMap(inside)) to.add(name);
+  };
   for (const { curlCommand } of requests) {
     const read = parseCurlCommand(curlCommand);
     if (!read.ok) {
-      for (const name of inside(curlCommand)) secret.add(name);
+      add(secret, [curlCommand]);
       continue;
     }
     const { parsed } = read;
-    for (const name of secretTexts(parsed).flatMap(inside)) sent.add(name);
-    const seen = [
-      `${parsed.base_url ?? ""}${parsed.endpoint ?? ""}`,
-      // Not https://x/?token=...: an address in a header can hold a secret.
-      ...openPlaces(parsed).map((p) => plainText(p.json).replace(/[?&#].*/s, "")),
-    ];
-    for (const name of seen.flatMap(inside)) open.add(name);
+    const places = listPlaces(parsed).filter((p) => p.secret);
+    const texts = (some: PlaceInfo[]) => some.map((p) => plainText(p.json));
+    const codes = new Set(texts(places.filter(maybeSecret)));
+    add(doubtful, [...codes]);
+    add(
+      sent,
+      secretTexts(parsed).filter((one) => !codes.has(one))
+    );
+    const password = (parsed.auth_config as { password?: unknown } | undefined)?.password;
+    if (typeof password === "string") add(secret, [password]);
+    add(
+      secret,
+      texts(places.filter((p) => ONLY_SECRETS.test(p.label))).filter(
+        (one) => !/\s/.test(one.trim())
+      )
+    );
+    add(
+      pieces,
+      (parsed.endpoint ?? "").split("/").filter((one) => inside(one)[0] && !/[^\w{}]/.test(one))
+    );
+    // Not https://x/?token=...: an address in a header can hold a secret.
+    add(open, [
+      `${parsed.base_url ?? ""}`.replace(/\/\/.*@/, "//"),
+      parsed.endpoint ?? "",
+      ...texts(openPlaces(parsed)).map((one) => one.replace(/[?&#].*/s, "")),
+    ]);
   }
-  // A product's code, a user in X-Auth-User: an ordinary word is no secret when it also stands where everyone sees it.
-  for (const name of sent)
-    if (!open.has(name) || !ORDINARY.test(variables[name] ?? "")) secret.add(name);
+  // A product's code, a user in X-Auth-User: no secret when it also stands where everyone sees it.
+  for (const name of [...sent, ...doubtful]) {
+    const shown = sent.has(name)
+      ? pieces.has(name) || (open.has(name) && ORDINARY.test(variables[name] ?? ""))
+      : open.has(name);
+    if (!shown) secret.add(name);
+  }
   // What a secret is made of: hdr = "ApiKey {{id}}:{{key}}".
   for (const name of secret)
     for (const [, inner] of (variables[name] ?? "").matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g))
       if (inner && inner in variables) secret.add(inner);
   // The same key once more, under another name.
   const keys = new Set([...secret].map((name) => variables[name]!).filter((v) => v.length > 7));
-  for (const [name] of marks) if (keys.has(variables[name]!)) secret.add(name);
+  for (const [name] of marks)
+    if (keys.has(variables[name]!) && !(open.has(name) && ORDINARY.test(variables[name]!)))
+      secret.add(name);
   return secret;
 }
 

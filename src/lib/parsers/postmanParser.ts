@@ -555,6 +555,18 @@ const ownAuth = (auth: PostmanAuth | undefined) => (auth && auth.type && auth.ty
 const apiKeyNames = (auth: PostmanAuth | undefined): string[] =>
   auth?.type === "apikey" ? [...(authParams(auth, "apikey").value ?? "").matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map((m) => m[1]!) : [];
 
+/** The variable of a password that the request sends once more: {"password":"{{first}}","confirm":"{{first}}"}. */
+function repeatedPasswords(request: PostmanRequest | string): string[] {
+  const text = JSON.stringify(request);
+  return [
+    /(?:pass|pwd|secret)\w*\\*"\s*:\s*\\*"\{\{([^{}"]+)\}\}/gi,
+    /"key":"[^"]*(?:pass|pwd|secret)[^"]*","value":"\{\{([^{}"]+)\}\}/gi,
+  ]
+    .flatMap((place) => [...text.matchAll(place)].map((m) => m[1]!))
+    .filter((name) => text.split(`{{${name}}}`).length > 2)
+    .map((name) => name.trim());
+}
+
 function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]): void {
   for (const item of items) {
     if (!item) continue;
@@ -586,6 +598,7 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
         ...scope.secrets,
         ...secretsIn(item.variable),
         ...apiKeyNames(signIn ?? ownAuth(item.auth) ?? scope.auth),
+        ...repeatedPasswords(item.request),
       ]);
       // By its name too, wherever it stands: a place can have a name that says nothing. Not where the value is part of
       // an address or the name of a header ({{authUrl}}, {{apiKeyHeader}}).

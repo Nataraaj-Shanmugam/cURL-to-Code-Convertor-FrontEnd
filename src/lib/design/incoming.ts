@@ -448,14 +448,18 @@ export function withEnvironment(
   const column = { ...env, values };
   const suite: SuiteDesign = { ...given, hosts };
   // {{authHost}} sounds like a secret, and is the host of these requests.
-  const addresses = found.flatMap((f) =>
-    f.used.flatMap((name) => {
+  const addresses = found.flatMap((f) => {
+    // http://{{user}}:{{password}}@{{host}}: only what comes after the "@" is the host.
+    const signIn = f.read.variable.replace(/[^@]*$/, "");
+    return f.used.flatMap((name) => {
       const value = variables[name]!.trim();
-      return gave.includes(name) && /^(https?:\/\/)?[\w.-]+(:\d+)?$/.test(value)
+      return gave.includes(name) &&
+        !signIn.includes(`{{${name}}}`) &&
+        /^(https?:\/\/)?[\w.-]+(:\d+)?$/.test(value)
         ? [[name, value]]
         : [];
-    })
-  );
+    });
+  });
   const kept = { ...Object.fromEntries(addresses), ...used };
   if (Object.keys(kept).length)
     suite.collections = {

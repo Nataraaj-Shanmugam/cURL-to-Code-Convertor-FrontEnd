@@ -9,6 +9,7 @@
     },
     "perChunkGzipKB": {
       "index.js": 120,
+      "importRequests.js": 11,
       "ParsedCurlEditor.js": 33,
       "useWorkspacePage.js": 41,
       "incoming.js": 27,
