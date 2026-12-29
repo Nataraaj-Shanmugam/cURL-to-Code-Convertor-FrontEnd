@@ -500,6 +500,21 @@ describe("secrets of an environment", () => {
       { auth: { type: "oauth1", oauth1: [{ key: "consumerSecret", value: "{{cs}}" }] } },
       { cs: "MadeUpValue29" },
     ],
+    [
+      "inside another one",
+      header("Authorization", "{{hdr}}"),
+      { hdr: "ApiKey {{cid}}:{{cs}}", cid: "client-1", cs: "MadeUpValue29" },
+    ],
+    [
+      "in a header that is switched off",
+      { header: [{ key: "Authorization", value: "Bearer {{k}}", disabled: true }] },
+      { k: "MadeUpValue29" },
+    ],
+    [
+      "in an address in a header",
+      header("X-Callback", "https://cb.example.com/?token={{k}}"),
+      { k: "madeup-key-29" },
+    ],
     ["in a longer text", {}, { conn: "Server=db;User=bob;Password=MadeUp29;" }],
     ["encoded", header("Authorization", "Basic {{c}}"), { c: "cWE6bWFkZXVw" }],
     [
@@ -589,6 +604,126 @@ describe("ordinary values of an environment", () => {
       suite: saved.content.suite,
     });
     expect(read).toMatchObject({ entries: [{ parsed: { endpoint: "/users/qa.user" } }] });
+  });
+});
+
+describe("a variable that a script fills in", () => {
+  it("keeps no value when a request sends it as a secret", () => {
+    const source = {
+      info: { _postman_id: "a", name: "a" },
+      item: [
+        {
+          name: "Login",
+          event: [
+            {
+              listen: "test",
+              script: { exec: ['pm.environment.set("access", pm.response.json().access);'] },
+            },
+          ],
+          request: { method: "POST", url: "{{baseUrl}}/login" },
+        },
+        {
+          name: "Me",
+          request: {
+            method: "GET",
+            header: [{ key: "Authorization", value: "Bearer {{access}}" }],
+            url: "{{baseUrl}}/me",
+          },
+        },
+      ],
+    } as unknown as PostmanCollection;
+    const made = suiteFrom([[source, environment({ baseUrl: HOST, access: "MadeUpValue29" })]]);
+    expect(JSON.stringify(made.suite)).not.toContain("MadeUpValue29");
+  });
+});
+
+describe("the address of a sign-in", () => {
+  it("stays, so comparing shows no change", async () => {
+    const source = {
+      info: { _postman_id: "a", name: "a" },
+      auth: {
+        type: "oauth2",
+        oauth2: [
+          { key: "accessTokenUrl", value: "{{baseUrl}}/{{tenant}}/oauth/token" },
+          { key: "clientSecret", value: "{{cs}}" },
+        ],
+      },
+      item: [{ name: "o", request: { method: "GET", url: "{{baseUrl}}/orders/{{tenant}}" } }],
+    } as unknown as PostmanCollection;
+    const env = environment({ baseUrl: `${HOST}/api/v1`, tenant: "acme-corp", cs: "MadeUp29" });
+    const made = suiteFrom([[source, env]]);
+    expect(JSON.stringify(made.suite)).not.toContain("MadeUp29");
+    const read = await readVersion(JSON.stringify(source), made);
+    expect(read).toMatchObject({ entries: [{ parsed: { endpoint: "/api/v1/orders/acme-corp" } }] });
+  });
+});
+
+describe("a value that is one request's code", () => {
+  const source = {
+    info: { _postman_id: "a", name: "a" },
+    item: [
+      {
+        name: "add",
+        request: {
+          method: "POST",
+          url: "{{baseUrl}}/products",
+          body: { mode: "raw", raw: '{"code":"{{product}}","otp":"{{mfa}}"}' },
+        },
+      },
+      { name: "get", request: { method: "GET", url: "{{baseUrl}}/products/{{product}}" } },
+    ],
+  } as unknown as PostmanCollection;
+
+  it("is no secret when it also stands in an address", async () => {
+    const env = environment({ baseUrl: HOST, product: "PROD-1001", mfa: "MadeUp29" });
+    const made = suiteFrom([[source, env]]);
+    expect(made.suite.environments[0]!.values).toMatchObject({ PRODUCT: "PROD-1001" });
+    expect(JSON.stringify(made.suite)).not.toContain("MadeUp29");
+  });
+
+  it("is the same request when compared after saving", async () => {
+    const made = suiteFrom([[source, environment({ baseUrl: HOST, product: "PROD-1001" })]]);
+    const saved = readSuiteFile(writeSuiteFile(made.items, made.suite, null));
+    if ("problem" in saved) throw new Error(saved.problem);
+    const read = await readVersion(JSON.stringify(source), {
+      items: made.items,
+      suite: saved.content.suite,
+    });
+    expect(read).toMatchObject({
+      entries: [{ parsed: {} }, { parsed: { endpoint: "/products/PROD-1001" } }],
+    });
+  });
+
+  it("keeps the values a setting has in each environment", () => {
+    const made = suiteFrom([[source, environment({ baseUrl: HOST, product: "PROD-1001" })]]);
+    const parsed = made.items[0]!.parsed;
+    const items = made.items.map((item, i) =>
+      i
+        ? item
+        : {
+            ...item,
+            parsed: {
+              ...parsed,
+              test_design: {
+                ...parsed.test_design,
+                sources: { "/code": { kind: "setting" as const, name: "PRODUCT" } },
+              },
+            },
+          }
+    );
+    const suite = {
+      ...made.suite,
+      environments: [
+        ...made.suite.environments,
+        { name: "staging", values: { PRODUCT: "PROD-2002" } },
+      ],
+    };
+    const saved = readSuiteFile(writeSuiteFile(items, suite, null));
+    if ("problem" in saved) throw new Error(saved.problem);
+    expect(saved.content.suite.environments.map((e) => e.values.PRODUCT)).toEqual([
+      "PROD-1001",
+      "PROD-2002",
+    ]);
   });
 });
 

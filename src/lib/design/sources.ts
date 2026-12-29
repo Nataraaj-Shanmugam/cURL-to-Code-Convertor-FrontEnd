@@ -381,27 +381,66 @@ const wordsOf = (text: string): string[] =>
     ...text.split(/[\s:;,"'<>&?=/]+/),
   ].filter(telling);
 
-const secretsOf = new WeakMap<ParsedCurl, ReadonlySet<string>>();
+/** A "code" or "key" by that name alone: a one-time code, or just as well the code of a product, a project's key. */
+export const maybeSecret = ({ label }: PlaceInfo) => /^(code|key)$/i.test(label);
 
-function secretsIn(parsed: ParsedCurl): ReadonlySet<string> {
-  let known = secretsOf.get(parsed);
-  if (known) return known;
+/** The places whose value anyone may read. A "code" is one when the user made it a setting. */
+export const openPlaces = (parsed: ParsedCurl): PlaceInfo[] =>
+  listPlaces(parsed).filter((p) =>
+    p.secret
+      ? maybeSecret(p) && parsed.test_design?.sources?.[p.place]?.kind === "setting"
+      : !p.holds
+  );
+
+interface Known {
+  /** In a place that sounds like one. */
+  sent: ReadonlySet<string>;
+  /** Kept in a variable. */
+  chosen: ReadonlySet<string>;
+  /** In a place that everyone sees. */
+  open: ReadonlySet<string>;
+}
+const secretsOf = new WeakMap<ParsedCurl, Known>();
+
+function secretsIn(parsed: ParsedCurl): Known {
+  const before = secretsOf.get(parsed);
+  if (before) return before;
   // What the user chose can be a longer text with the key in it.
   const chosen = listPlaces(parsed).filter(
     (p) => parsed.test_design?.sources?.[p.place]?.kind === "secret"
   );
-  known = new Set([
-    ...secretTexts(parsed)
-      .map((text) => text.trim())
-      .filter(telling),
-    ...chosen.flatMap((p) => wordsOf(plainText(p.json))),
-  ]);
+  const known = {
+    sent: new Set(
+      secretTexts(parsed)
+        .map((text) => text.trim())
+        .filter(telling)
+    ),
+    chosen: new Set(
+      chosen.flatMap((p) => {
+        const text = plainText(p.json);
+        return [text.trim(), ...wordsOf(text)].filter(telling);
+      })
+    ),
+    open: new Set([
+      ...(parsed.endpoint ?? "").split("/"),
+      ...openPlaces(parsed).map((p) => plainText(p.json).trim()),
+    ]),
+  };
   secretsOf.set(parsed, known);
   return known;
 }
 
-/** Whether a value is a secret in one of these requests. */
+/**
+ * Whether a value is a secret in one of these requests. A text that also stands openly in one is only a secret when it
+ * is kept in a variable: "PROD-1001" can be some other request's "code".
+ */
 export const secretIn = (items: ReadonlyArray<{ parsed: ParsedCurl }>) => {
   const all = items.map(({ parsed }) => secretsIn(parsed));
-  return (value: string): boolean => all.some((known) => known.has(value.trim()));
+  return (value: string): boolean => {
+    const text = value.trim();
+    return (
+      all.some((known) => known.chosen.has(text)) ||
+      (all.some((known) => known.sent.has(text)) && !all.some((known) => known.open.has(text)))
+    );
+  };
 };
