@@ -36,7 +36,7 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
     useEditorContext();
   const { isEditing, editedValue, isSelected } = useFieldState(path);
 
-  const currentValue = isEditing ? editedValue : value;
+  const currentValue = isEditing && editedValue !== undefined ? editedValue : value;
   const isComplex = typeof value === "object" && value !== null;
   const isNonDeletable = ["method", "url", "base_url", "endpoint"].includes(name);
   const isProxy = name === "proxy" && typeof value === "string";
@@ -52,8 +52,11 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
   const displayValue = hidden ? redactFieldValue(keyPath, value, { placeholder: MASK }) : value;
   const reason = isSecret ? secretReason(keyPath, value) : "";
 
+  // An object or a list is saved as JSON or not at all; as text it would not be the same request any more.
+  const notJson = isEditing && isComplex && typeof currentValue === "string";
   const { rowRef, buttonRef, onKeyDown } = useEditKeys({
     isEditing,
+    canSave: !notJson,
     onSave: () => toggleEdit(path, value),
     onCancel: () => cancelEdit(path),
   });
@@ -111,22 +114,30 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
           />
         ) : isEditing ? (
           isComplex ? (
-            <Textarea
-              value={
-                typeof currentValue === "string"
-                  ? currentValue
-                  : JSON.stringify(currentValue, null, 2)
-              }
-              onChange={(e) => {
-                try {
-                  handleEditChange(path, JSON.parse(e.target.value) as unknown);
-                } catch {
-                  handleEditChange(path, e.target.value);
+            <>
+              <Textarea
+                aria-invalid={notJson}
+                value={
+                  typeof currentValue === "string"
+                    ? currentValue
+                    : JSON.stringify(currentValue, null, 2)
                 }
-              }}
-              aria-label={`Value of ${label}`}
-              className="font-mono text-xs min-h-[100px] resize-y"
-            />
+                onChange={(e) => {
+                  try {
+                    handleEditChange(path, JSON.parse(e.target.value) as unknown);
+                  } catch {
+                    handleEditChange(path, e.target.value);
+                  }
+                }}
+                aria-label={`Value of ${label}`}
+                className="font-mono text-xs min-h-[100px] resize-y"
+              />
+              {notJson && (
+                <p role="alert" className="mt-1 text-xs text-destructive">
+                  This is not valid JSON. Correct it to save.
+                </p>
+              )}
+            </>
           ) : (
             <Input
               value={String(currentValue ?? "")}
@@ -154,6 +165,7 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
       <div className="col-start-3 row-start-1 flex gap-1 sm:row-span-2">
         <Button
           ref={buttonRef}
+          disabled={notJson}
           variant="ghost"
           size="icon"
           className={`h-8 w-8 ${ROW_ACTION}`}

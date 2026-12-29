@@ -77,7 +77,7 @@ test.describe("Playground Page", () => {
   });
 
   test("shows error for invalid cURL", async ({ mockPage: page }) => {
-    await page.locator("textarea").fill("invalid-curl-garbage");
+    await page.locator("textarea").fill("curl invalid-garbage");
     await page.getByRole("button", { name: /Parse cURL/i }).click();
 
     // Use exact text to avoid matching the sr-only live region too
@@ -87,7 +87,7 @@ test.describe("Playground Page", () => {
   });
 
   test("Reset clears textarea and error", async ({ mockPage: page }) => {
-    await page.locator("textarea").fill("invalid-curl-garbage");
+    await page.locator("textarea").fill("curl invalid-garbage");
     await page.getByRole("button", { name: /Parse cURL/i }).click();
     await expect(page.getByText("No URL found in cURL command", { exact: true })).toBeVisible();
 

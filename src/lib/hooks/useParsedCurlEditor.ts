@@ -229,7 +229,12 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
       const id = encodePath(segments);
       if (!editing[id]) {
         setEditing({ ...editing, [id]: true });
-        setEditedValues({ ...editedValues, [id]: currentValue });
+        // Nothing typed yet: the box shows the stored value, also when Undo changes it, and counts as no edit.
+        setEditedValues(prev => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
         return;
       }
 

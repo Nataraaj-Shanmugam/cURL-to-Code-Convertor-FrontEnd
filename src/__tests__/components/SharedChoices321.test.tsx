@@ -33,7 +33,9 @@ describe("the language", () => {
     renderWithProviders(
       <BatchCodeGenerationDialog open onOpenChange={() => {}} items={result.current.items} />
     );
-    expect((document.getElementById("batch-target") as HTMLSelectElement).value).toBe("playwright-ts");
+    expect((document.getElementById("batch-target") as HTMLSelectElement).value).toBe(
+      "playwright-ts"
+    );
   });
 
   it("lasts for the visit where the browser keeps nothing", () => {
@@ -60,11 +62,19 @@ describe("the expected status", () => {
     );
     const status = () => screen.getByLabelText("Expected Status Code");
     expect(status()).toHaveValue(201);
-    rerender(<CodeGenerationDialog open onOpenChange={() => {}} parsedData={{ ...POST, method: "DELETE" }} />);
+    rerender(
+      <CodeGenerationDialog
+        open
+        onOpenChange={() => {}}
+        parsedData={{ ...POST, method: "DELETE" }}
+      />
+    );
     expect(status()).toHaveValue(204);
     await user.clear(status());
     await user.type(status(), "202");
-    rerender(<CodeGenerationDialog open onOpenChange={() => {}} parsedData={{ ...POST, method: "PUT" }} />);
+    rerender(
+      <CodeGenerationDialog open onOpenChange={() => {}} parsedData={{ ...POST, method: "PUT" }} />
+    );
     expect(status()).toHaveValue(202);
   });
 

@@ -159,7 +159,7 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
     useEditorContext();
   const { isEditing, editedValue, isCollapsed } = useFieldState(path);
 
-  const currentValue = isEditing ? editedValue : value;
+  const currentValue = isEditing && editedValue !== undefined ? editedValue : value;
   const isComplex = typeof value === "object" && value !== null;
   const indent = Math.min(level * 24, 120); // cap at 5 levels to prevent mobile overflow
 

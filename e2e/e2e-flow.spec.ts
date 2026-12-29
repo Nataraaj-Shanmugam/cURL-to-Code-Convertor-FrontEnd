@@ -155,7 +155,7 @@ test.describe("E2E: Complete User Journeys", () => {
     await page.goto("/playground");
 
     // Step 1: Enter invalid cURL
-    await page.locator("textarea").fill("invalid-curl-garbage");
+    await page.locator("textarea").fill("curl invalid-garbage");
     await page.getByRole("button", { name: /Parse cURL/i }).click();
 
     // Step 2: Error shown

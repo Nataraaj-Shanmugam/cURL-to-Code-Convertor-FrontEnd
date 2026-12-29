@@ -47,7 +47,7 @@ test.describe("Editing a request", () => {
   test("EDT-48 a whole address put in Endpoint replaces the base URL, endpoint and query parameters", async ({
     mockPage: page,
   }) => {
-    await openEditor(page, USERS_GET);
+    await openEditor(page, "curl 'https://api.example.com/users/{id}?limit=10'");
     // The address is shown once, as its parts.
     await expect(page.getByRole("button", { name: "Edit URL", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Edit Endpoint", exact: true }).click();
@@ -57,6 +57,8 @@ test.describe("Editing a request", () => {
     await expect(page.getByText("/things", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Edit x", exact: true })).toBeAttached();
     await expect(page.getByRole("button", { name: "Edit limit", exact: true })).toHaveCount(0);
+    await expect(liveCode(page).getByRole("tabpanel")).toContainText('"/things"');
+    await expect(liveCode(page).getByRole("tabpanel")).not.toContainText("/users");
   });
 
   test("EDT-49 a value is edited with the keyboard alone: Enter saves, Esc puts it back", async ({
@@ -154,7 +156,7 @@ test.describe("Editing a request", () => {
     );
     await page.getByRole("button", { name: "Edit body", exact: true }).click();
     await page.getByRole("textbox").fill("good bye");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Save body", exact: true }).click();
     await expect(liveCode(page).getByRole("tabpanel")).toContainText(
       'String requestBody = "good bye";'
     );

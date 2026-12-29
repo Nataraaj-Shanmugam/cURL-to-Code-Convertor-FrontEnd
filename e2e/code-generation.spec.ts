@@ -325,7 +325,7 @@ test.describe("Code Generation Dialog", () => {
     // Assertions checkbox should be checked by default
     await expect(page.getByText("Include Assertions")).toBeVisible();
     // Status code input visible (since assertions default to true)
-    await expect(page.getByPlaceholder("200")).toBeVisible();
+    await expect(page.getByLabel("Expected Status Code")).toHaveValue("201");
   });
 
   test("Include Logging checkbox is checked by default", async ({ mockPage: page }) => {

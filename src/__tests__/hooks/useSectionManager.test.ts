@@ -85,6 +85,7 @@ describe('useSectionManager: open sections', () => {
   it('getMissingSections does not offer a body beside a form or a body, or SSL settings that are there', () => {
     const keys = (p: unknown) => setup(pc(p)).result.current.getMissingSections().map(([k]) => k);
     expect(keys({ data: { a: 1 } })).not.toContain('data');
+    expect(keys({ data: {} })).toContain('data'); // the last field was deleted
     expect(keys({ form_data: { a: '1' } })).not.toContain('data');
     expect(keys({ form_files: { a: 'x.pdf' } })).not.toContain('data');
     expect(keys({ ssl_config: { basic: { cert: 'client.pem' } } })).not.toContain('ssl_config');

@@ -195,7 +195,8 @@ describe('useParsedCurlEditor', () => {
       });
 
       expect(result.current.editing['headers.Content-Type']).toBe(true);
-      expect(result.current.editedValues['headers.Content-Type']).toBe('application/json');
+      // Nothing typed yet, so the box shows the stored value.
+      expect(result.current.editedValues['headers.Content-Type']).toBeUndefined();
     });
 
     it('should save edit and exit edit mode', async () => {

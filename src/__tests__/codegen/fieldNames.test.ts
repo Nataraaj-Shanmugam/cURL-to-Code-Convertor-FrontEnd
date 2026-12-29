@@ -21,13 +21,20 @@ describe("Java field names", () => {
     // getXAxis() is the property "xaxis" to Jackson, so the field has to be too.
     ["xAxis", "xaxis"],
     ["eMail", "email"],
+    ["x_axis", "xaxis"],
+    ["e_tag", "etag"],
+    ["e_tag_name", "etagName"],
+    ["SKUs", "skus"],
     ["", "field"],
     ["名前Kana", "名前Kana"],
   ])("%s -> %s", (key, name) => expect(toCamelCase(key)).toBe(name));
 
   it("stay unique when two keys come to the same name", () => {
     const used = new Set<string>();
-    expect([fieldIdentifier("user_id", used), fieldIdentifier("userId", used)]).toEqual(["userId", "userId2"]);
+    expect([fieldIdentifier("user_id", used), fieldIdentifier("userId", used)]).toEqual([
+      "userId",
+      "userId2",
+    ]);
   });
 
   it("are the same in the data class and in the test that fills it", () => {

@@ -33,8 +33,12 @@ describe("several commands in one box", () => {
       state: {
         failures: [],
         items: [
-          expect.objectContaining({ parsed: expect.objectContaining({ method: "GET", endpoint: "/api/orders" }) }),
-          expect.objectContaining({ parsed: expect.objectContaining({ method: "DELETE", endpoint: "/api/orders/7" }) }),
+          expect.objectContaining({
+            parsed: expect.objectContaining({ method: "GET", endpoint: "/api/orders" }),
+          }),
+          expect.objectContaining({
+            parsed: expect.objectContaining({ method: "DELETE", endpoint: "/api/orders/7" }),
+          }),
         ],
       },
     });
@@ -42,11 +46,15 @@ describe("several commands in one box", () => {
 
   it("each keep their own box and error when one is broken", async () => {
     renderWithProviders(<CurlPlayground />);
-    await paste(`curl "https://shop.example.com/a \\\n  -H "x: 1"\nwget https://shop.example.com/b\ncurl https://`);
+    await paste(
+      `curl "https://shop.example.com/a \\\n  -H "x: 1"\nwget https://shop.example.com/b\ncurl https://`
+    );
     await user.click(screen.getByRole("button", { name: "Parse All (2)" }));
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.getAllByRole("textbox")).toHaveLength(2);
-    expect(screen.getByText(/^cURL command 1: A double quote \("\) on line 1 after curl/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^cURL command 1: A double quote \("\) on line 1 after curl/)
+    ).toBeInTheDocument();
     expect(screen.getByText(/^cURL command 2: /)).toBeInTheDocument();
   });
 
@@ -54,7 +62,9 @@ describe("several commands in one box", () => {
     renderWithProviders(<CurlPlayground />);
     await paste(`curl 'https://shop.example.com/a\n${ALL}`);
     await user.click(screen.getByRole("button", { name: "Parse All (3)" }));
-    const { state } = mockNavigate.mock.calls[0]![1] as { state: { items: unknown[]; failures: { index: number }[] } };
+    const { state } = mockNavigate.mock.calls[0]![1] as {
+      state: { items: unknown[]; failures: { index: number }[] };
+    };
     expect(state.items).toHaveLength(2);
     expect(state.failures.map((f) => f.index)).toEqual([0]);
   });
@@ -65,7 +75,9 @@ describe("another program's command", () => {
     renderWithProviders(<CurlPlayground />);
     await paste("wget https://shop.example.com");
     await user.click(screen.getByRole("button", { name: "Parse cURL" }));
-    expect(screen.getByText('This starts with "wget", not curl. Paste a command that starts with curl.')).toBeInTheDocument();
+    expect(
+      screen.getByText('This starts with "wget", not curl. Paste a command that starts with curl.')
+    ).toBeInTheDocument();
   });
 });
 
@@ -78,7 +90,9 @@ describe("the boxes after Back", () => {
     renderWithProviders(<CurlPlayground />);
     const boxes = screen.getAllByRole("textbox");
     expect(boxes).toHaveLength(2);
-    expect(boxes[0]).toHaveValue(`curl https://shop.example.com -H 'Authorization: Bearer fake-token-1'`);
+    expect(boxes[0]).toHaveValue(
+      `curl https://shop.example.com -H 'Authorization: Bearer fake-token-1'`
+    );
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("fake-token-1");
   });
 

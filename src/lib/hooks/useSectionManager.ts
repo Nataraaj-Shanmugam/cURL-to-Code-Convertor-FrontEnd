@@ -159,7 +159,8 @@ export const useSectionManager = (
       if (key === "data") {
         // A form is the body already.
         const hasForm = [parsed.form_data, parsed.form_files].some(f => f && Object.keys(f).length > 0);
-        return !sectionData && !hasForm;
+        const isEmpty = !sectionData || (typeof sectionData === "object" && Object.keys(sectionData).length === 0);
+        return isEmpty && !hasForm;
       }
 
       if (!sectionData) return true;

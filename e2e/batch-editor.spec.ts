@@ -12,7 +12,7 @@ const CURL_ORDERS =
   'curl -X POST "https://api.example.com/orders" -H "Content-Type: application/json"';
 const CURL_ITEMS = 'curl -X DELETE "https://api.example.com/items/7"';
 const CURL_SELF_SIGNED = 'curl -k -X GET "https://self-signed.example.com/status"';
-const CURL_BAD = "invalid-curl-garbage";
+const CURL_BAD = "curl invalid-garbage";
 const NO_URL = "No URL found in cURL command";
 
 /** Fill one textarea per command (adding boxes as needed) and press the parse button. */
@@ -92,7 +92,9 @@ test.describe("Batch Editor Page", () => {
     await expect(sidebarRow(page, "DELETE /items/7")).toBeVisible();
     await expect(sidebar(page).getByRole("listitem")).toHaveCount(3);
     // The count badge.
-    await expect(page.getByText("3", { exact: true })).toBeVisible();
+    await expect(
+      page.getByTestId("batch-request-list").getByText("3", { exact: true })
+    ).toBeVisible();
     // No errors when everything parsed.
     await expect(page.getByRole("alert")).toHaveCount(0);
   });

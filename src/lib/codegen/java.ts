@@ -83,17 +83,17 @@ const lstripPrefix = (text: string) => text.replace(/^[@_]+/, "");
 
 const isUpperCase = (w: string) => w === w.toUpperCase();
 
+/** The first word of a field name: userId stays userId, UserId -> userId, URLPath -> urlPath, ID -> id, SKUs -> skus. */
+const firstWord = (word: string): string =>
+  isUpperCase(word) || /^\p{Lu}+s$/u.test(word)
+    ? word.toLowerCase()
+    : word.replace(/^\p{Lu}+(?=\p{Lu}\p{Ll})/u, (caps) => caps.toLowerCase());
 /**
- * The first word of a field name: userId stays userId, UserId -> userId, URLPath -> urlPath, ID -> id. A capital
- * right after the first letter is lowered too (xAxis -> xaxis): Jackson reads the getter getXAxis as "xaxis", so a
- * field xAxis would be written twice.
+ * Lowers the capitals a name starts with, also after its first letter (xAxis, x_axis -> xaxis): Jackson reads the
+ * getter getXAxis as "xaxis", so a field xAxis would be sent twice.
  */
-const firstWord = (word: string): string => {
-  if (isUpperCase(word)) return word.toLowerCase();
-  return word
-    .replace(/^\p{Lu}+(?=\p{Lu}\p{Ll})/u, (caps) => caps.toLowerCase())
-    .replace(/^\p{L}\p{Lu}*/u, (start) => start.toLowerCase());
-};
+const lowerStart = (name: string): string =>
+  name.replace(/^\p{L}\p{Lu}*/u, (start) => start.toLowerCase());
 /** A later word: user_firstName -> userFirstName, USER_ID -> userId. */
 const laterWord = (word: string): string =>
   isUpperCase(word) ? capitalize(word) : word.charAt(0).toUpperCase() + word.slice(1);
@@ -105,12 +105,14 @@ export function toCamelCase(text: string): string {
     .filter(Boolean);
   if (!words.length) return "field";
   return (
-    words
-      .map((word, idx) => {
-        if (idx === 0) return isDigit(word[0]) ? `n${word}` : firstWord(word);
-        return isDigit(word[0]) ? `N${laterWord(word)}` : laterWord(word);
-      })
-      .join("") || "field"
+    lowerStart(
+      words
+        .map((word, idx) => {
+          if (idx === 0) return isDigit(word[0]) ? `n${word}` : firstWord(word);
+          return isDigit(word[0]) ? `N${laterWord(word)}` : laterWord(word);
+        })
+        .join("")
+    ) || "field"
   );
 }
 

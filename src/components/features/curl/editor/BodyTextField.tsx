@@ -17,7 +17,11 @@ export default function BodyTextField({ text }: { text: string }) {
     onCancel: () => cancelEdit("data"),
   });
   return (
-    <div ref={rowRef} onKeyDown={onKeyDown} className={isEditing ? "space-y-2" : "flex items-start gap-2"}>
+    <div
+      ref={rowRef}
+      onKeyDown={onKeyDown}
+      className={isEditing ? "space-y-2" : "flex items-start gap-2"}
+    >
       {isEditing ? (
         <Textarea
           value={String(editedValue ?? text)}
