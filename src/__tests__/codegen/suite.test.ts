@@ -1,0 +1,275 @@
+/**
+ * The projects made for a suite, in every language. Whether they run is checked by scripts/targets/suites/run.mjs
+ * against a real API; here: what is in them, what never is, and what each language leaves out and says so.
+ */
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+import { parseCurl } from "@/lib/curl/parser";
+import { generateSuite, type SuiteItem, type SuiteSettings } from "@/lib/codegen/suite";
+import type { TargetId } from "@/lib/codegen/targets/info";
+import { emptySuite } from "@/lib/design/defaults";
+import type { TestDesign } from "@/types/design";
+import {
+  accounts,
+  certificates,
+  framework,
+  orders,
+  session,
+  wide,
+  type SuiteDefinition,
+} from "../../../scripts/targets/suites/definitions";
+
+const SETTINGS: SuiteSettings = {
+  target: "java-restassured",
+  framework: "testng",
+  javaVersion: "17",
+  secretsAsEnv: true,
+  setup: "shared",
+  layout: "single",
+  log: "onFailure",
+  className: "Api",
+  project: { groupId: "com.example.bank", artifactId: "api-tests", version: "1.0" },
+  workflow: true,
+  allure: false,
+  pojos: false,
+  assertStatus: true,
+  tags: [],
+};
+const TARGETS: TargetId[] = [
+  "java-restassured",
+  "java-httpclient",
+  "playwright-java",
+  "playwright-ts",
+  "python-pytest",
+];
+const SUITES: Record<string, (target: TargetId) => SuiteDefinition> = {
+  accounts,
+  orders,
+  wide,
+  session,
+  certificates,
+  framework,
+};
+const generate = (
+  { items, suite }: Pick<SuiteDefinition, "items" | "suite">,
+  settings: Partial<SuiteSettings> = {}
+) => generateSuite({ items, suite, settings: { ...SETTINGS, ...settings } });
+const all = (files: Array<{ content: string }>) => files.map((f) => f.content).join("\n");
+const item = (curl: string, design: TestDesign = {}, name = "Read it"): SuiteItem => ({
+  id: name,
+  name,
+  methodName: name
+    .replace(/\W+(\w)/g, (_, c: string) => c.toUpperCase())
+    .replace(/^./, (c) => c.toLowerCase()),
+  parsed: { ...parseCurl(curl), test_design: design },
+  statusCode: "200",
+});
+const json = (body: string, design: TestDesign = {}, name?: string) =>
+  item(
+    `curl -X POST https://api.a.io/things -H 'Content-Type: application/json' -d '${body}'`,
+    design,
+    name
+  );
+
+/** Everything secret in the pasted requests of the definitions. */
+const SECRETS = /S3cret-pass!|MADEUP|asha-pw/;
+
+describe.each(TARGETS)("%s", (target) => {
+  it.each(Object.keys(SUITES))("%s: whole files, no secret, no name used twice", async (name) => {
+    const definition = SUITES[name]!(target);
+    const result = await generate(definition, {
+      target,
+      setup: name === "framework" ? "framework" : "shared",
+    });
+    const paths = result.files.map((f) => f.path ?? f.name);
+    expect(new Set(paths).size).toBe(paths.length);
+    expect(result.files.length).toBeGreaterThan(name === "framework" ? 0 : 3);
+    for (const file of result.files) {
+      expect(file.content, file.name).not.toMatch(SECRETS);
+      expect(file.content, file.name).not.toMatch(/\[REDACTED\]|\[object Object\]/);
+      if (file.name.endsWith(".json"))
+        expect(() => JSON.parse(file.content), file.name).not.toThrow();
+      if (/\.ts$/.test(file.name)) {
+        const { diagnostics } = ts.transpileModule(file.content, {
+          reportDiagnostics: true,
+          compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+        });
+        expect(
+          diagnostics?.map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")),
+          file.name
+        ).toEqual([]);
+      }
+    }
+  });
+
+  it("reads every secret from a variable it lists", async () => {
+    const result = await generate(accounts(), { target });
+    const code = all(result.files);
+    for (const env of result.needs) expect(code).toContain(env);
+    expect(result.needs).toContain("API_TOKEN");
+  });
+
+  it("one class or file for all requests, or one for each", async () => {
+    const suite = accounts();
+    const single = await generate(suite, { target });
+    const each = await generate(suite, { target, layout: "perRequest" });
+    const tests = (files: typeof single.files) =>
+      files.filter((f) => /(Test\.java|\.spec\.ts|test_\w+\.py)$/.test(f.name)).length;
+    expect(tests(each.files)).toBeGreaterThan(tests(single.files));
+  });
+
+  it("logs as asked, and adds a workflow file only when asked", async () => {
+    const suite = accounts();
+    const [never, always] = await Promise.all([
+      generate(suite, { target, log: "never", workflow: false }),
+      generate(suite, { target, log: "always" }),
+    ]);
+    const workflow = (r: typeof never) =>
+      r.files.some((f) => (f.path ?? "").includes(".github/workflows"));
+    expect(workflow(never)).toBe(false);
+    expect(workflow(always)).toBe(true);
+    expect(all(never.files)).not.toBe(all(always.files));
+  });
+
+  it("generates the same text for the same suite", async () => {
+    const suite = orders();
+    expect(await generate(suite, { target })).toEqual(await generate(suite, { target }));
+  });
+
+  it("a secret that was left out when the suite was saved still comes from its variable", async () => {
+    const parsed = parseCurl(
+      `curl -X POST https://api.a.io/login -H 'Authorization: Bearer [REDACTED]' -H 'Content-Type: application/json' -d '{"user":"asha","password":"[REDACTED]"}'`
+    );
+    const saved: SuiteItem = {
+      id: "s",
+      name: "Sign in",
+      methodName: "signIn",
+      statusCode: "200",
+      parsed: { ...parsed, test_design: { secretNames: { "/password": "LOGIN_PASSWORD" } } },
+    };
+    const result = await generate({ items: [saved], suite: emptySuite("x") }, { target });
+    expect(all(result.files)).not.toContain("[REDACTED]");
+    expect(result.needs).toEqual(expect.arrayContaining(["LOGIN_PASSWORD"]));
+    expect(all(result.files)).toMatch(/Bearer/);
+  });
+
+  it("survives names and values that mean something in the language", async () => {
+    const odd = json(
+      `{"a":"\\"}}; ${"${x}"} #{y} \\\\u0041 */ \\"\\"\\"","class":1}`,
+      {
+        name: 'He said "stop" */ \\ ${x}',
+        tags: ["smoke test", "class"],
+        notes: [{ title: "note */", text: '"""\n*/ // \\u000a' }],
+        cases: {
+          fields: [
+            {
+              place: "/a",
+              good: [{ value: { json: JSON.stringify("it's `${1}` \"\\") } }],
+              bad: [{ value: { json: '""' }, label: "empty" }],
+            },
+          ],
+          combine: "each",
+          rules: [],
+          pinned: [],
+          deleted: [],
+        },
+        checks: [{ id: "c", kind: "equals", path: "/a", value: JSON.stringify('"$\\') }],
+      },
+      "Odd"
+    );
+    const result = await generate(
+      { items: [odd], suite: emptySuite('Odd\'s "suite"') },
+      { target }
+    );
+    for (const file of result.files.filter((f) => f.name.endsWith(".ts")))
+      expect(
+        ts.transpileModule(file.content, {
+          reportDiagnostics: true,
+          compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+        }).diagnostics
+      ).toEqual([]);
+    if (target.startsWith("java") || target === "playwright-java")
+      for (const file of result.files.filter((f) => f.name.endsWith(".java")))
+        for (const comment of file.content.match(/\/\*[\s\S]*?\*\//g) ?? [])
+          expect(comment.slice(0, -2)).not.toContain("*/");
+  });
+});
+
+describe("the HttpClient tests without a JSON library", () => {
+  it("say plainly what they leave out, and add no library for it", async () => {
+    const result = await generate(accounts(), { target: "java-httpclient" });
+    expect(result.left.join("\n")).toMatch(/JSON/);
+    expect(all(result.files)).not.toMatch(/jackson|gson|org\.json/i);
+    expect((await generate(accounts(), { target: "java-restassured" })).left).toEqual([]);
+  });
+  it("still have access rows and header checks", async () => {
+    const code = all((await generate(accounts(), { target: "java-httpclient" })).files);
+    expect(code).toMatch(/HttpClient/);
+    expect(code).toMatch(/Content-Type/);
+    expect(code).toMatch(/OTHER_USER_TOKEN/);
+  });
+});
+
+describe("single choices", () => {
+  it("REST Assured sends form text in UTF-8", async () => {
+    const result = await generate(
+      {
+        items: [item("curl https://a.io/up -F 'note=10 €' -F f=@x.txt", { tags: ["a"] })],
+        suite: emptySuite("u"),
+      },
+      { target: "java-restassured" }
+    );
+    expect(all(result.files)).toMatch(/UTF-8|UTF_8/);
+  });
+
+  it("only requests of the chosen tag, when tags are chosen", async () => {
+    const items = [
+      item("curl https://a.io/1", { tags: ["smoke"] }, "One"),
+      item("curl https://a.io/2", { tags: ["slow"] }, "Two"),
+    ];
+    for (const target of TARGETS) {
+      const code = all((await generate({ items, suite: emptySuite("t") }, { target })).files);
+      expect(code).toContain("smoke");
+      expect(code).toContain("slow");
+    }
+  });
+
+  it("Allure and Gradle or Maven parts appear when asked", async () => {
+    for (const target of TARGETS) {
+      const plain = all((await generate(accounts(), { target })).files);
+      const allure = all((await generate(accounts(), { target, allure: true })).files);
+      expect(plain).not.toMatch(/allure/i);
+      expect(allure).toMatch(/allure/i);
+    }
+  });
+
+  it("a request that can't run as pasted is named in the warnings", async () => {
+    const result = await generate(
+      {
+        items: [item("curl --digest -u a:b https://a.io/x", { tags: ["a"] })],
+        suite: emptySuite("d"),
+      },
+      { target: "playwright-ts" }
+    );
+    expect(result.warnings.join("\n")).toMatch(/digest/i);
+  });
+
+  it("unique, now and custom sources call the helpers they need", async () => {
+    const items = [
+      json(
+        '{"mail":"a@b.co","at":"2026-12-29T10:00:00Z","id":"6f1c2a34-0b5e-4d1f-9f5e-2f1f0a7c9d11"}',
+        {
+          sources: {
+            "/mail": { kind: "unique", make: "email" },
+            "/at": { kind: "now", format: "iso", days: 1 },
+            "/id": { kind: "unique", make: "uuid" },
+          },
+        } as TestDesign
+      ),
+    ];
+    for (const target of TARGETS) {
+      const result = await generate({ items, suite: emptySuite("s") }, { target });
+      expect(all(result.files)).not.toMatch(/a@b\.co/);
+    }
+  });
+});

@@ -169,20 +169,44 @@ const nameOf = (method: string, path: string): string => {
   return `${method.toUpperCase()} ${parts.slice(-2).join("/") || "/"}`;
 };
 
+/** The fields in the text of a multipart body. Chrome writes a file's name only there, not in its list of fields. */
+function multipartOf(
+  text: string | undefined,
+  type: string
+): Array<Pair & { fileName?: string }> | null {
+  const boundary = /boundary="?([^";]+)/i.exec(type)?.[1];
+  if (!text || !boundary) return null;
+  const parts = text
+    .split(`--${boundary}`)
+    .slice(1, -1)
+    .map((part) => {
+      const end = /\r?\n\r?\n/.exec(part);
+      const head = part.slice(0, end?.index);
+      const name = /\bname="([^"]*)"/.exec(head)?.[1];
+      const fileName = /\bfilename="([^"]*)"/.exec(head)?.[1];
+      const value = end ? part.slice(end.index + end[0].length).replace(/\r?\n$/, "") : "";
+      return { name, value, ...(fileName && { fileName }) };
+    });
+  return parts.length && parts.every((p) => p.name) ? parts : null;
+}
+
 function bodyOf(
   post: NonNullable<HarEntry["request"]>["postData"],
   headers: Array<[string, string]>
 ): { data?: string; forms?: CurlForm[] } {
   if (!post) return {};
   const type = post.mimeType ?? "";
-  if (/^multipart\//i.test(type) && post.params?.length)
-    return {
-      forms: post.params.map((p) =>
-        p.fileName
-          ? { field: fileFieldText(p.name ?? "file", p.fileName) }
-          : textField(p.name ?? "", p.value ?? "")
-      ),
-    };
+  if (/^multipart\//i.test(type)) {
+    const parts = multipartOf(post.text, type) ?? post.params;
+    if (parts?.length)
+      return {
+        forms: parts.map((p) =>
+          p.fileName
+            ? { field: fileFieldText(p.name ?? "file", p.fileName) }
+            : textField(p.name ?? "", p.value ?? "")
+        ),
+      };
+  }
   if (type && !hasHeaderNamed(headers, "Content-Type")) headers.push(["Content-Type", type]);
   if (post.text) return { data: post.text };
   if (post.params?.length)
