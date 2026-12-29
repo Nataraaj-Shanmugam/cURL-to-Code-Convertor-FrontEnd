@@ -34,6 +34,8 @@ export interface ImportedDesign {
   secrets?: Array<{ name: string; value: string; mark: string }>;
   /** The command with those marks, and the command (`of`) it was made beside. */
   marked?: { curl: string; of: string };
+  /** Variables that the source marks as secret but has no value for. */
+  missingSecrets?: string[];
   /** Variables and headers the pre-request script signs. */
   signs?: string[];
 }
@@ -179,6 +181,8 @@ function resolvePlaceholders(
   captured: ReadonlySet<string>
 ): ParsedCurl {
   const secrets = imported.secrets ?? [];
+  const isSecret = (name: string) =>
+    isSecretName(name) || !!imported.missingSecrets?.includes(name);
   // A secret in the address becomes a variable part of it; /reset-{{key}} as a whole, since no name stands for a piece.
   const addressed = secrets.reduce((now, { name, mark }) => {
     // The same secret can stand in two parts; each is a variable of its own.
@@ -199,9 +203,9 @@ function resolvePlaceholders(
     const bare = names.get(p.place);
     if (bare !== undefined) {
       sources[p.place] = DYNAMIC[bare]?.source ?? {
-        kind: p.secret || isSecretName(bare) ? "secret" : "setting",
+        kind: p.secret || isSecret(bare) ? "secret" : "setting",
         name: settingName(bare),
-        ...(!(p.secret || isSecretName(bare)) && { required: true }),
+        ...(!(p.secret || isSecret(bare)) && { required: true }),
       };
       continue;
     }
@@ -244,7 +248,7 @@ function resolvePlaceholders(
       else out = { ...out, data: bodyText(out.data).split(`{{${name}}}`).join(dynamic.example) };
     } else if (signs.has(name.toLowerCase()) && p.kind === "header")
       sources[p.place] = { kind: "custom" };
-    else if (p.secret || isSecretName(name))
+    else if (p.secret || isSecret(name))
       sources[p.place] = { kind: "secret", name: settingName(name) };
     else sources[p.place] = { kind: "setting", name: settingName(name), required: true };
   }

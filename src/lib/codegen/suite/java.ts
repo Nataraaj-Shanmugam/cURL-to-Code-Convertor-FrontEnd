@@ -335,7 +335,10 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
       const base = framework
         ? framework.client.trim() || "given()"
         : `${API}.${r.connection.name}()`;
-      if (!row && base !== "given()") at(`.spec(${base})`);
+      // Everything goes straight on the user's specification: each merge would send its headers once more. How text
+      // is written has to be set before the first body or field.
+      if (framework) lines[0] = `${API}.on(${base === "given()" ? base : `given().spec(${base})`})`;
+      else if (!row && base !== "given()") at(`.spec(${base})`);
       if (row) {
         const chain = [
           ...credentials("headers", "queries", "cookies"),
@@ -347,9 +350,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
           ...parts.map(partCall),
         ];
         if (framework) {
-          // The row's parts go straight on the user's specification: each merge would send its headers once more.
-          const own = base === "given()" ? base : `given().spec(${base})`;
-          lines[0] = `Parts.of(c, ${own})`;
+          lines[0] = `Parts.of(c, ${lines[0]!})`;
           [...chain, ".spec()"].forEach(at);
         } else
           at(`.spec(${[`Parts.of(c, ${base})`, ...pad([...chain, ".spec()"], I + I)].join("\n")})`);
@@ -395,6 +396,10 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
       calls("cookie", r.cookies, sent, "cookie").forEach(at);
       calls("path", r.pathValues, sent, "path").forEach(at);
       calls("form", form, sent, "form").forEach(at);
+      if (flavour === "playwright" && parts.some((p) => "value" in p && p.mime))
+        warnings.push(
+          `${r.title}: Playwright sends multipart text fields without a Content-Type, so the ;type= of a -F text field is left out.`
+        );
       parts.map(partCall).forEach(at);
       if (bodyLine) at(bodyLine);
       if (row) at(".with(c)");

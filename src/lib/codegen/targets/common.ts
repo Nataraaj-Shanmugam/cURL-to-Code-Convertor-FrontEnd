@@ -24,11 +24,11 @@ const FORM_URLENCODED = "application/x-www-form-urlencoded";
 
 /**
  * The Content-Type a target sends. A multipart body gets the library's own (it carries the boundary); a header
- * that was given is sent as given. A body with no header gets JSON when it is JSON (or a .json file), XML when
+ * that was given is sent as given, and so is the one of a multipart body that was written out by hand. A body with no header gets JSON when it is JSON (or a .json file), XML when
  * it is XML (or an .xml file), and otherwise what curl itself sends for -d: application/x-www-form-urlencoded.
  */
 export function requestContentType(model: RequestModel): string | null {
-  if (model.multipart) return null;
+  if (model.multipart && model.parts.length) return null;
   if (model.contentType) return model.contentType;
   const b = model.body;
   if (b.kind === "none") return null;

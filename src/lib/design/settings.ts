@@ -2,7 +2,7 @@
 import { isSystemName } from "@/lib/codegen/model";
 import type { BatchItem } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
-import { hostSettings } from "@/lib/codegen/hosts";
+import { hostSettings, isOpenHost } from "@/lib/codegen/hosts";
 import { nameSecrets } from "./secretNames";
 import { listPlaces } from "./places";
 import { plainText } from "./sources";
@@ -31,7 +31,8 @@ export function suiteSettings(items: readonly BatchItem[], suite: SuiteDesign): 
   );
   for (const item of items) {
     const host = item.parsed.base_url || "";
-    if (host) used(hosts.get(host)!, suite.hosts[host]?.required ? null : host, item, host);
+    const open = isOpenHost(host) || suite.hosts[host]?.required;
+    if (host) used(hosts.get(host)!, open ? null : host, item, host);
   }
   for (const item of items) {
     const sources = Object.entries(item.parsed.test_design?.sources ?? {});

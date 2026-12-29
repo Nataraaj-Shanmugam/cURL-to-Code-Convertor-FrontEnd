@@ -191,6 +191,7 @@ export function withOwnNames(next: ParsedCurl, own: ParsedCurl): ParsedCurl {
     );
   };
   const values: Record<string, string> = {};
+  const sources = { ...next.test_design?.sources };
   const given = next.test_design?.pathValues ?? {};
   const out = theirs.map((part, i) => {
     if (!isId(part)) return part;
@@ -202,6 +203,12 @@ export function withOwnNames(next: ParsedCurl, own: ParsedCurl): ParsedCurl {
     const value = theirName ? (given[theirName] ?? "") : decodeURIComponent(part);
     if (name) {
       if (value) values[name] = value;
+      const source = theirName && theirName !== name && sources[`path ${theirName}`];
+      if (source) {
+        // Where the value comes from goes along with the name: a secret stays one.
+        delete sources[`path ${theirName}`];
+        sources[`path ${name}`] ??= source;
+      }
       return mine[at]!;
     }
     // A plain ID here stays one.
@@ -223,7 +230,11 @@ export function withOwnNames(next: ParsedCurl, own: ParsedCurl): ParsedCurl {
       })
       .join("/")}`,
     ...(names.length && { path_template: template, path_parameters: names }),
-    test_design: { ...design, ...(names.length && { pathValues: values }) },
+    test_design: {
+      ...design,
+      ...(design.sources && { sources }),
+      ...(names.length && { pathValues: values }),
+    },
   };
 }
 

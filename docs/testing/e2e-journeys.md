@@ -120,7 +120,7 @@ projects against a mock server is the `generated-code` job in CI.
 | IMP-11 | Cancel an import | IMP-11 in `e2e/journeys/` | no | yes |
 | IMP-12 | Import a form body with a file and basic auth | IMP-12 in `e2e/journeys/` | no | yes |
 | IMP-13 | Import a spec that needs a sign-in | IMP-13 in `e2e/journeys/` | no | yes |
-| IMP-14 | Fill in a host left as a variable, after import | IMP-14 in `e2e/journeys/` | no | yes |
+| IMP-14 | Set a host left as a variable once, for every request that uses it | IMP-14 in `e2e/journeys/` | no | yes |
 | IMP-15 | Be told how many Postman checks came along, and how many are comments | IMP-15 in `e2e/journeys/` | no | yes |
 
 ### Editor

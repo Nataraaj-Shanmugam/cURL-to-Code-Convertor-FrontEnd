@@ -75,8 +75,9 @@ describe("the user's own framework", () => {
 
   it("keeps the settings of the user's REST Assured specification", async () => {
     const { all } = await project("java-restassured", true);
-    // Set where the request goes out: merging specifications would send the user's headers more than once.
-    expect(all).toContain("request.config(ApiSpec.config(request.getConfig()))");
+    // Before the first body or field, which are written as the settings say; and set, not merged, because a merge
+    // would send the user's headers once more.
+    expect(all).toContain("ApiSpec.on(given()");
     expect(all).not.toContain("RestAssuredConfig.config()");
   });
 

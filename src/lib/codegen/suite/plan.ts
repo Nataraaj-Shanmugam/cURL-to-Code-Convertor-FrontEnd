@@ -21,7 +21,7 @@ import { listPlaces } from "@/lib/design/places";
 import { rejectedStatus } from "@/lib/design/status";
 import { isSecretCookie, isSecretHeaderName, isSecretName } from "@/lib/utils/redaction";
 import { formPairs, locateXml, type BodyHole, type BodyPiece, type Span } from "../bodyText";
-import { hostSettings } from "../hosts";
+import { hostSettings, isOpenHost } from "../hosts";
 import { isJavaKeyword } from "../java";
 import {
   buildRequestModel,
@@ -376,7 +376,7 @@ export function planSuite(job: SuiteJob): SuitePlan {
     const base: Omit<Connection, "name" | "headers" | "query" | "certificateSuffix"> = {
       setting: model.baseSetting,
       baseUrl: model.baseUrl,
-      required: !!suite.hosts[model.baseUrl]?.required,
+      required: !!suite.hosts[model.baseUrl]?.required || isOpenHost(model.baseUrl),
       insecure: model.insecure,
       connectMs: model.connectMs,
       maxMs: model.maxMs,
@@ -582,6 +582,8 @@ function splitCredentials(m: RequestModel) {
   let authorized = false;
   for (const [name, value] of m.headers) {
     const lower = name.toLowerCase();
+    // The library counts what it sends: a length from the command is wrong as soon as a value changes.
+    if (lower === "content-length" || lower === "transfer-encoding") continue;
     if (lower === "cookie") {
       const pairs = splitCookies(value);
       if (pairs) {

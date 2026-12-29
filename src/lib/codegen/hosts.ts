@@ -14,6 +14,9 @@ function hostPrefix(baseUrl: string): string {
   ).replace(/^(?=\d)/, "HOST_");
 }
 
+/** https://{{baseUrl}}, from a collection without its environment: there is no address to fall back on. */
+export const isOpenHost = (baseUrl: string): boolean => /\{\{/.test(baseUrl);
+
 export function hostSettings(
   baseUrls: readonly string[],
   given: Readonly<Record<string, { name: string }>> = {}

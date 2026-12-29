@@ -226,7 +226,7 @@ def _parts(files, case):
             parts.append((plain, (Path(path).name, Path(path).read_bytes(), given.type)))
             arguments.append(f"{plain}=@{path};type={given.type}")
         else:
-            text = value if isinstance(value, tuple) else (text_of(value), None)
+            text = value if isinstance(value, tuple) else (text_of(value), given[1] if isinstance(given, tuple) else None)
             parts.append((plain, (None, text[0], text[1]) if text[1] else (None, text[0])))
             arguments.append(f"{plain}={text[0]}" + (f";type={text[1]}" if text[1] else ""))
     return parts, arguments

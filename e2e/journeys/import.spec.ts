@@ -345,7 +345,7 @@ test.describe("Import journeys", () => {
     await expect(dialog.getByTestId("postman-checks")).toHaveCount(0);
   });
 
-  test("IMP-14 requests whose host is still a variable wait in the Playground to be filled in", async ({
+  test("IMP-14 a host that is still a variable is asked for once, for all its requests", async ({
     mockPage: page,
   }) => {
     const dialog = await openImport(page);
@@ -353,17 +353,18 @@ test.describe("Import journeys", () => {
     await dialog.getByText("Health", { exact: true }).click();
     await dialog.getByRole("button", { name: "Import Selected (2)" }).click();
     await expect(dialog).toBeHidden();
-    await expect(page).toHaveURL(/\/playground$/);
-    await expect(
-      page.getByText("None of the 2 cURL commands could be parsed.", { exact: true })
-    ).toBeVisible();
-
-    for (const n of [1, 2]) {
-      const box = page.getByRole("textbox", { name: `cURL command ${n}` });
-      await box.fill((await box.inputValue()).replace("{{baseUrl}}", "https://qa.example.com"));
-    }
-    await page.getByRole("button", { name: "Parse All (2)" }).click();
     await expect(page).toHaveURL(/\/batch-editor$/);
     await expect(page.getByRole("list", { name: "Requests" }).getByRole("listitem")).toHaveCount(2);
+
+    const bar = page.getByRole("toolbar", { name: "Suite" });
+    await bar.getByRole("button", { name: /^Environments/ }).click();
+    const table = page.getByRole("dialog");
+    await expect(table.getByText("Host of 2 requests")).toBeVisible();
+    await expect(table.getByRole("checkbox", { name: /^BASE_URL has no default/ })).toBeChecked();
+    const host = table.getByLabel("BASE_URL in default", { exact: true });
+    await expect(host).toHaveAttribute("placeholder", "has to be set");
+    await host.fill("https://qa.example.com");
+    await host.press("Enter");
+    await expect(host).toHaveValue("https://qa.example.com");
   });
 });

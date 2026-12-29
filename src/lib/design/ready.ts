@@ -9,7 +9,7 @@ import { expandCases, hasRows } from "./cases";
 import { requestCredentials } from "./credentials";
 import { flowIssues } from "./flows";
 import { bodyKind, listPlaces } from "./places";
-import { suiteSecrets } from "./settings";
+import { suiteSecrets, suiteSettings } from "./settings";
 import { notPlaced } from "./waiting";
 import { rejectedStatus } from "./status";
 
@@ -64,8 +64,6 @@ export function readyList(
     const kind = bodyKind(item.parsed);
     if (kind === "text")
       findPlaceholders(bodyText(item.parsed.data)).forEach((name) => open.add(name));
-    if (/\{\{/.test(item.parsed.base_url ?? ""))
-      open.add(findPlaceholders(item.parsed.base_url)[0] ?? "the host");
     for (const name of open)
       add("stops", `${item.name}: {{${name}}} has no value`, { item: item.id, tab: "request" });
     const lost = caseValues(item).filter(
@@ -184,12 +182,7 @@ const linked = (suite: SuiteDesign, item: string, place: string): boolean =>
   });
 
 const suiteHasSetting = (items: readonly BatchItem[], suite: SuiteDesign, name: string): boolean =>
-  Object.values(suite.hosts).some((h) => h.name === name) ||
-  items.some((i) =>
-    Object.values(i.parsed.test_design?.sources ?? {}).some(
-      (s) => s.kind === "setting" && s.name === name
-    )
-  );
+  suiteSettings(items, suite).some((s) => s.name === name);
 
 function rowsOf(item: BatchItem, suite: SuiteDesign) {
   const table = item.parsed.test_design?.cases;

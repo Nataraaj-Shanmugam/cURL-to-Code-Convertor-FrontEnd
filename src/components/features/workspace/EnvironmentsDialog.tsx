@@ -17,6 +17,7 @@ import {
   variableProblem,
   type SettingRow,
 } from "@/lib/design/settings";
+import { isOpenHost } from "@/lib/codegen/hosts";
 import { envSlug } from "@/lib/parsers/importRequests";
 import { isSecretName } from "@/lib/utils/redaction";
 import { plural } from "./counts";
@@ -227,6 +228,7 @@ export default function EnvironmentsDialog({
                   <td className="p-2 pt-4">
                     <Checkbox
                       checked={row.value === null}
+                      disabled={row.host !== undefined && isOpenHost(row.host)}
                       onCheckedChange={(c) => setRequired(row, !!c)}
                       aria-label={`${row.name} has no default: the tests stop until it is set`}
                     />

@@ -171,15 +171,24 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
           given.push(value.json.startsWith('"') ? (JSON.parse(value.json) as string) : value.json);
   for (const type of given) {
     const base = type.split(";")[0]!.trim().toLowerCase();
-    if (base && !HAS_ENCODER.test(base) && !base.startsWith("multipart/")) types.add(base);
+    if (base && !HAS_ENCODER.test(base)) types.add(base);
   }
   const jsonOn = plan.settings.target !== "java-httpclient";
   const config = [
     "",
+    ...(own
+      ? [
+          `${I}/** Your specification, for a request that is sent as the command did. Your own settings stay as they are. */`,
+          `${I}public static RequestSpecification on(RequestSpecification yours) {`,
+          `${I}${I}return yours.config(config(((FilterableRequestSpecification) yours).getConfig()));`,
+          `${I}}`,
+          "",
+        ]
+      : []),
     `${I}/** Sends the Content-Type as given and text as UTF-8, as curl does, and reads numbers with all their digits. */`,
     ...(own
       ? [
-          `${I}static RestAssuredConfig config(RestAssuredConfig yours) {`,
+          `${I}private static RestAssuredConfig config(RestAssuredConfig yours) {`,
           `${I}${I}return yours`,
           `${I}${I}${I}${I}.redirect(yours.getRedirectConfig().followRedirects(false))`,
           `${I}${I}${I}${I}.encoderConfig(yours.getEncoderConfig().defaultContentCharset("UTF-8")`,
@@ -318,6 +327,10 @@ const API_IMPORTS: Array<[RegExp, string]> = [
   [/\bContentType\.TEXT\b/, "io.restassured.http.ContentType"],
   [/\bJsonPathConfig\b/, "io.restassured.path.json.config.JsonPathConfig"],
   [/\bProxySpecification\b/, "io.restassured.specification.ProxySpecification"],
+  [
+    /\bFilterableRequestSpecification\b/,
+    "io.restassured.specification.FilterableRequestSpecification",
+  ],
   [/\bRequestSpecification\b/, "io.restassured.specification.RequestSpecification"],
   [/\bLinkedHashMap\b/, "java.util.LinkedHashMap"],
   [/\bMap</, "java.util.Map"],

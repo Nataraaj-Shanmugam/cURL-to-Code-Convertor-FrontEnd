@@ -6,11 +6,11 @@ import { splitNext } from "@/lib/curl/next";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import { forLinks, readAnswer } from "./answer";
 import { rememberAnswer } from "./answers";
-import { flowFromStored, newId, withImportedDesign } from "./importDesign";
+import { flowFromStored, newId, withImportedDesign, type ImportedDesign } from "./importDesign";
 
 export interface SourceCommand {
   curl: string;
-  from?: Pick<ImportedRequest, "name" | "folder" | "design">;
+  from?: Pick<ImportedRequest, "name" | "folder" | "design" | "unresolvedVariables">;
 }
 
 export interface Incoming {
@@ -26,29 +26,94 @@ const NOTE = /^\s*(?:#|\/\/|```|~~~|$)/;
 const PROSE = /^\s*(?!https?:|curl)[A-Za-z0-9]/i;
 const STARTS = /^\s*(\$\s+)?curl(\.exe)?\s/i;
 /** A command further on in a line: TOKEN=$(curl -s …), sudo curl …, 1. curl …, me@host:~$ curl … */
-const INSIDE = /^(.*?[\s(`"'])(curl(?:\.exe)?\s+(?:-|["'$]|https?:|[\w.-]+[.:/]\w).*)$/i;
+const INSIDE = /^(.*?[\s(`"'])(curl(?:\.exe)?\s+(?:-|["'$]|https?:|[\w.-]+[.:/]\w|\\\s*$).*)$/i;
 /** An address or a value on a line of its own, after a backslash that was lost. */
 const goesOn = (line: string, current: string): boolean =>
   /^\s*[\w-]+(\.[\w-]+)+(:\d+)?([/?]\S*)?\s*$/.test(line) || /\s--?[\w-]+\s*$/.test(current);
 
-/** The command of a line that has something before it, without the end of the $( ) around it. */
-function inside(line: string): string {
+/** The command of a line that has something before it, and the sign that ends it when it stands in $( ) or ` `. */
+function inside(line: string): { line: string; until: string } {
   const [, before = "", command = ""] = INSIDE.exec(line) ?? [];
-  if (!command || openQuote(before.replace(/["'`]$/, ""), "")) return line;
-  return /[(`]$/.test(before) ? command.replace(/[)`]([^)`]*)$/, "$1") : command;
+  const wrapped = /(?:\$\(|\(|`)$/.test(before);
+  // In "don't run curl …" it is a word of a sentence.
+  if (!command || (!wrapped && scan(before.replace(/["']$/, ""), "").quote))
+    return { line, until: "" };
+  return { line: command, until: wrapped ? (before.endsWith("`") ? "`" : ")") : "" };
 }
 
-/** The line without a note at its end or what its answer is piped to: curl https://a.io | jq . # the first one */
-function withoutNote(line: string): string {
-  for (const m of line.matchAll(/\s#(?=\s)|\s*(?<!\|)\|(?!\|)/g))
-    if (!openQuote(line.slice(0, m.index), "")) return line.slice(0, m.index);
-  return line;
+interface Scan {
+  /** The commands of the line that run one after another, without what their answers are piped to and without notes. */
+  parts: string[];
+  /** The quote still open at its end, or "". */
+  quote: string;
+  /** What comes next still belongs to a program that isn't curl. */
+  dropping: boolean;
+  /** The sign that ends the whole command was found. */
+  ended: boolean;
+}
+
+/** Reads a line as a shell does; `until` ends the command where it stands outside quotes. */
+function scan(line: string, before: string, dropping = false, until = ""): Scan {
+  const parts = [""];
+  let quote = before;
+  let depth = 0;
+  const keep = (text: string) => {
+    if (!dropping) parts[parts.length - 1] += text;
+  };
+  const result = (ended = false): Scan => ({ parts, quote, dropping, ended });
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    const next = line[i + 1] ?? "";
+    if (c === "\\" && quote !== "'") {
+      // In cmd an escaped quote is written ^\^".
+      const skip = next === "^" ? 2 : 1;
+      keep(line.slice(i, i + 1 + skip));
+      i += skip;
+    } else if (c === "`" && quote === '"' && (next === '"' || next === "`")) {
+      keep(c + next);
+      i++;
+    } else if (quote) {
+      // $'it\'s' is bash's own quote: only there a backslash escapes inside single quotes.
+      if (c === quote.slice(-1)) quote = "";
+      keep(c);
+    } else if (c === "'" || c === '"') {
+      quote = c === "'" && line[i - 1] === "$" ? "$'" : c;
+      keep(c);
+    } else if (c === "^" && /[&|<>^]/.test(next)) {
+      keep(c + next);
+      i++;
+    } else if (c === until && !depth) {
+      return { ...result(true), quote: "" };
+    } else if (c === "#" && /^\s*$/.test(line[i - 1] ?? "") && /^\s*$/.test(next)) {
+      return result();
+    } else if (depth && c === ")") {
+      depth--;
+      keep(c);
+    } else if (c === "(" && (depth || line[i - 1] === "$")) {
+      depth++;
+      keep(c);
+    } else if (depth) {
+      keep(c);
+    } else if ((c === "&" && next === "&") || (c === "|" && next === "|")) {
+      parts.push("");
+      dropping = false;
+      i++;
+    } else if (c === ";" && /^\s*$/.test(next)) {
+      parts.push("");
+      dropping = false;
+    } else if (c === "|") {
+      dropping = true;
+    } else if (c === "&" && /^\s*$/.test(line.slice(i + 1))) {
+      return result();
+    } else keep(c);
+  }
+  return result();
 }
 
 /** The word that ends the text of a <<EOF, when one starts on this line. */
 function heredoc(line: string, quote: string): string {
   for (const m of line.matchAll(/(?<!<)<<-?\s*(['"]?)([A-Za-z_]\w*)\1/g))
-    if (!openQuote(line.slice(0, m.index), quote)) return m[2]!;
+    if (!scan(line.slice(0, m.index), quote).quote) return m[2]!;
   return "";
 }
 
@@ -61,30 +126,66 @@ export function splitCommands(text: string): string[] {
   const out: string[] = [];
   let current = "";
   let quote = "";
+  /** The last line ended with a backslash: this one goes on with it. */
+  let joined = false;
+  let dropping = false;
+  let heredocEnd = "";
+  /** The sign that ends a command which stands in $( ). */
   let until = "";
   const done = () => {
-    if (current.trim()) out.push(current.trim().replace(/\s*;$/, ""));
+    if (current.trim()) out.push(current.trim());
     current = "";
+    until = "";
   };
-  for (const whole of text.split("\n")) {
-    if (until) {
-      current += `${whole}\n`;
-      if (whole.trim() === until) until = "";
+  for (const raw of text.split("\n")) {
+    if (heredocEnd) {
+      current += `${raw}\n`;
+      if (raw.trim() === heredocEnd) heredocEnd = "";
       continue;
     }
-    const continued = /[\\^`]\s*$/.test(current.replace(/\n$/, "").split("\n").pop() ?? "");
-    const free = !quote && !continued;
-    if (free && NOTE.test(whole)) continue;
-    // `curl a && curl b` on one line.
-    for (const part of free ? inTurn(withoutNote(whole)) : [quote ? whole : withoutNote(whole)]) {
-      const line = free && !STARTS.test(part) ? inside(part) : part;
-      if (free && STARTS.test(line)) done();
-      else if (free && (!current || (PROSE.test(line) && !goesOn(line, current)))) continue;
-      const before = quote;
-      current += `${line}\n`;
-      quote = openQuote(line, quote);
-      if (!quote) until = heredoc(line, before);
+    const free = !quote && !joined;
+    if (free) dropping = false;
+    if (free && NOTE.test(raw)) continue;
+    const own = free && !STARTS.test(raw) ? inside(raw) : { line: raw, until: "" };
+    const starts = free && STARTS.test(own.line);
+    // Words between two commands: nothing in them opens a quote.
+    if (free && !starts && (!current || (PROSE.test(raw) && !goesOn(raw, current)))) continue;
+    if (starts) {
+      done();
+      until = own.until;
     }
+    const before = quote;
+    const read = scan(own.line, before, dropping, until);
+    read.parts.forEach((part, i) => {
+      if (!i) {
+        if (part.trim() || !dropping) current += `${part}\n`;
+        return;
+      }
+      const command = STARTS.test(part) ? part : inside(part).line;
+      if (!STARTS.test(command)) return;
+      done();
+      current = `${command}\n`;
+    });
+    if (read.parts.length > 1 && !STARTS.test(read.parts[read.parts.length - 1]!)) {
+      const last = read.parts[read.parts.length - 1]!;
+      // `… && \` goes on with the next command, `; then` with none.
+      read.dropping = !!last.trim() && !/^\s*\\\s*$/.test(last) && !INSIDE.test(last);
+      if (/^\s*\\?\s*$/.test(last)) {
+        done();
+        quote = "";
+        joined = false;
+        dropping = false;
+        continue;
+      }
+    }
+    quote = read.quote;
+    dropping = read.dropping;
+    joined = !quote && /[\\^`]\s*$/.test(raw);
+    if (read.ended) {
+      done();
+      quote = "";
+      joined = false;
+    } else if (!quote && !dropping) heredocEnd = heredoc(own.line, before);
   }
   done();
   // Nothing in it is a command: the text as it is gets the message that says so.
@@ -92,42 +193,19 @@ export function splitCommands(text: string): string[] {
   return out.flatMap(splitNext);
 }
 
-/** The commands of one line that run one after another. */
-function inTurn(line: string): string[] {
-  const out: string[] = [];
-  let from = 0;
-  for (const m of line.matchAll(/\s*(?:&&|;)\s*(?=(?:curl|curl\.exe)\s)/g)) {
-    if (openQuote(line.slice(from, m.index), "")) continue;
-    out.push(line.slice(from, m.index));
-    from = m.index + m[0].length;
-  }
-  return [...out, line.slice(from)];
-}
-
-/** The quote still open at the end of a line, or "". */
-function openQuote(line: string, before: string): string {
-  let quote = before;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i]!;
-    if (c === "\\" && quote !== "'") i++;
-    // $'it\'s' is bash's own quote: only there a backslash escapes inside single quotes.
-    else if (quote) quote = c === quote.slice(-1) ? "" : quote;
-    else if (c === "'" && line[i - 1] === "$") quote = "$'";
-    else if (c === "'" || c === '"') quote = c;
-  }
-  return quote;
-}
+type Secret = NonNullable<ImportedDesign["secrets"]>[number];
 
 /**
  * An imported command with its marks, also after the user changed it: what stands before and after the change is as it
- * was, so each secret there is where it was. One inside the changed part is looked for by its value.
+ * was, so each secret there is where it was. One inside the changed part is what now stands between the text that was
+ * around it, so a value typed over the old one is still the secret.
  */
 function remark(
   curl: string,
   { curl: marked, of }: { curl: string; of: string },
-  secrets: ReadonlyArray<{ mark: string; value: string }>
-): string {
-  if (curl === of) return marked;
+  secrets: readonly Secret[]
+): { text: string; secrets: readonly Secret[] } {
+  if (curl === of) return { text: marked, secrets };
   // Where each secret stands in the command as it was made.
   const spots: Array<{ mark: string; start: number; end: number }> = [];
   const pieces = marked.split(new RegExp(`(${secrets.map((s) => s.mark).join("|")})`));
@@ -135,7 +213,7 @@ function remark(
   for (let i = 1; i < pieces.length; i += 2) {
     const next = pieces[i + 1]!;
     const end = i + 2 < pieces.length ? of.indexOf(next, at) : of.length - next.length;
-    if (end < at) return curl;
+    if (end < at) return { text: curl, secrets };
     spots.push({ mark: pieces[i]!, start: at, end: next ? end : of.length });
     at = end + next.length;
   }
@@ -148,24 +226,61 @@ function remark(
   )
     tail++;
   const shift = curl.length - of.length;
+  const typed = new Map<string, string>();
   let out = "";
   let from = 0;
-  for (const { mark, start, end } of spots) {
-    const begin =
-      end <= same
-        ? start
-        : start >= of.length - tail
-          ? start + shift
-          : curl.indexOf(of.slice(start, end), Math.max(from, Math.min(start, same)));
-    if (begin < from) continue;
+  spots.forEach(({ mark, start, end }, i) => {
+    let begin = -1;
+    let stop = -1;
+    if (end <= same) [begin, stop] = [start, end];
+    else if (start >= of.length - tail) [begin, stop] = [start + shift, end + shift];
+    else {
+      const found = between(curl, from, pieces[2 * i]!, pieces[2 * i + 2]!);
+      if (found) {
+        [begin, stop] = found;
+        typed.set(mark, curl.slice(begin, stop));
+      } else {
+        const old = curl.indexOf(of.slice(start, end), Math.max(from, Math.min(start, same)));
+        if (old >= 0 && old < curl.length - tail) [begin, stop] = [old, old + end - start];
+      }
+    }
+    if (begin < from) return;
     out += curl.slice(from, begin) + mark;
-    from = begin + (end - start);
-  }
+    from = stop;
+  });
+  const now = secrets.map((s) => ({ ...s, value: typed.get(s.mark) ?? s.value }));
   // The value anywhere else is the same secret, unless it is short enough to be a word like any other.
-  return secrets.reduce(
-    (now, { value, mark }) => (value.length < 8 ? now : now.split(value).join(mark)),
-    out + curl.slice(from)
-  );
+  return {
+    text: now.reduce(
+      (text, { value, mark }) => (value.length < 8 ? text : text.split(value).join(mark)),
+      out + curl.slice(from)
+    ),
+    secrets: now,
+  };
+}
+
+/** What stands on one line between the text that was before a secret and the text that was after it. */
+function between(
+  curl: string,
+  from: number,
+  before: string,
+  after: string
+): [start: number, end: number] | null {
+  // As much of the text around it as is still there: the name of its header or field, at the least.
+  for (let size = Math.min(before.length, 40); size >= Math.min(before.length, 6); size--) {
+    const at = curl.indexOf(before.slice(before.length - size), from);
+    if (at < 0) continue;
+    const start = at + size;
+    const line = curl.slice(start).split("\n", 1)[0]!;
+    const next = after.split("\n", 1)[0]!;
+    for (let length = Math.min(next.length, 20); length > 0; length--) {
+      const end = line.indexOf(next.slice(0, length));
+      if (end > 0) return [start, start + end];
+      if (!end) return null;
+    }
+    return !next && line ? [start, start + line.length] : null;
+  }
+  return null;
 }
 
 export function readCommands(sources: readonly SourceCommand[]): Incoming {
@@ -177,12 +292,17 @@ export function readCommands(sources: readonly SourceCommand[]): Incoming {
   const items: ParsedCurlEntry[] = [];
   sources.forEach(({ curl, from }, index) => {
     // What Postman calls a secret is followed by its place in the request, and is no part of the kept command.
-    const { marked, secrets = [] } = from?.design ?? {};
-    const use = marked && remark(curl, marked, secrets);
+    const { marked } = from?.design ?? {};
+    const { text: use, secrets } = marked
+      ? remark(curl, marked, from?.design?.secrets ?? [])
+      : { text: curl, secrets: [] };
+    // A {{name}} without a value becomes a setting or a secret, also when nothing else is known of the request.
+    const known = from?.design ?? (from?.unresolvedVariables && {});
+    const design = marked ? { ...known, secrets: [...secrets] } : known;
     const shown = (text: string) =>
       secrets.reduce((now, s) => now.split(s.mark).join(`{{${s.name}}}`), text);
     // {{baseUrl}} got its scheme in the import; the address the user typed over it has one of its own.
-    const text = (use ?? curl).replace(/https:\/\/(?=https?:\/\/)/g, "");
+    const text = use.replace(/https:\/\/(?=https?:\/\/)/g, "");
     splitCommands(text).forEach((command, part) => {
       const outcome = parseCurlCommand(command);
       if (!outcome.ok) {
@@ -190,9 +310,7 @@ export function readCommands(sources: readonly SourceCommand[]): Incoming {
         return;
       }
       const id = newId("r");
-      const parsed = part
-        ? outcome.parsed
-        : withImportedDesign(outcome.parsed, from?.design, captured);
+      const parsed = part ? outcome.parsed : withImportedDesign(outcome.parsed, design, captured);
       const name = part ? "" : (from?.name ?? "").trim();
       const own = name && !isAddress(name);
       items.push({

@@ -77,7 +77,7 @@ export function javaBuildFiles(
     "    <modelVersion>4.0.0</modelVersion>",
     "",
     `    <groupId>${xml(p.groupId || "com.example")}</groupId>`,
-    `    <artifactId>${xml(p.artifactId || "api-tests")}</artifactId>`,
+    `    <artifactId>${xml(p.artifactId.trim().replace(/[^\w.-]+/g, "-") || "api-tests")}</artifactId>`,
     `    <version>${xml(p.version || "1.0-SNAPSHOT")}</version>`,
     `    <name>${xml(suite.name || "API tests")}</name>`,
     "",

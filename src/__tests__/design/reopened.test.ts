@@ -9,6 +9,7 @@ import { toRetype } from "@/lib/design/secretNames";
 import { emptySuite } from "@/lib/design/defaults";
 import { readCommands } from "@/lib/design/incoming";
 import { listPlaces } from "@/lib/design/places";
+import { suiteSettings } from "@/lib/design/settings";
 import { readyList } from "@/lib/design/ready";
 import { safeSuite } from "@/lib/design/safeSuite";
 import { hideInOriginal, maskValues, safeRequest, setValue } from "@/lib/design/setValue";
@@ -226,6 +227,7 @@ describe("what Postman marks as secret", () => {
     expect(parsed.data).toBe("say {{key}}");
     expect(JSON.stringify(parsed) + curl).not.toContain(VALUE);
     expect(readyList([item("a", parsed)], emptySuite("s"), null)[0]!.text).toContain("{{key}}");
+    expect(suiteSettings([item("a", parsed)], emptySuite("s"))[0]!.value).toBeNull();
   });
 
   it("is a variable as the user of a sign-in, hidden in every copy", () => {
@@ -269,6 +271,74 @@ describe("what Postman marks as secret", () => {
       n: 4321,
     });
     expect(sources).toEqual({ "/n": secret("NUM") });
+  });
+
+  it("stays one when another value is typed over it", () => {
+    const { parsed, sources, curl } = read(
+      {
+        url: "https://a.example.com/r?x={{ref}}",
+        header: [
+          { key: "X-Partner", value: "{{ref}}" },
+          { key: "X-Two", value: "{{key}}" },
+        ],
+        body: { mode: "raw", raw: '{"k":"{{key}}"}', options: { raw: { language: "json" } } },
+      },
+      { ref: "old-made-up-1", key: "one" },
+      (c) =>
+        c
+          .replace("X-Partner: old-made-up-1", "X-Partner: new-made-up-2")
+          .replace("X-Two: one", "X-Two: one-and-more")
+    );
+    expect(sources).toEqual({
+      "query x": secret("REF"),
+      "header X-Partner": secret("REF"),
+      "header X-Two": secret("KEY"),
+      "/k": secret("KEY"),
+    });
+    expect(curl).not.toMatch(/made-up|one/);
+    expect(parsed.headers).toMatchObject({ "X-Partner": "new-made-up-2" });
+  });
+
+  it("is still missing when the collection has no value for it", () => {
+    const { parsed, sources } = read(
+      {
+        url: "https://a.example.com/users/{{plainId}}",
+        header: [{ key: "X-Partner", value: "{{ref}}" }],
+        auth: { type: "bearer", bearer: [{ key: "token", value: "{{jwt}}" }] },
+      },
+      { plainId: "", ref: "", jwt: "" }
+    );
+    expect(parsed.headers).toMatchObject({
+      "X-Partner": "{{ref}}",
+      Authorization: "Bearer {{jwt}}",
+    });
+    expect(sources).toMatchObject({
+      "path plainId": { kind: "setting", name: "PLAIN_ID", required: true },
+      "header X-Partner": secret("REF"),
+    });
+  });
+
+  it("asks for the host once when the whole collection has none", () => {
+    const { parsed } = read({ url: "{{baseUrl}}/orders" }, {});
+    expect(parsed.base_url).toBe("https://{{baseUrl}}");
+    const items = [item("a", parsed), item("b", parsed)];
+    const needs = { needs: ["BASE_URL"], warnings: [], left: [] };
+    expect(suiteSettings(items, emptySuite("s"))).toMatchObject([
+      { name: "BASE_URL", value: null, used: ["a", "b"] },
+    ]);
+    expect(readyList(items, emptySuite("s"), needs).filter((l) => l.kind !== "weak")).toMatchObject(
+      [{ kind: "supply", text: "BASE_URL, which has no default" }]
+    );
+    // An address that brings its own scheme gets no second one.
+    const { requests } = convertImport(
+      "postman",
+      {
+        info: { name: "c" },
+        item: [{ name: "r", request: { method: "GET", url: "{{scheme}}://{{host}}/x" } }],
+      } as unknown as PostmanCollection,
+      null
+    );
+    expect(requests[0]!.curlCommand).toContain("'{{scheme}}://{{host}}/x'");
   });
 
   it("stays one when the command is changed before it is read", () => {
@@ -482,6 +552,52 @@ describe("several commands", () => {
     const wrapped = readCommands([{ curl: `curl ${one}\n-H 'X-A: 1'\n-d 'curl it'` }]).items;
     expect(wrapped[0]!.parsed.headers).toMatchObject({ "X-A": "1" });
     expect(readCommands([{ curl: "wget x" }]).failures).toHaveLength(1);
+  });
+});
+
+describe("a command that a shell wraps", () => {
+  const read = (text: string) =>
+    readCommands([{ curl: text }]).items.map(({ parsed: p }) =>
+      [p.endpoint, typeof p.data === "string" ? p.data : ""].join(" ").trim()
+    );
+  const NEXT = "\ncurl https://a.io/me";
+
+  it.each([
+    ["cmd", `curl ^"https://a.io/x^" ^\n  --data-raw ^"^{^\\^"a^\\^":^\\^"x ^| y^\\^"^}^"`],
+    ["PowerShell", 'curl.exe -X POST https://a.io/x -d "{`"a`":`"x | y`"}"'],
+    ["bash", `curl https://a.io/x -d '{"a":"x | y"}' | jq .`],
+  ])("keeps a | that is quoted: %s", (_shell, text) => {
+    expect(read(text)).toEqual(['/x {"a":"x | y"}']);
+  });
+
+  it.each([
+    [
+      "after a value",
+      `T=$(curl https://a.io/login \\\n  -d '{"u":"(a)"}')${NEXT}`,
+      `/login {"u":"(a)"}`,
+    ],
+    ["after an address", `T=$(curl -s \\\n  "https://a.io/login")${NEXT}`, "/login"],
+    ["as a backtick", `T=\`curl https://a.io/login \\\n  -d a\`${NEXT}`, "/login a"],
+    [
+      "after a long body",
+      `T=$(curl https://a.io/login -d '{\n"a":1\n}' | jq -r '.t')${NEXT}`,
+      `/login {\n"a":1\n}`,
+    ],
+    ["in quotes", `T="$(curl https://a.io/login)"${NEXT}`, "/login"],
+  ])("ends before the closing sign %s", (_where, text, first) => {
+    expect(read(text)).toEqual([first, "/me"]);
+  });
+
+  it("goes on with the next one after && and ; on any line", () => {
+    expect(read("curl https://a.io/1 \\\n -d a && curl https://a.io/2")).toEqual(["/1 a", "/2"]);
+    expect(read("curl https://a.io/1 -d a && \\\ncurl https://a.io/2")).toEqual(["/1 a", "/2"]);
+    expect(
+      read("if curl -f https://a.io/1; then\n echo ok\nfi\ncurl https://a.io/2; done")
+    ).toEqual(["/1", "/2"]);
+    expect(read(`curl https://a.io/1 | python3 -c "\nprint('x')\n"\ncurl https://a.io/2`)).toEqual([
+      "/1",
+      "/2",
+    ]);
   });
 });
 

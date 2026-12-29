@@ -325,3 +325,22 @@ describe("places that are easy to miss", () => {
   const comparedKind = (own: string, next: string) =>
     compareRequest(item("a", parseCurl(own)), parseCurl(next), false).kind;
 });
+
+describe("a part of the address that is a secret in the new version", () => {
+  it("is one here too, under the name it has here", () => {
+    const own = namePathPart(parseCurl("curl https://a.example.com/t/t1/orders"), 2, "tid");
+    const theirs = namePathPart(parseCurl("curl https://a.example.com/t/t2/orders"), 2, "tenant");
+    const next = withOwnNames(
+      {
+        ...theirs,
+        test_design: {
+          ...theirs.test_design,
+          sources: { "path tenant": { kind: "secret", name: "TENANT" } },
+        },
+      },
+      own
+    );
+    expect(next.path_template).toBe("/t/{tid}/orders");
+    expect(next.test_design?.sources).toEqual({ "path tid": { kind: "secret", name: "TENANT" } });
+  });
+});
