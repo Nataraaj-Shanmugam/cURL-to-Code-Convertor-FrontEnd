@@ -348,4 +348,28 @@ test.describe("Import journeys", () => {
       page.getByRole("list", { name: "Requests" }).getByRole("listitem")
     ).toHaveCount(2);
   });
+
+  test("IMP-16 requests to one host are told apart by their whole address", async ({
+    mockPage: page,
+  }) => {
+    const dialog = await openImport(page);
+    const url = (path: string) => `https://shop.example.com/api/v2/customers/orders/${path}`;
+    await dialog.getByPlaceholder(SOURCE).fill(
+      JSON.stringify({
+        info: {
+          name: "Shop",
+          schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+        },
+        item: ["returns", "invoices"].map((path) => ({
+          name: "Read",
+          request: { method: "GET", url: url(path) },
+        })),
+      })
+    );
+    for (const path of ["returns", "invoices"]) {
+      const address = dialog.getByText(url(path), { exact: true });
+      await expect(address).toBeVisible();
+      expect(await address.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+  });
 });

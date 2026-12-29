@@ -156,13 +156,13 @@ test.describe("Playground examples and Copy (QR-7)", () => {
     await page.goto("/playground");
     const input = page.getByRole("textbox", { name: "cURL command" });
 
-    await page.getByRole("button", { name: /PUT with XML Body/ }).click();
+    await page.getByRole("button", { name: /XML body/ }).click();
     await expect(input).toHaveValue(/application\/xml.*<user><name>Jane Doe<\/name>/);
     await page.getByRole("button", { name: "Reset" }).click();
-    await page.getByRole("button", { name: /Nested JSON Body/ }).click();
+    await page.getByRole("button", { name: /Nested JSON/ }).click();
     await expect(input).toHaveValue(/"city": \{"city": "Chennai"/);
     await page.getByRole("button", { name: "Reset" }).click();
-    await page.getByRole("button", { name: /Form Data Upload/ }).click();
+    await page.getByRole("button", { name: /File upload/ }).click();
     await expect(input).toHaveValue(/-F "file=@document\.pdf"/);
     await page.getByRole("button", { name: "Reset" }).click();
     await page.getByRole("button", { name: /Query Parameters/ }).click();

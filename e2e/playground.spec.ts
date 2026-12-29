@@ -15,8 +15,8 @@ test.describe("Playground Page", () => {
 
   test("shows example cURL cards when textarea is empty", async ({ mockPage: page }) => {
     await expect(page.getByText("Start from an example")).toBeVisible();
-    await expect(page.getByText("GET Request")).toBeVisible();
-    await expect(page.getByText("POST with JSON Body")).toBeVisible();
+    await expect(page.getByText("Simple request")).toBeVisible();
+    await expect(page.getByText("JSON body")).toBeVisible();
   });
 
   test("Parse button is disabled when textarea is empty", async ({ mockPage: page }) => {
@@ -46,7 +46,7 @@ test.describe("Playground Page", () => {
   });
 
   test("tapping an example chip populates textarea", async ({ mockPage: page }) => {
-    await page.getByRole("button", { name: /GET Request$/ }).click();
+    await page.getByRole("button", { name: /Simple request$/ }).click();
 
     const textarea = page.locator("textarea");
     await expect(textarea).not.toHaveValue("");
@@ -57,11 +57,11 @@ test.describe("Playground Page", () => {
   test("from the second box on, a pick updates that box instead of adding one", async ({
     mockPage: page,
   }) => {
-    // The reported flow: an example in command 1, Add another cURL, With Auth Header, then PUT.
-    await page.getByRole("button", { name: /GET Request$/ }).click();
+    // The reported flow: an example in command 1, Add another cURL, Auth header, then PUT.
+    await page.getByRole("button", { name: /Simple request$/ }).click();
     await page.getByText("Add another cURL").click();
-    await page.getByRole("button", { name: /With Auth Header$/ }).click();
-    await page.getByRole("button", { name: /PUT Update Resource$/ }).click();
+    await page.getByRole("button", { name: /Auth header$/ }).click();
+    await page.getByRole("button", { name: /Full update$/ }).click();
     const boxes = page.locator("textarea");
     await expect(boxes).toHaveCount(2);
     await expect(boxes.nth(0)).toHaveValue(/posts\/1/);
