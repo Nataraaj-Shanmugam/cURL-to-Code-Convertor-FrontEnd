@@ -240,12 +240,18 @@ export function buildGenerateConfig(
   return config;
 }
 
+/** The Maven project name offered for a language, until the user types one. */
+export const defaultArtifactId = (target: TargetId): string =>
+  target === "java-restassured" ? "rest-assured-tests" : "api-tests";
+
 /** The options a target other than REST Assured takes. */
 export function targetOptions(form: CodeGenForm): TargetOptions {
   const maxMs = Number(form.maxResponseTimeMs);
-  // The REST Assured default artifact name would mislabel another target's project.
+  // The live preview's form keeps the REST Assured name whatever the language.
   const artifactId =
-    form.artifactId.trim() === DEFAULT_FORM.artifactId ? "api-tests" : form.artifactId.trim();
+    form.artifactId.trim() === DEFAULT_FORM.artifactId
+      ? defaultArtifactId(form.target)
+      : form.artifactId.trim();
   return {
     className: form.className.trim() || DEFAULT_SERVICE_NAME,
     assertStatus: form.assertionRequired,

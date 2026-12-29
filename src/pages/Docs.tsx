@@ -182,8 +182,9 @@ export default function Docs() {
                 Windows <code>^</code> line breaks and PowerShell quoting.
               </li>
               <li>
-                Several commands at once: add more boxes with <strong>Add another cURL</strong> and
-                choose <strong>Parse All</strong>.
+                Several commands at once: paste them into one box, such as the browser&apos;s{" "}
+                <strong>Copy all as cURL</strong>, or add more boxes with{" "}
+                <strong>Add another cURL</strong>. Then choose <strong>Parse All</strong>.
               </li>
               <li>
                 A Postman collection (with an optional environment file for{" "}
@@ -209,6 +210,14 @@ export default function Docs() {
                 fields. Undo and redo cover every change.
               </li>
               <li>
+                Press Enter to save a value and Esc to put the old one back. The code already uses
+                what you typed, saved or not.
+              </li>
+              <li>
+                The Endpoint box also takes a whole address: it replaces the base URL and the query
+                parameters too.
+              </li>
+              <li>
                 <strong>Live code</strong> in the toolbar shows or hides the test code beside the
                 editor on screens 1024 pixels and wider. <strong>More options</strong> opens the
                 full Generate dialog.
@@ -219,7 +228,8 @@ export default function Docs() {
 
           <Section id="targets">
             <p>
-              The Generate dialog opens on a full test class and remembers what you chose last.
+              The Generate dialog opens on a full test class and remembers what you chose last. The
+              language is one choice: the live code, Generate Code and Generate All show the same.
               Every target can expect a status code and log the request and response.
             </p>
             <div className="overflow-x-auto rounded-lg border border-border">

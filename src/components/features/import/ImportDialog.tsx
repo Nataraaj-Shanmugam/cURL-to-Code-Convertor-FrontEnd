@@ -383,7 +383,7 @@ function ImportDialog({
           <div
             role="status"
             data-testid="placeholder-host"
-            className="flex items-start gap-2 p-3 bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 rounded-md text-sm border border-yellow-500/30 shrink-0"
+            className="flex items-start gap-2 p-3 bg-warning/10 text-warning-text rounded-md text-sm border border-warning/50 shrink-0"
           >
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
             <span>{hostNotes.join(" ")}</span>
@@ -394,7 +394,7 @@ function ImportDialog({
           <div
             role="status"
             data-testid="postman-checks"
-            className="flex items-start gap-2 p-3 bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 rounded-md text-sm border border-yellow-500/30 shrink-0"
+            className="flex items-start gap-2 p-3 bg-warning/10 text-warning-text rounded-md text-sm border border-warning/50 shrink-0"
           >
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
             <span>
@@ -408,7 +408,7 @@ function ImportDialog({
           <div
             role="status"
             data-testid="unresolved-variables"
-            className="flex items-start gap-2 p-3 bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 rounded-md text-sm border border-yellow-500/30 shrink-0"
+            className="flex items-start gap-2 p-3 bg-warning/10 text-warning-text rounded-md text-sm border border-warning/50 shrink-0"
           >
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
             <span>
@@ -461,16 +461,20 @@ function ImportDialog({
                   {items.map((req) => (
                     <label
                       key={req.id}
-                      className="flex items-center gap-3 px-2 py-1.5 rounded hover:bg-muted/50 cursor-pointer"
+                      className="flex items-start gap-3 px-2 py-1.5 rounded hover:bg-muted/50 cursor-pointer"
                     >
                       <Checkbox
                         checked={selected.has(req.id)}
                         onCheckedChange={() => toggleSelect(req.id)}
+                        className="mt-0.5"
                       />
                       <MethodBadge method={req.method} className="shrink-0" />
-                      <span className="text-sm truncate flex-1">{req.name}</span>
-                      <span className="text-xs text-muted-foreground font-mono truncate max-w-[160px]">
-                        {req.url}
+                      {/* The whole address on a line of its own: cut short, two requests to one host look the same. */}
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm [overflow-wrap:anywhere]">{req.name}</span>
+                        <span className="block font-mono text-xs text-muted-foreground break-all">
+                          {req.url}
+                        </span>
                       </span>
                       {(req.unresolvedVariables?.length ?? 0) > 0 && (
                         <Badge

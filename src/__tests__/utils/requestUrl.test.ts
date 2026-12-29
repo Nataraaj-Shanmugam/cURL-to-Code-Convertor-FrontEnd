@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { normalizeParsedCurl, splitUrl, syncRequestUrl } from '@/lib/utils/requestUrl';
 import { useParsedCurlEditor } from '@/lib/hooks/useParsedCurlEditor';
+import { generatePreview } from '@/lib/codegen/preview';
+import { parseCurl } from '@/lib/curl/parser';
 import type { ParsedCurl } from '@/types/curl';
 
 const base: ParsedCurl = {
@@ -124,5 +126,63 @@ describe('editor keeps url and its parts in sync', () => {
     );
     expect(result.current.parsed).toMatchObject({ base_url: 'https://api.example.com', endpoint: '/users', query_params: { page: '1' } });
     expect(result.current.isDirty).toBe(false);
+  });
+});
+
+describe('a whole address typed as one of its parts (3.2.1)', () => {
+  const from = parseCurl("curl 'https://a.example.com/users/{id}/orders?page=1'");
+
+  it('replaces the path the code is made of, path parameters included', async () => {
+    const next = syncRequestUrl(from, { ...from, endpoint: 'https://b.example.com/things/7?z=1' });
+    expect(next).toMatchObject({ base_url: 'https://b.example.com', endpoint: '/things/7', query_params: { z: '1' } });
+    expect(next.path_template).toBeUndefined();
+    const { testCode } = await generatePreview(next, { target: 'python-pytest', secretsAsEnv: true });
+    expect(testCode).toContain('https://b.example.com/things/7');
+    expect(testCode).not.toContain('orders');
+  });
+
+  it('reads new path parameters, and leaves an edited template alone', () => {
+    expect(syncRequestUrl(from, { ...from, endpoint: '/members/{name}' })).toMatchObject({
+      path_template: '/members/{name}',
+      path_parameters: ['name'],
+    });
+    expect(syncRequestUrl(from, { ...from, endpoint: 'https://b.example.com/x/{key}' })).toMatchObject({
+      endpoint: '/x/{key}',
+      path_parameters: ['key'],
+    });
+    expect(syncRequestUrl(from, { ...from, path_template: '/own/{id}' }).path_template).toBe('/own/{id}');
+  });
+
+  it('keeps credentials in it as the sign-in', () => {
+    expect(syncRequestUrl(from, { ...from, endpoint: 'https://bob:fake%2Dpass@b.example.com/x' })).toMatchObject({
+      base_url: 'https://b.example.com',
+      auth_config: { user: 'bob', password: 'fake-pass' },
+    });
+  });
+
+  it('keeps credentials in Base URL as the sign-in, and its path as the base', async () => {
+    const next = syncRequestUrl(from, { ...from, base_url: 'https://bob:fake-pass@b.example.com/v1' });
+    expect(next).toMatchObject({ base_url: 'https://b.example.com/v1', auth_config: { user: 'bob', password: 'fake-pass' } });
+    expect(next.url).not.toContain('fake-pass');
+    const { testCode } = await generatePreview(next, { target: 'python-pytest', secretsAsEnv: true });
+    expect(testCode).not.toContain('fake-pass');
+  });
+
+  it('keeps the brackets of a path parameter when the url itself is put back', () => {
+    const moved = syncRequestUrl(from, { ...from, endpoint: '/things' });
+    expect(syncRequestUrl(moved, { ...moved, url: from.url })).toMatchObject({
+      endpoint: '/users/{id}/orders',
+      path_template: '/users/{id}/orders',
+      path_parameters: ['id'],
+    });
+  });
+
+  it('is read in Base URL too when it has a query; a path alone stays a base', () => {
+    expect(syncRequestUrl(from, { ...from, base_url: 'https://b.example.com/things/7?z=1' })).toMatchObject({
+      base_url: 'https://b.example.com',
+      endpoint: '/things/7',
+      query_params: { z: '1' },
+    });
+    expect(syncRequestUrl(from, { ...from, base_url: 'https://b.example.com/v1' }).base_url).toBe('https://b.example.com/v1');
   });
 });

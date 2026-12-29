@@ -54,7 +54,7 @@ test.describe("One request, each language", () => {
     const code = files.get("src/test/java/UsersApiTest.java")!;
     expect(code).toContain('String url = "https://api.example.com/users";');
     expect(code).toContain('.header("Authorization", headerValue("Bearer " + env("API_TOKEN")))');
-    expect(code).toContain("Assert.assertEquals(response.statusCode(), 200");
+    expect(code).toContain("Assert.assertEquals(response.statusCode(), 201");
     expect(files.get(".env.example")).toContain("API_TOKEN=");
     expect(files.get(".gitignore")).toContain(".env");
     expect([...files.values()].join("\n")).not.toContain(FAKE_TOKEN);
@@ -90,7 +90,7 @@ test.describe("One request, each language", () => {
     );
     const spec = files.get("api-test.spec.ts")!;
     expect(spec).toContain('await send(request, "https://api.example.com/users", {');
-    expect(spec).toContain('expect(response.status(), "Unexpected status code").toBe(200);');
+    expect(spec).toContain('expect(response.status(), "Unexpected status code").toBe(201);');
     expect(files.get("package.json")).toContain('"@playwright/test"');
     // Secrets stay out of the reports and out of version control.
     expect(files.get("playwright.config.ts")).toContain('reporter: [["./hide-secrets.ts"]');
@@ -126,7 +126,7 @@ test.describe("One request, each language", () => {
     await generate(dialog);
     await expect(dialog.getByRole("tabpanel")).toContainText("def test_create_user():");
     await expect(dialog.getByRole("tabpanel")).toContainText(
-      "assert response.status_code == 200"
+      "assert response.status_code == 201"
     );
     await expect(await openTab(dialog, "requirements.txt")).toContainText("requests");
     const file = await downloadFrom(
@@ -375,6 +375,30 @@ test.describe("Checks, secrets and files", () => {
     await reload(page);
     dialog = await openGenerate(page);
     await expect(dialog.getByLabel("Language & framework")).toHaveValue("python-pytest");
+  });
+
+  test("GEN-31 the live code and Generate Code agree on the language, the status and the colours", async ({
+    mockPage: page,
+  }) => {
+    await openEditor(page);
+    const live = page.getByRole("region", { name: "Live code" });
+    await expect(live.getByRole("tabpanel")).toContainText("201");
+    // Java has its colours, like the other languages.
+    const colour = (text: string) =>
+      live
+        .getByRole("tabpanel")
+        .locator("span", { hasText: new RegExp(`^${text}$`) })
+        .first()
+        .evaluate((el) => getComputedStyle(el).color);
+    expect(await colour("public")).not.toBe(await colour("ApiTest"));
+
+    const dialog = await openGenerate(page);
+    await expect(dialog.getByLabel("Expected Status Code")).toHaveValue("201");
+    await pickTarget(dialog, "playwright-java");
+    await dialog.getByRole("button", { name: /Maven & advanced/ }).click();
+    await expect(dialog.getByLabel(/Artifact ID/)).toHaveValue("api-tests");
+    await page.keyboard.press("Escape");
+    await expect(live.getByLabel("Language & framework")).toHaveValue("playwright-java");
   });
 
   test("GEN-26 feedback from a result can attach the code, with secrets replaced", async ({

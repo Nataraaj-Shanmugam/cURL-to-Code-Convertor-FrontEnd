@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, memo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
 import { EXAMPLE_CURLS } from "@/constants/curl";
@@ -17,6 +17,8 @@ import {
   BookOpen,
 } from "lucide-react";
 import ImportDialog from "@/components/features/import/ImportDialog";
+import { splitCurlCommands } from "@/lib/curl/commands";
+import { loadPlaygroundDraft, savePlaygroundDraft } from "@/lib/utils/playgroundDraft";
 import { parseCurlBatch, parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import type { BatchParseFailure } from "@/types/batch";
 import { isBlockedByModal } from "@/lib/utils/shortcuts";
@@ -112,7 +114,12 @@ function ReportCurlLink({ curl }: { curl: string }) {
 }
 
 function CurlPlayground() {
-  const [entries, setEntries] = useState<Entry[]>(() => [createEntry()]);
+  // What was in the boxes when the user left for the editor (or another page) is there again when they come back.
+  const [entries, setEntries] = useState<Entry[]>(() => {
+    const draft = loadPlaygroundDraft();
+    return draft.length > 0 ? draft.map((value) => createEntry(value)) : [createEntry()];
+  });
+  useEffect(() => savePlaygroundDraft(entries.map((e) => e.value)), [entries]);
   const [showExamples, setShowExamples] = useState(false);
   // The box being worked in: last clicked, typed in, added, or filled by a pick. Examples go there.
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -138,8 +145,14 @@ function CurlPlayground() {
   const isMulti = entries.length > 1;
   const filledEntries = entries.filter((e) => e.value.trim());
   const hasAnyContent = filledEntries.length > 0;
-  // Blank entries are ignored: what decides single vs. batch is how many commands were filled in.
-  const isBatchParse = filledEntries.length > 1;
+  // One box can hold several commands (the browser's "Copy all as cURL"): each is a request of its own. Blank
+  // entries are ignored: what decides single vs. batch is how many commands there are.
+  const commandCounts = useMemo(
+    () => new Map(entries.map((e) => [e.id, splitCurlCommands(e.value).length])),
+    [entries]
+  );
+  const commandCount = [...commandCounts.values()].reduce((sum, n) => sum + n, 0);
+  const isBatchParse = commandCount > 1;
 
   // Parse one curl → editor. Parsing runs in the browser and is synchronous.
   const handleParseSingle = useCallback(
@@ -207,7 +220,15 @@ function CurlPlayground() {
   );
 
   // Smart parse: one filled command → editor, several → batch editor
-  const handleParse = useCallback(() => parseBatch(entries), [entries, parseBatch]);
+  const handleParse = useCallback(() => {
+    // A box with several commands becomes one box per command, so each error is shown on its own command.
+    const separate = entries.flatMap((entry) => {
+      const commands = splitCurlCommands(entry.value);
+      return commands.length > 1 ? commands.map((command) => createEntry(command)) : [entry];
+    });
+    if (separate.length > entries.length) setEntries(separate);
+    parseBatch(separate);
+  }, [entries, parseBatch]);
 
   const handleReset = () => {
     setEntries((prev) => [{ id: prev[0]?.id ?? nextId++, value: "" }]);
@@ -299,7 +320,7 @@ function CurlPlayground() {
             <span className="text-sm font-medium text-muted-foreground">
               {/* Counts what Parse All will send, so the header and the button agree. */}
               {filledEntries.length === entries.length
-                ? `${entries.length} commands`
+                ? `${commandCount} commands`
                 : `${filledEntries.length} of ${entries.length} commands filled`}
             </span>
           </div>
@@ -311,7 +332,7 @@ function CurlPlayground() {
         {entries.map((entry, idx) => (
           <div
             key={entry.id}
-            className={`rounded-lg border overflow-hidden shadow-sm group/card transition-shadow hover:shadow-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background ${
+            className={`rounded-lg border overflow-hidden shadow-sm transition-shadow hover:shadow-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background ${
               entry.id === pickTarget ? "border-primary/60" : "border-border"
             }`}
           >
@@ -346,7 +367,9 @@ function CurlPlayground() {
                     className={`${entry.id === pickTarget ? "hidden sm:inline " : ""}text-xs text-muted-foreground font-mono`}
                     data-testid="line-count"
                   >
-                    {lineCount(entry.value)} {lineCount(entry.value) === 1 ? "line" : "lines"}
+                    {(commandCounts.get(entry.id) ?? 1) > 1
+                      ? `${commandCounts.get(entry.id)} commands`
+                      : `${lineCount(entry.value)} ${lineCount(entry.value) === 1 ? "line" : "lines"}`}
                   </span>
                   <button
                     type="button"
@@ -363,7 +386,7 @@ function CurlPlayground() {
                 <button
                   type="button"
                   onClick={() => removeEntry(entry.id)}
-                  className="opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity -my-1 -mr-2 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:opacity-100"
+                  className="-my-1 -mr-2 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title="Remove this cURL"
                   aria-label={`Remove ${commandLabel(idx)}`}
                 >
@@ -439,7 +462,7 @@ function CurlPlayground() {
       <div className="flex items-center gap-3 flex-wrap">
         <Button onClick={handleParse} disabled={!hasAnyContent} size="lg" className="gap-2">
           {isBatchParse ? <Layers className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          {isBatchParse ? `Parse All (${filledEntries.length})` : "Parse cURL"}
+          {isBatchParse ? `Parse All (${commandCount})` : "Parse cURL"}
         </Button>
 
         <Button

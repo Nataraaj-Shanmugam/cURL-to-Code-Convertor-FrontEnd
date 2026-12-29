@@ -6,7 +6,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Edit2, Trash2, Save, ChevronDown, ChevronRight } from "lucide-react";
 import { useEditorContext, useFieldState } from "./EditorContext";
-import { ROW_ACTIONS_VISIBILITY } from "./rowActions";
+import { ROW_ACTION, ROW_DELETE } from "./rowActions";
+import { useEditKeys } from "./useEditKeys";
 import { RevealToggle, MaskedString } from "./SecretValue";
 import {
   MASK,
@@ -154,10 +155,11 @@ function JsonEditor({ errorId, label, keyPath, text, problem, onChange }: JsonEd
 }
 
 function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps) {
-  const { toggleBodyCollapse, toggleEdit, handleEditChange, deleteSingle } = useEditorContext();
+  const { toggleBodyCollapse, toggleEdit, cancelEdit, handleEditChange, deleteSingle } =
+    useEditorContext();
   const { isEditing, editedValue, isCollapsed } = useFieldState(path);
 
-  const currentValue = isEditing ? editedValue : value;
+  const currentValue = isEditing && editedValue !== undefined ? editedValue : value;
   const isComplex = typeof value === "object" && value !== null;
   const indent = Math.min(level * 24, 120); // cap at 5 levels to prevent mobile overflow
 
@@ -168,18 +170,28 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
   const needsReentry = !isComplex && countRedactions(value) > 0;
   const hidden = isSecret && !revealed;
   const errorId = useId();
+  const editsJson = isComplex && isEditing;
+  const jsonText = !editsJson
+    ? ""
+    : typeof currentValue === "string"
+      ? currentValue
+      : JSON.stringify(currentValue, null, 2);
+  const problem = editsJson ? jsonProblem(jsonText) : null;
+  const { rowRef, buttonRef, onKeyDown } = useEditKeys({
+    isEditing,
+    canSave: problem === null,
+    onSave: () => toggleEdit(path, value),
+    onCancel: () => cancelEdit(path),
+  });
 
   if (isComplex) {
-    const jsonText =
-      typeof currentValue === "string" ? currentValue : JSON.stringify(currentValue, null, 2);
-    const problem = isEditing ? jsonProblem(jsonText) : null;
     const isArray = Array.isArray(value);
     const complexValue = value as Record<string, unknown> | unknown[];
 
     return (
-      <div className="my-1">
+      <div className="my-1" ref={rowRef} onKeyDown={onKeyDown}>
         <div
-          className="flex items-center gap-2 p-1.5 hover:bg-accent/30 rounded group transition-colors"
+          className="flex items-center gap-2 p-1.5 hover:bg-accent/30 rounded transition-colors"
           style={{ marginLeft: `${indent}px` }}
         >
           <Button
@@ -205,11 +217,13 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
             </Badge>
           </span>
 
-          <div className={`ml-auto flex gap-0.5 ${ROW_ACTIONS_VISIBILITY}`}>
+          <div className="ml-auto flex gap-0.5">
             <Button
+              ref={buttonRef}
               variant="ghost"
               size="icon"
-              className="h-6 w-6"
+              className={`h-6 w-6 ${ROW_ACTION}`}
+              title={isEditing ? "Save (Ctrl+Enter). Esc cancels." : "Edit"}
               onClick={() => toggleEdit(path, value)}
               disabled={problem !== null}
               aria-label={isEditing ? `Save ${fieldKey}` : `Edit ${fieldKey}`}
@@ -219,7 +233,7 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
             <Button
               variant="ghost"
               size="icon"
-              className="h-6 w-6 text-destructive hover:text-destructive hover:bg-destructive/10"
+              className={`h-6 w-6 ${ROW_DELETE}`}
               onClick={() => deleteSingle(path)}
               aria-label={`Delete ${fieldKey}`}
             >
@@ -249,7 +263,9 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
 
   return (
     <div
-      className="flex items-center gap-2 p-1.5 hover:bg-accent/30 rounded group transition-colors"
+      ref={rowRef}
+      onKeyDown={onKeyDown}
+      className="flex items-center gap-2 p-1.5 hover:bg-accent/30 rounded transition-colors"
       style={{ marginLeft: `${indent}px` }}
     >
       <div className="flex-1 min-w-0 flex items-center gap-2">
@@ -294,11 +310,13 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
         )}
       </div>
 
-      <div className={`flex gap-0.5 ${ROW_ACTIONS_VISIBILITY}`}>
+      <div className="flex gap-0.5">
         <Button
+          ref={buttonRef}
           variant="ghost"
           size="icon"
-          className="h-6 w-6"
+          className={`h-6 w-6 ${ROW_ACTION}`}
+          title={isEditing ? "Save (Enter). Esc cancels." : "Edit"}
           onClick={() => toggleEdit(path, value)}
           aria-label={isEditing ? `Save ${fieldKey}` : `Edit ${fieldKey}`}
         >
@@ -307,7 +325,7 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
         <Button
           variant="ghost"
           size="icon"
-          className="h-6 w-6 text-destructive hover:text-destructive hover:bg-destructive/10"
+          className={`h-6 w-6 ${ROW_DELETE}`}
           onClick={() => deleteSingle(path)}
           aria-label={`Delete ${fieldKey}`}
         >

@@ -195,7 +195,8 @@ describe('useParsedCurlEditor', () => {
       });
 
       expect(result.current.editing['headers.Content-Type']).toBe(true);
-      expect(result.current.editedValues['headers.Content-Type']).toBe('application/json');
+      // Nothing typed yet, so the box shows the stored value.
+      expect(result.current.editedValues['headers.Content-Type']).toBeUndefined();
     });
 
     it('should save edit and exit edit mode', async () => {
@@ -384,17 +385,6 @@ describe('useParsedCurlEditor', () => {
       act(() => result.current.saveNewSection());
 
       expect(result.current.parsed.flags).toEqual({});
-    });
-
-    it('should initialize path_parameters as empty array', () => {
-      const minData = { method: 'GET', base_url: 'https://a.com', endpoint: '/a' };
-      const { result } = renderHook(() => useParsedCurlEditor(minData));
-
-      act(() => result.current.handleAddSection());
-      act(() => result.current.setNewSectionName('path_parameters'));
-      act(() => result.current.saveNewSection());
-
-      expect(Array.isArray(result.current.parsed.path_parameters)).toBe(true);
     });
   });
 

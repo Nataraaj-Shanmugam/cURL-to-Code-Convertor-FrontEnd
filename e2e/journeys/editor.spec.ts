@@ -44,15 +44,83 @@ test.describe("Editing a request", () => {
     await expect(curl).not.toContainText("api.example.com");
   });
 
-  test("EDT-48 editing the full URL updates the base URL, endpoint and query parameters", async ({
+  test("EDT-48 a whole address put in Endpoint replaces the base URL, endpoint and query parameters", async ({
     mockPage: page,
   }) => {
-    await openEditor(page, USERS_GET);
-    await editValue(page, "URL", "https://other.example.com/things?x=5");
+    await openEditor(page, "curl 'https://api.example.com/users/{id}?limit=10'");
+    // The address is shown once, as its parts.
+    await expect(page.getByRole("button", { name: "Edit URL", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Edit Endpoint", exact: true }).click();
+    await page.getByLabel("Value of Endpoint").fill("https://other.example.com/things?x=5");
+    await page.keyboard.press("Enter");
     await expect(page.getByText("https://other.example.com", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("/things", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Edit x", exact: true })).toBeAttached();
     await expect(page.getByRole("button", { name: "Edit limit", exact: true })).toHaveCount(0);
+    await expect(liveCode(page).getByRole("tabpanel")).toContainText('"/things"');
+    await expect(liveCode(page).getByRole("tabpanel")).not.toContainText("/users");
+  });
+
+  test("EDT-49 a value is edited with the keyboard alone: Enter saves, Esc puts it back", async ({
+    mockPage: page,
+  }) => {
+    await openEditor(page, USERS_GET);
+    const edit = page.getByRole("button", { name: "Edit Accept", exact: true });
+    const box = page.getByLabel("Value of Accept", { exact: true });
+    // On screen without pointing at the row.
+    await expect(edit).toHaveCSS("opacity", "1");
+    await edit.press("Enter");
+    await expect(box).toBeFocused();
+    await box.fill("text/csv");
+    await page.keyboard.press("Enter");
+    await expect(box).toHaveCount(0);
+    await expect(edit).toBeFocused();
+    await expect(liveCode(page).getByRole("tabpanel")).toContainText("text/csv");
+
+    await edit.press("Enter");
+    await box.fill("wrong");
+    await page.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
+    await expect(page.getByText("text/csv", { exact: true }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Add Entry to Headers" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add New Entry" });
+    await dialog.getByLabel("Key").fill("X-Trace");
+    await dialog.getByLabel("Value").fill("abc");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "Edit X-Trace", exact: true })).toBeVisible();
+  });
+
+  test("EDT-50 a value typed but not saved is in the live code and in the generated code", async ({
+    mockPage: page,
+  }) => {
+    await openEditor(page, USERS_GET);
+    await page.getByRole("button", { name: "Edit Endpoint", exact: true }).click();
+    await page.getByLabel("Value of Endpoint").fill("/members");
+    await expect(liveCode(page).getByRole("tabpanel")).toContainText('"/members"');
+    await expect(page.getByLabel("Value of Endpoint")).toBeVisible(); // still open
+
+    await toolbar(page, "Generate Code").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Generate Code", exact: true }).click();
+    await expect(dialog.getByRole("tabpanel")).toContainText('"/members"');
+  });
+
+  test("EDT-51 the live code stays on screen while the lower sections are edited", async ({
+    mockPage: page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 700 });
+    await openEditor(page);
+    await expect(liveCode(page).getByRole("tabpanel")).toContainText("public class ApiTest");
+    const zip = page.getByRole("button", { name: "Edit zip", exact: true });
+    await zip.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+    await zip.scrollIntoViewIfNeeded();
+    const box = (await liveCode(page).boundingBox())!;
+    expect(box.y).toBeLessThan(200);
+    expect(box.y + box.height).toBeGreaterThan(300);
   });
 
   test("EDT-05 a header, a query parameter and a cookie are edited", async ({ mockPage: page }) => {
@@ -88,7 +156,7 @@ test.describe("Editing a request", () => {
     );
     await page.getByRole("button", { name: "Edit body", exact: true }).click();
     await page.getByRole("textbox").fill("good bye");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Save body", exact: true }).click();
     await expect(liveCode(page).getByRole("tabpanel")).toContainText(
       'String requestBody = "good bye";'
     );
@@ -192,6 +260,34 @@ test.describe("Editing a request", () => {
 
     await page.getByRole("button", { name: "Delete flag Skip certificate check" }).click();
     await expect(liveCode(page).getByRole("tabpanel")).not.toContainText("relaxedHTTPSValidation");
+  });
+
+  test("EDT-53 a body is added to a request that has none", async ({ mockPage: page }) => {
+    await openEditor(page, "curl -X POST https://api.example.com/users");
+    await page.getByRole("button", { name: /^Add Section/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Add Missing Section" });
+    await dialog.getByRole("combobox").click();
+    // Each part of a request once, and only parts that reach the code.
+    await expect(page.getByRole("option")).toHaveText([
+      "Query Parameters",
+      "Headers",
+      "Cookies",
+      "Request Body",
+      "Form Data",
+      "Auth Configuration",
+      "Network Configuration",
+      "SSL/TLS Configuration",
+      "Proxy Configuration",
+      "Transfer Configuration",
+    ]);
+    await page.getByRole("option", { name: "Request Body" }).click();
+    await dialog.getByLabel("Body").fill('{"name": "Asha"}');
+    await dialog.getByRole("button", { name: "Add Section" }).click();
+    await expect(sectionButton(page, "Request Body")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Edit name", exact: true })).toBeVisible();
+    const { curl } = await previewCurl(page);
+    await expect(curl).toContainText("Asha");
+    await expect(curl).toContainText("Content-Type: application/json");
   });
 
   test("EDT-15 a section is deleted only after confirming", async ({ mockPage: page }) => {
@@ -517,6 +613,26 @@ test.describe("Coming back to a request", () => {
     await live.getByRole("checkbox", { name: "Read secrets from environment variables" }).uncheck();
     await live.getByRole("button", { name: "Reveal value of generated code" }).click();
     await expect(live.getByRole("tabpanel")).toContainText("Bearer fake-token-second");
+  });
+
+  test("EDT-52 after a reload the client key can be typed in again", async ({ mockPage: page }) => {
+    await openEditor(page, "curl --cert client.pem --key client.key https://api.example.com/secure");
+    await reload(page);
+    const generate = page.getByRole("button", { name: "Generate Code", exact: true });
+    await expect(generate).toBeDisabled();
+    while (await page.getByText("Redacted: re-enter value").count()) {
+      const left = await page.getByText("Redacted: re-enter value").count();
+      await page
+        .getByText("Redacted: re-enter value")
+        .first()
+        .locator("xpath=ancestor::div[contains(@class,'grid')][1]")
+        .getByRole("button", { name: /^Edit / })
+        .click();
+      await page.keyboard.type("client.key");
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("Redacted: re-enter value")).toHaveCount(left - 1);
+    }
+    await expect(generate).toBeEnabled();
   });
 
   test("EDT-38 a request left for more than 8 hours is gone, and the page says so", async ({

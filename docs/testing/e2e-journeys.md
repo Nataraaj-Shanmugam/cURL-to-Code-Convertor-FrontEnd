@@ -83,6 +83,9 @@ projects against a mock server is the `generated-code` job in CI.
 | PLY-07 | Remove a box | removing a multi-entry goes back to single mode | yes | yes |
 | PLY-08 | Leave boxes blank: only the filled ones are parsed | one filled command plus a blank one opens the single editor | yes | yes |
 | PLY-10 | Add an example next to typed commands | PLY-10 in `e2e/journeys/` | no | yes |
+| PLY-11 | Paste several commands into one box | PLY-11 in `e2e/journeys/` | no | yes |
+| PLY-12 | Go back from the editor and find the command | PLY-12 in `e2e/journeys/` | no | yes |
+| PLY-13 | Paste a wget command, or one with a quote missing | PLY-13 in `e2e/journeys/` | no | yes |
 
 ### Commands the app understands
 
@@ -122,6 +125,7 @@ projects against a mock server is the `generated-code` job in CI.
 | IMP-13 | Import a spec that needs a sign-in | IMP-13 in `e2e/journeys/` | no | yes |
 | IMP-14 | Fill in a host left as a variable, after import | IMP-14 in `e2e/journeys/` | no | yes |
 | IMP-15 | Be told how many Postman checks are not imported | IMP-15 in `e2e/journeys/` | no | yes |
+| IMP-16 | Tell requests to one host apart | IMP-16 in `e2e/journeys/` | no | yes |
 
 ### Editor
 
@@ -174,7 +178,12 @@ projects against a mock server is the `generated-code` job in CI.
 | EDT-45 | Add a section and export on a phone | EDT-45 in `e2e/journeys/` | no | yes |
 | EDT-46 | Review the list of changes | after one edit the unload warning arms and Review Changes lists only that edit | yes | yes |
 | EDT-47 | Page through more than 200 changes | EDT-47 in `e2e/journeys/` | no | yes |
-| EDT-48 | Edit the full URL | EDT-48 in `e2e/journeys/` | no | yes |
+| EDT-48 | Replace the whole address | EDT-48 in `e2e/journeys/` | no | yes |
+| EDT-49 | Edit and add values with the keyboard alone | EDT-49 in `e2e/journeys/` | no | yes |
+| EDT-50 | See a value that is typed but not saved in the code | EDT-50 in `e2e/journeys/` | no | yes |
+| EDT-51 | Keep the live code in view while editing lower down | EDT-51 in `e2e/journeys/` | no | yes |
+| EDT-52 | Type a client key in again after a reload | EDT-52 in `e2e/journeys/` | no | yes |
+| EDT-53 | Add a body to a request without one | EDT-53 in `e2e/journeys/` | no | yes |
 
 ### Generate Code
 
@@ -209,6 +218,7 @@ projects against a mock server is the `generated-code` job in CI.
 | GEN-28 | Be warned about a password in the body | GEN-28 in `e2e/journeys/` | no | yes |
 | GEN-29 | REST Assured as a full project zip | pom.xml tab shows the generated POM when requested (collapsed Maven & advanced section) | yes | yes |
 | GEN-30 | See why code could not be generated | none | no | no |
+| GEN-31 | Find the same language and status in the live code and in Generate | GEN-31 in `e2e/journeys/` | no | yes |
 
 ### Batch
 
@@ -242,6 +252,7 @@ projects against a mock server is the `generated-code` job in CI.
 | BAT-26 | Skip certificate checks only where -k was used | Generate All relaxes HTTPS validation only for the request that used -k | yes | yes |
 | BAT-27 | Get sensible default statuses | Generate All expects 201 for POST by default and 200 for GET | yes | yes |
 | BAT-28 | See which requests could not be generated | none | no | no |
+| BAT-29 | Work on a long request with the list in view | BAT-29 in `e2e/journeys/` | no | yes |
 
 ### Feedback
 

@@ -128,7 +128,7 @@ test.describe("Feedback (QR-6)", () => {
     await page.goto("/playground");
     await page
       .getByLabel("cURL command")
-      .fill('invalid-curl-garbage -H "Authorization: Bearer abcdef123456"');
+      .fill('curl invalid-garbage -H "Authorization: Bearer abcdef123456"');
     await page.getByRole("button", { name: /Parse cURL/i }).click();
     await page.getByRole("link", { name: "Report this cURL" }).click();
 
@@ -139,10 +139,10 @@ test.describe("Feedback (QR-6)", () => {
     await page.getByRole("button", { name: /Review feedback/i }).click();
 
     const preview = page.getByRole("region", { name: "Feedback preview" });
-    await expect(preview).toContainText("invalid-curl-garbage");
+    await expect(preview).toContainText("curl invalid-garbage");
     await expect(preview).not.toContainText("abcdef123456");
     const issue = await issueFromLink(page);
-    expect(issue.body).toContain("invalid-curl-garbage");
+    expect(issue.body).toContain("curl invalid-garbage");
     expect(issue.body).not.toContain("abcdef123456");
   });
 });
@@ -156,16 +156,16 @@ test.describe("Playground examples and Copy (QR-7)", () => {
     await page.goto("/playground");
     const input = page.getByRole("textbox", { name: "cURL command" });
 
-    await page.getByRole("button", { name: /PUT with XML Body/ }).click();
+    await page.getByRole("button", { name: /XML body/ }).click();
     await expect(input).toHaveValue(/application\/xml.*<user><name>Jane Doe<\/name>/);
     await page.getByRole("button", { name: "Reset" }).click();
-    await page.getByRole("button", { name: /Nested JSON Body/ }).click();
+    await page.getByRole("button", { name: /Nested JSON/ }).click();
     await expect(input).toHaveValue(/"city": \{"city": "Chennai"/);
     await page.getByRole("button", { name: "Reset" }).click();
-    await page.getByRole("button", { name: /Form Data Upload/ }).click();
+    await page.getByRole("button", { name: /File upload/ }).click();
     await expect(input).toHaveValue(/-F "file=@document\.pdf"/);
     await page.getByRole("button", { name: "Reset" }).click();
-    await page.getByRole("button", { name: /Query Parameters/ }).click();
+    await page.getByRole("button", { name: /Query parameters/ }).click();
     await expect(input).toHaveValue(/search\?q=test&page=1&limit=10/);
 
     await expect(page.getByTestId("line-count")).toHaveText("1 line");

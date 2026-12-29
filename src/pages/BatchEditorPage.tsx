@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { X, Layers, ArrowLeft, AlertCircle, Trash2 } from "lucide-react";
 import { deriveItemPath, isItemEdited, useBatchEditor } from "@/lib/hooks/useBatchEditor";
 import { useUnsavedChangesGuard } from "@/lib/hooks/useUnsavedChangesGuard";
+import { splitCurlCommands } from "@/lib/curl/commands";
 import { parseCurlBatch } from "@/lib/utils/parseCurlBatch";
 import ParsedCurlEditor from "@/components/features/curl/ParsedCurlEditor";
 import BatchCodeGenerationDialog from "@/components/features/curl/BatchCodeGenerationDialog";
@@ -38,6 +39,10 @@ function FailedCommandRow({
   const retry = () => {
     if (!curl.trim()) {
       setMessage("Enter a cURL command to parse");
+      return;
+    }
+    if (splitCurlCommands(curl).length > 1) {
+      setMessage("This holds more than one command. Keep one here, and add the others in the Playground");
       return;
     }
     const { items, failures } = parseCurlBatch([curl]);
@@ -237,11 +242,15 @@ export default function BatchEditorPage() {
 
   return (
     <EditorShell>
-    <div className="flex flex-col md:h-[calc(100vh-8rem)] md:overflow-hidden">
+    {/* The page is what scrolls: the editor is as long as it is, and the request list stays in view beside it. */}
+    <div className="flex flex-col">
       {failureBanner && <div className="p-2 border-b shrink-0">{failureBanner}</div>}
-      <div className="flex flex-col md:flex-row flex-1 min-h-0 md:overflow-hidden gap-0">
+      <div className="flex flex-col md:flex-row md:items-start">
         {/* Request list: a sidebar from md up, a compact top bar with a selector below it */}
-        <div className="w-full md:w-72 shrink-0 md:border-r border-b md:border-b-0 flex flex-col md:overflow-hidden bg-muted/20">
+        <div
+          data-testid="batch-request-list"
+          className="w-full md:w-72 shrink-0 border-b md:border md:rounded-lg flex flex-col md:sticky md:top-20 md:max-h-[calc(100vh-6rem)] md:overflow-hidden bg-muted/20"
+        >
           {/* Sidebar header */}
           <div className="flex items-center justify-between px-3 py-3 border-b bg-background">
             <div className="flex items-center gap-2">
@@ -326,7 +335,7 @@ export default function BatchEditorPage() {
               return (
                 <li
                   key={item.id}
-                  className={`flex items-center gap-1 pr-1 rounded-md mx-1 my-0.5 group ${
+                  className={`flex items-center gap-1 pr-1 rounded-md mx-1 my-0.5 ${
                     selected ? "bg-primary/10 border border-primary/30" : "hover:bg-muted/60"
                   }`}
                 >
@@ -355,7 +364,7 @@ export default function BatchEditorPage() {
                   )}
                   <button
                     type="button"
-                    className="h-6 w-6 inline-flex items-center justify-center md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity rounded hover:bg-destructive/10 hover:text-destructive shrink-0"
+                    className="h-6 w-6 inline-flex items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive shrink-0"
                     onClick={() => handleRemove(item.id)}
                     title="Remove"
                     aria-label={`Remove ${item.name}`}
@@ -369,7 +378,7 @@ export default function BatchEditorPage() {
         </div>
 
         {/* Right panel: one editor per visited request, only the selected one visible */}
-        <div data-testid="batch-editor-panel" className="flex-1 min-w-0 pt-4 md:overflow-y-auto md:pl-4">
+        <div data-testid="batch-editor-panel" className="flex-1 w-full min-w-0 pt-4 md:pl-4 md:pt-0">
           {items.map((item) =>
             visitedIds.has(item.id) || item.id === selectedId ? (
               <div key={item.id} hidden={item.id !== selectedId}>
@@ -377,6 +386,7 @@ export default function BatchEditorPage() {
                   initialData={item.parsed}
                   originalCurl={item.originalCurl}
                   isActive={item.id === selectedId}
+                  quietGenerate
                   onChange={(data) => updateParsed(item.id, data)}
                 />
               </div>

@@ -13,9 +13,10 @@
  * and $ are ordinary characters. An unclosed quote throws a TokenizeError.
  */
 
+import { isCmdStyle } from "@/lib/curl/cmdStyle";
+
 export class TokenizeError extends Error {}
 
-const CMD_STYLE = /[ \t]\^(?:"|\r?\n)/;
 const CMD_ESCAPE = /\^(\r?\n(?:\r?\n)?|.?)/gs;
 const WS_RUN = /(?:[ \t\n\r]|\\\r?\n|`(?=\r?\n))+/y;
 const DQ_BODY = /[^"\\`]*(?:[\\`].[^"\\`]*)*/sy;
@@ -127,9 +128,7 @@ export function decodeAnsiC(body: string): string {
 
 export function tokenizeCurl(input: string): string[] {
   let command = input.trim();
-  const cmdMode =
-    (command.includes('^"') || command.includes("^\n") || command.includes("^\r")) &&
-    (command.startsWith('^"') || CMD_STYLE.test(command));
+  const cmdMode = isCmdStyle(command);
 
   const lowered = command.slice(0, 8).toLowerCase();
   if (lowered.startsWith("curl.exe")) command = command.slice(8).trim();

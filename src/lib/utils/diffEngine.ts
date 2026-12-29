@@ -59,7 +59,12 @@ export function computeDiff(
     ...Object.keys(currRecord),
   ]);
 
+  // The path template follows the endpoint, so it is no change of its own: reverting one without the other would
+  // send the code to a path the editor does not show.
+  const endpointChanged = basePath === "" && origRecord.endpoint !== currRecord.endpoint;
+
   for (const key of allKeys) {
+    if (endpointChanged && (key === "path_template" || key === "path_parameters")) continue;
     // Parser bookkeeping copies of the body (kept in sync with it) are not request changes.
     if (basePath === "" && INTERNAL_FIELDS.includes(key)) continue;
     // Escaped (see fieldPath.ts) so a key containing "." still reverts the right field.
