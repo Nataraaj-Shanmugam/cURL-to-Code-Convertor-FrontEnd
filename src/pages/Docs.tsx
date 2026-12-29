@@ -14,6 +14,7 @@ const SECTIONS = [
   { id: "targets", title: "Test code you can generate" },
   { id: "secrets", title: "Secrets" },
   { id: "batches", title: "Many requests at once" },
+  { id: "suites", title: "Designing tests" },
   { id: "shortcuts", title: "Keyboard shortcuts" },
   { id: "privacy", title: "Privacy" },
   { id: "help", title: "Feedback and source code" },
@@ -48,6 +49,34 @@ const RUN_COMMAND: Record<TargetId, string> = {
   "playwright-java": "mvn test",
   "python-pytest": "pip install -r requirements.txt, then pytest",
 };
+
+/** What the suite workspace offers, in the order of its screens. */
+const SUITE_PARTS = [
+  {
+    name: "Data cases",
+    text: "Give fields values that work and values that should be rejected. The app combines them, one at a time, every pair or all, and each row becomes a test. Rows can also come from a spreadsheet, a CSV or a JSON file.",
+  },
+  {
+    name: "Checks",
+    text: "Paste an answer to get checks on its fields and shape. IDs, dates and tokens are checked by their form, because they change on every call. The answer itself is not kept.",
+  },
+  {
+    name: "Flows",
+    text: "Run requests in order and pass values on: sign in once, create, read, wait for a status, clean up.",
+  },
+  {
+    name: "Where values come from",
+    text: "Make a value a setting, a secret, a date or new on each run, everywhere it is used, or work it out with your own code.",
+  },
+  {
+    name: "Environments and API spec",
+    text: "Give each environment its own host and settings. Attach an OpenAPI file for the limits of each field and to see which documented answers have a case.",
+  },
+  {
+    name: "Compare",
+    text: "Put a new version of the API next to the suite. Renamed fields and moved addresses take their cases, checks and flows along.",
+  },
+];
 
 const Kbd = ({ children }: { children: ReactNode }) => (
   <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-xs">
@@ -186,10 +215,9 @@ export default function Docs() {
                 choose <strong>Parse All</strong>.
               </li>
               <li>
-                A Postman collection (with an optional environment file for{" "}
-                <code>{"{{variables}}"}</code>), or an OpenAPI 3 or Swagger 2 file (JSON or YAML),
-                through <strong>Import</strong>. One request goes into the input box; several open
-                in the batch editor.
+                Through <strong>Import</strong>: a Postman collection with its tests (and an
+                optional environment file for <code>{"{{variables}}"}</code>), an OpenAPI 3 or
+                Swagger 2 file (JSON or YAML), a browser's HAR recording, or a suite you saved here.
               </li>
             </ul>
             <p className="text-muted-foreground">
@@ -220,7 +248,8 @@ export default function Docs() {
           <Section id="targets">
             <p>
               The Generate dialog opens on a full test class and remembers what you chose last.
-              Every target can expect a status code and log the request and response.
+              Every target can expect a status code and log the request and response. It writes a
+              project with shared setup, tests for your own framework, or everything in one file.
             </p>
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-left">
@@ -305,6 +334,30 @@ export default function Docs() {
               All then saves them as one .zip. Method names are made unique, each request expects a
               sensible status (201 for POST, 204 for DELETE, 200 otherwise) that you can change, and{" "}
               <strong>Stop</strong> cancels a long run.
+            </p>
+          </Section>
+
+          <Section id="suites">
+            <p>
+              With one request or many, you can say what to test, and get a project that tests it.
+              The <strong>Example suite</strong> under the input shows a finished one.
+            </p>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              {SUITE_PARTS.map(({ name, text }) => (
+                <div key={name} className="rounded-lg border border-border bg-card p-4">
+                  <dt className="font-semibold">{name}</dt>
+                  <dd className="mt-1 text-muted-foreground">{text}</dd>
+                </div>
+              ))}
+            </dl>
+            <p>
+              <strong>Save file</strong> keeps the whole suite as one file, without its secrets, for
+              later or for a colleague. The app itself forgets the suite when you close the tab.
+            </p>
+            <p className="text-muted-foreground">
+              Java has no JSON reader of its own, so the HttpClient target leaves out rows that
+              change a JSON body, checks inside a JSON answer and flows that read one. The dialog
+              and the project's README say which.
             </p>
           </Section>
 

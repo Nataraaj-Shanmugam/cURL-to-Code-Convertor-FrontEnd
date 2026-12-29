@@ -1,17 +1,24 @@
 /**
  * Runs a generated suite against the API of server.mjs and compares what it received with what the pasted
  * requests and their rows say it should.
- * Usage: node scripts/targets/suites/run.mjs <project-dir> -- <command> [args...]   (PORT picks the API's port)
+ * Usage: node scripts/targets/suites/run.mjs <project-dir> [--dotenv | --environment=<name>] -- <command> [args...]
+ * With --dotenv the values are in a .env file only, copied from .env.example and filled in as a person would;
+ * with --environment=qa they are in .env.qa, and TEST_ENV=qa is all the tests are told. PORT picks the API's port.
  */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { makeCertificates } from "./certificates.mjs";
 import { startApi, startPartnerApi } from "./server.mjs";
 
-const [dir, sep, command, ...args] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const mode = /^--(dotenv|environment=(\w+))$/.exec(argv[1] ?? "");
+if (mode) argv.splice(1, 1);
+const [dir, sep, command, ...args] = argv;
 if (!dir || sep !== "--" || !command) {
-  console.error("Usage: node scripts/targets/suites/run.mjs <project-dir> -- <command> [args...]");
+  console.error(
+    "Usage: node scripts/targets/suites/run.mjs <project-dir> [--dotenv | --environment=<name>] -- <command>"
+  );
   process.exit(2);
 }
 const port = Number(process.env.PORT ?? 8787);
@@ -28,11 +35,31 @@ const settings = {
   ...(certificates && { NODE_EXTRA_CA_CERTS: join(project, "certs/ca.pem") }),
 };
 
+/** The values as the environment of the tests, or as one of the project's own files with the environment empty. */
+let given = { ...env, ...settings };
+let file;
+if (mode) {
+  const suffix = mode[2] ? `.${mode[2]}` : "";
+  file = join(project, `.env${suffix}`);
+  const example = readFileSync(join(project, `.env${suffix}.example`), "utf8");
+  writeFileSync(
+    file,
+    example.replace(/^(?:# )?([A-Za-z_]\w*)=.*$/gm, (line, name) =>
+      name in given ? `${name}=${given[name]}` : line
+    )
+  );
+  const inFile = new Set(
+    example.match(/^(?:# )?[A-Za-z_]\w*(?==)/gm)?.map((n) => n.replace("# ", ""))
+  );
+  given = Object.fromEntries(Object.entries(given).filter(([name]) => !inFile.has(name)));
+  if (mode[2]) given.TEST_ENV = mode[2];
+}
+
 const code = await new Promise((done) => {
   const child = spawn(command, args, {
     cwd: project,
     stdio: "inherit",
-    env: { ...process.env, LC_ALL: "C.UTF-8", ...env, ...settings },
+    env: { ...process.env, LC_ALL: "C.UTF-8", ...given },
   });
   child.on("exit", (c) => done(c ?? 1));
   child.on("error", (e) => {
@@ -41,6 +68,7 @@ const code = await new Promise((done) => {
   });
 });
 api.stop();
+if (file) rmSync(file, { force: true });
 
 function normal(line) {
   const r = JSON.parse(line);

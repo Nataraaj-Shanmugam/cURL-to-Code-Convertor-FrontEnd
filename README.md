@@ -12,6 +12,9 @@ of five targets:
 | Playwright · Java | Test class on Playwright's API request context, `pom.xml` (plus `testng.xml` with TestNG) | `mvn test` |
 | Python · pytest | Test module using `requests`, `requirements.txt` | `pytest` |
 
+From one request or a whole suite it can also design the tests: data cases, response checks, flows between
+requests and environments, generated as a project that is ready to run in any of the five.
+
 **Live site:** https://curlcraftassured.vercel.app
 
 The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) and code generation
@@ -44,9 +47,18 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 - On a parse error, "Report this cURL" opens the feedback form with the redacted command attached.
   The form shows what will be attached before it is sent.
 
+- **Example suite** opens a finished suite (sign-in, cases, checks, a flow) to look around in.
+- One command with `--next` becomes one request per part. A command copied from a browser offers to drop the
+  headers only the browser needs.
+
 **Import (Playground > Import)**
-- Paste or upload (up to 5 MB) a **Postman Collection v2.1** or an **OpenAPI 3 / Swagger 2** spec. JSON and
-  YAML are both accepted; the format is detected from the content.
+- Paste or upload a **Postman Collection v2.1**, an **OpenAPI 3 / Swagger 2** spec, a browser's **HAR**
+  recording or a **saved suite**, up to 5 MB. JSON and YAML are both accepted; the format
+  is detected from the content. A file can also be dropped on the page.
+- Postman test scripts that check an answer become checks, and values one request passes to another become
+  links of a flow. What could not be read is kept as a comment in the test, and counted before the import.
+- A HAR file gives the API calls without pages, pictures and repeats, with checks from the recorded answers. The
+  answers themselves are not kept.
 - A Postman environment file can be uploaded with a collection to resolve `{{variables}}`.
 - Choose which requests to import. One request is put in the Playground box, ready to parse; several are
   parsed at once and open in the Batch Editor.
@@ -86,15 +98,37 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
   Playwright's HTML report needs a small reporter for that (`hide-secrets.ts`, loaded by the generated
   `playwright.config.ts`): add reporters there, since `--reporter` on the command line replaces it, and copy the file too when you move a test into another project.
 - Client and CA certificates (`--cert`, `--key`, `--cacert`) are not written into the test; a warning says so.
-- Generation is blocked while the request still contains redacted values (see below).
+- Redacted values never reach the code: after a reload secrets are read from their variables (see below).
 
-**Batch Editor (`/batch-editor`)**
-- Edits several parsed requests at once: the list of requests, a per-request editor, an "edited" marker,
-  and removal of requests.
-- "Generate All" generates code for the batch, for every target. Files: one file for all requests (the
-  default, one method per request) or one file per request, which Download All saves as one `.zip`. Each
-  method sets its own base URL, so requests to different hosts can share a class. Each request's test name
-  and expected status can be changed (default 201 for POST, 204 for DELETE, 200 otherwise).
+**The suite workspace (`/editor` with one request, `/batch-editor` with more)**
+- **Requests:** rename, copy, move, tag, leave out, undo and redo over the whole suite, and add more from pasted
+  commands. Ticked requests share one tag or expected status.
+- **Where a value comes from:** each value can stay as it is, be a setting (its own value in each environment), a
+  secret, new on each run, a date, or made by your own code (for signatures). A part of the address can be a
+  variable.
+- **Data cases:** values that should work and values that should be rejected, combined as one at a time, every pair,
+  or all, with rules for values that belong together. Required fields, access rows (no credentials, wrong
+  credentials, another user), rows by hand, a block pasted from a spreadsheet, and rows from a CSV or JSON file,
+  which can also stay a file that the tests read.
+- **Checks:** paste an answer to get checks on its fields, shape and headers, or write them by hand. Kinds of value
+  that change on each call (IDs, dates, tokens) get a check on their form, not their value.
+- **Flows:** requests that run in order and pass values on: sign in once, create, read, wait until a value is there,
+  clean up. Shared tokens and IDs are found and offered as links.
+- **Environments:** names, hosts and settings per environment; secrets show only as the variables they are read
+  from.
+- **API spec:** an OpenAPI file gives fields their limits, shows which documented answers have a case, and can
+  suggest the missing ones.
+- **Compare:** put a new version of the commands or the spec next to the suite, and take over the changes with
+  cases, checks and flows moved along.
+- **Ready list:** what will not run yet, and what is worth a look, each with a link to the place.
+- **Save file / Open:** the whole suite as one `.curlcraft.json`, without secrets; personal values are swapped first.
+  The suite is not kept in the browser: a reload brings it back in the same tab, closing the tab does not.
+- **Generate** writes a project with shared setup (clients, settings, checks and test data in a `support` folder), or
+  tests that extend your own framework's base class, or everything in one file as before. Extra choices: tags, one
+  file per request, log always or on failure, Allure (Java), a GitHub Actions file, client certificates. A failing test
+  prints the request as a cURL command, with secrets as variables.
+- **Java HttpClient has no JSON library**, so for that target rows that change a JSON body, checks inside a JSON answer
+  and flows that read one are left out. The dialog and the project's README say which.
 
 **Other**
 - Follows the system theme until you switch; the header toggle swaps light and dark.
@@ -140,8 +174,10 @@ Credentials are masked everywhere they are shown, and are not kept in browser st
   values anywhere. Name matching is deliberately broad: a harmless value gets masked rather than a
   credential leaking. The rules live in `src/lib/utils/redaction.ts`.
 - **On screen:** secret values show as `••••••••` with a per-value eye toggle to reveal them.
-- **Code generation** is disabled until every redacted value is re-entered, so generated code never
-  contains a placeholder in place of a real credential.
+- **Code generation** reads a secret whose value is gone (after a reload, or in an opened suite) from its
+  environment variable. With that option off, or for a redacted value no variable can stand for, generation is disabled
+  until the value is typed again, so generated code never contains a placeholder in place of a real credential.
+- **Saved suites** hold the name of each secret, never its value.
 - **Storage:** the editor and batch state are saved to `sessionStorage` only (gone when the tab closes),
   with secrets already redacted. The live values stay in memory. Entries expire 8 hours after the last
   activity. Older builds kept the editor state, secrets included, in `localStorage`; that entry is
@@ -212,6 +248,9 @@ covers it; `node scripts/journey-coverage.mjs` counts them.
 every target (`scripts/targets/`) and runs it with Maven, Gradle, npm and pytest against a mock server,
 then again with the secrets only in a `.env` file. It also runs every target against hosts that give no
 answer and searches the output and the report files for the secrets (`scripts/targets/leaks.ts`).
+The `suite-projects` job does the same for suites (`scripts/targets/suites/`): it generates whole projects with cases,
+checks, flows, certificates and an own framework in all five targets, runs them against a small API, compares every
+request received with what the rows say, and runs its own leak check.
 
 ## Performance budgets
 
@@ -241,7 +280,8 @@ src/
   pages/                     Home, Playground, EditorPage, BatchEditorPage, Docs, Feedback, NotFound
   components/
     features/curl/           Playground, parsed editor (editor/), code generation (codegen/), dialogs
-    features/import/         Import dialog (Postman, OpenAPI)
+    features/workspace/      The suite: request list, data cases, checks, flows, environments, spec, compare, files
+    features/import/         Import dialog (Postman, OpenAPI, HAR, saved suite)
     features/home/           Home page pictures: hero, highlights, Powerful Features window, How It Works ring
     features/feedback/       Feedback form and dialog
     layout/                  App layout, navigation bar, footer, route effects
@@ -249,10 +289,12 @@ src/
   lib/
     curl/                    cURL tokenizer and parser (browser port of the 3.0 back end's)
     codegen/                 Request model, the five targets (targets/), POJO and POM generators, batch runner
+      suite/                 Suite projects: plan, one writer per language, support files (support/)
+    design/                  Engines behind the workspace: places, cases, checks, flows, spec, compare, suite file
     seo/                     Per-route title, description, canonical URL and robots
     feedback/                Builds the prefilled GitHub issue for feedback
     hooks/                   Editor, batch editor and section hooks
-    parsers/                 cURL text, Postman, OpenAPI, import detection
+    parsers/                 cURL text, Postman and its tests, OpenAPI, HAR, import detection
     utils/                   Redaction, storage, code generation, diff, shortcuts, notifications
   constants/                 Example commands, method colours, feedback categories, links
   types/                     Shared TypeScript types

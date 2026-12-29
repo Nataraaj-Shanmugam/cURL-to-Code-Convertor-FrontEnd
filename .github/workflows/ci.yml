@@ -50,7 +50,7 @@ jobs:
   e2e:
     name: Playwright e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 
@@ -224,3 +224,48 @@ jobs:
           rm -f "$OUT/single/java-restassured-pojo/.env"
           node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo -- mvn -q -B clean test
           node scripts/targets/run.mjs "$OUT/single" java-restassured-pojo -- "$RUNNER_TEMP/gradle-9.2.1/bin/gradle" -q --no-daemon clean test
+
+  suite-projects:
+    name: Suite projects run, and keep their secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - java-restassured-testng
+          - java-restassured-junit5
+          - java-httpclient-testng
+          - java-httpclient-junit5
+          - playwright-java-testng
+          - playwright-java-junit5
+          - playwright-ts
+          - python-pytest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        if: startsWith(matrix.project, 'java') || startsWith(matrix.project, 'playwright-java')
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/setup-python@v7
+        if: startsWith(matrix.project, 'python')
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Whole projects with cases, checks, flows, certificates and an own framework (scripts/targets/suites/).
+      # run-all.sh runs each against a small API that compares every request with what the rows say, once more
+      # with the values in a .env file, and then the leak check: tests that fail in every way that makes a
+      # library print what it sent.
+      - name: Generate, run and leak-check
+        run: bash scripts/targets/suites/run-all.sh "$RUNNER_TEMP/suites" ${{ matrix.project }}

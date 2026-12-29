@@ -161,6 +161,20 @@ describe("the list of requests", () => {
     expect(screen.getByRole("list", { name: "Requests" })).toBeInTheDocument();
   });
 
+  it("adds nothing while nothing pasted can be read, and says why", async () => {
+    const world = await openWorkspace([READ]);
+    const dialog = await openPanel("Add request");
+    const box = field("cURL commands to add", dialog);
+    fireEvent.change(box, { target: { value: "curl -X" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(await within(dialog).findByRole("alert")).not.toBeEmptyDOMElement();
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    expect(world.state().items).toHaveLength(1);
+    fireEvent.change(box, { target: { value: "curl https://a.io/1" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(world.state().items).toHaveLength(2));
+  });
+
   it("draws only the rows in view of a long list", async () => {
     await openWorkspace(
       Array.from({ length: 90 }, (_, i) => ({ id: `r${i}`, curl: `curl https://a.io/${i}` }))

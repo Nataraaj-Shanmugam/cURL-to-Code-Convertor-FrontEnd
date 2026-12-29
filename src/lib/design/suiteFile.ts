@@ -62,18 +62,15 @@ function keepUsers(
   const proxy = from.proxy_config?.basic as Record<string, unknown> | undefined;
   const password = mark(hidden.get("proxy password"));
   const next: Record<string, string> = {};
-  if (typeof proxy?.proxy === "string")
-    next.proxy = proxy.proxy.replace(
-      /^((?:[\w+.-]+:\/\/)?)([^@/:]*)(:[^@/]*)?@/,
-      (all, scheme, u, pw) =>
-        plain(u as string) ? `${scheme}${u}${pw ? `:${password}` : ""}@` : all
-    );
+  const signIn =
+    typeof proxy?.proxy === "string" &&
+    /^((?:[\w+.-]+:\/\/)?)([^@/:]*)(:[^@/]*)?@(.*)$/s.exec(proxy.proxy);
+  if (signIn && plain(signIn[2]!))
+    next.proxy = `${signIn[1]}${signIn[2]}${signIn[3] ? `:${password}` : ""}@${signIn[4]}`;
   if (typeof proxy?.proxy_user === "string") {
     const [name = "", ...rest] = proxy.proxy_user.split(":");
     if (plain(name)) next.proxy_user = rest.length ? `${name}:${password}` : name;
   }
-  if (next.proxy !== undefined && next.proxy === proxy?.proxy && /@/.test(next.proxy))
-    delete next.proxy;
   // --key names a file; only its password is a secret.
   const ssl = from.ssl_config?.basic as Record<string, unknown> | undefined;
   if (typeof ssl?.key === "string" && !/-----BEGIN/.test(ssl.key))

@@ -215,7 +215,7 @@ export default function Workspace({
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
     },
     onDrop: (e: React.DragEvent) => {
-      const file = e.dataTransfer.files[0];
+      const file = e.dataTransfer.files?.[0];
       if (!file) return;
       e.preventDefault();
       setDropping(false);

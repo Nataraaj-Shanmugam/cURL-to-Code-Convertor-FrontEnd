@@ -352,10 +352,13 @@ function convertStatement(statement: string, names: Names): Converted | null {
 function convertExpect(subject: string, chain: string, names: Names): Converted | null {
   const last = /^((?:\.\w+)*)\.(\w+)(?:\(([\s\S]*)\))?$/.exec(chain);
   if (!last) return null;
+  const word = last[2]!;
+  // "include.keys" asks for these keys; "have.keys" also says there are no others, which no check does.
+  const some = word === "keys" && /\.(include|contain)s?\b/.test(last[1]!);
   const words = last[1]!
     .split(".")
-    .filter((w) => w && !/^(to|be|have|has|is|been|and|that|deep)$/.test(w));
-  const word = last[2]!;
+    .filter((w) => w && !/^(to|be|have|has|is|been|and|that|deep)$/.test(w))
+    .filter((w) => !(some && /^(all|(include|contain)s?)$/.test(w)));
   const argument = last[3];
   const args = argument === undefined ? [] : splitArguments(argument);
   const literal = (source: string | undefined) =>
@@ -435,8 +438,8 @@ function convertExpect(subject: string, chain: string, names: Names): Converted 
         ? one({ kind: "equals", path: child, value: JSON.stringify(expected.value) })
         : null;
     }
-    case "keys":
-    case "all": {
+    case "keys": {
+      if (!some) return null;
       const keys = args.flatMap((a) => {
         const v = readLiteral(a)?.value;
         return Array.isArray(v) ? v : [v];
