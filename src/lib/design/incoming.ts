@@ -3,6 +3,7 @@ import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 import type { ImportedEnvironment, ImportedRequest } from "@/types/import";
 import { hostSettings, isOpenHost } from "@/lib/codegen/hosts";
 import type { Flow, SuiteDesign } from "@/types/design";
+import { quoteEnd, splitCurlCommands } from "@/lib/curl/commands";
 import { splitNext } from "@/lib/curl/next";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import { forLinks, readAnswer } from "./answer";
@@ -29,180 +30,29 @@ export interface Incoming {
   hosts: Record<string, string>;
 }
 
-/** Notes between commands: # and // lines, and the fences of a Markdown block. */
-const NOTE = /^\s*(?:#|\/\/|```|~~~|$)/;
-/** A line of words. What goes on with a command without a backslash starts with an option, a quote or an address. */
-const PROSE = /^\s*(?!https?:|curl)[A-Za-z0-9]/i;
-const STARTS = /^\s*(\$\s+)?curl(\.exe)?\s/i;
-/** A command further on in a line: TOKEN=$(curl -s …), sudo curl …, 1. curl …, me@host:~$ curl … */
-const INSIDE = /^(.*?[\s(`"'])(curl(?:\.exe)?\s+(?:-|["'$]|https?:|[\w.-]+[.:/]\w|\\\s*$).*)$/i;
-/** An address or a value on a line of its own, after a backslash that was lost. */
-const goesOn = (line: string, current: string): boolean =>
-  /^\s*[\w-]+(\.[\w-]+)+(:\d+)?([/?]\S*)?\s*$/.test(line) || /\s--?[\w-]+\s*$/.test(current);
+/** The commands of a text, one per request: also the parts that `--next` joins. */
+export const splitCommands = (text: string): string[] =>
+  splitCurlCommands(text).map(withoutTail).flatMap(splitNext);
 
-/** The command of a line that has something before it, and the sign that ends it when it stands in $( ) or ` `. */
-function inside(line: string): { line: string; until: string } {
-  const [, before = "", command = ""] = INSIDE.exec(line) ?? [];
-  const wrapped = /(?:\$\(|\(|`)$/.test(before);
-  // In "don't run curl …" it is a word of a sentence.
-  if (!command || (!wrapped && scan(before.replace(/["']$/, ""), "").quote))
-    return { line, until: "" };
-  return { line: command, until: wrapped ? (before.endsWith("`") ? "`" : ")") : "" };
-}
-
-interface Scan {
-  /** The commands of the line that run one after another, without what their answers are piped to and without notes. */
-  parts: string[];
-  /** The quote still open at its end, or "". */
-  quote: string;
-  /** What comes next still belongs to a program that isn't curl. */
-  dropping: boolean;
-  /** The sign that ends the whole command was found. */
-  ended: boolean;
-}
-
-/** Reads a line as a shell does; `until` ends the command where it stands outside quotes. */
-function scan(line: string, before: string, dropping = false, until = ""): Scan {
-  const parts = [""];
-  let quote = before;
-  let depth = 0;
-  const keep = (text: string) => {
-    if (!dropping) parts[parts.length - 1] += text;
-  };
-  const result = (ended = false): Scan => ({ parts, quote, dropping, ended });
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i]!;
-    const next = line[i + 1] ?? "";
-    if (c === "\\" && quote !== "'") {
-      // In cmd an escaped quote is written ^\^".
-      const skip = next === "^" ? 2 : 1;
-      keep(line.slice(i, i + 1 + skip));
-      i += skip;
-    } else if (c === "`" && quote === '"' && (next === '"' || next === "`")) {
-      keep(c + next);
-      i++;
-    } else if (quote) {
-      // $'it\'s' is bash's own quote: only there a backslash escapes inside single quotes.
-      if (c === quote.slice(-1)) quote = "";
-      keep(c);
-    } else if (c === "'" || c === '"') {
-      quote = c === "'" && line[i - 1] === "$" ? "$'" : c;
-      keep(c);
-    } else if (c === "^" && /[&|<>^]/.test(next)) {
-      keep(c + next);
-      i++;
-    } else if (c === until && !depth) {
-      return { ...result(true), quote: "" };
-    } else if (c === "#" && /^\s*$/.test(line[i - 1] ?? "") && /^\s*$/.test(next)) {
-      return result();
-    } else if (depth && c === ")") {
-      depth--;
-      keep(c);
-    } else if (c === "(" && (depth || line[i - 1] === "$")) {
-      depth++;
-      keep(c);
-    } else if (depth) {
-      keep(c);
-    } else if ((c === "&" && next === "&") || (c === "|" && next === "|")) {
-      parts.push("");
-      dropping = false;
-      i++;
-    } else if (c === ";" && (/^[\s;]*$/.test(next) || /^curl\s/i.test(line.slice(i + 1)))) {
-      parts.push("");
-      dropping = false;
-    } else if (c === "|") {
-      dropping = true;
-    } else if (c === "&" && /^\s+curl\s/i.test(line.slice(i + 1))) {
-      parts.push("");
-      dropping = false;
-    } else if (c === "&" && /^\s*$/.test(line.slice(i + 1))) {
-      return result();
-    } else keep(c);
-  }
-  return result();
-}
-
-/** The word that ends the text of a <<EOF, when one starts on this line. */
-function heredoc(line: string, quote: string): string {
-  for (const m of line.matchAll(/(?<!<)<<-?\s*(['"]?)([A-Za-z_]\w*)\1/g))
-    if (!scan(line.slice(0, m.index), quote).quote) return m[2]!;
-  return "";
-}
-
-/**
- * Several commands in one text: a new one starts at a line that begins with "curl". A line that only continues the
- * command before (after a backslash, a caret or a backtick), one inside quotes and one of a <<EOF text don't start a
- * new one, and what stands before the first command or is a note between two belongs to none.
- */
-export function splitCommands(text: string): string[] {
-  const out: string[] = [];
-  let current = "";
-  let quote = "";
-  /** The last line ended with a backslash: this one goes on with it. */
-  let joined = false;
-  let dropping = false;
-  let heredocEnd = "";
-  /** The sign that ends a command which stands in $( ). */
-  let until = "";
-  const done = () => {
-    if (current.trim()) out.push(current.trim());
-    current = "";
-    until = "";
-  };
-  for (const raw of text.split("\n")) {
-    if (heredocEnd) {
-      current += `${raw}\n`;
-      if (raw.trim() === heredocEnd) heredocEnd = "";
-      continue;
-    }
-    const free = !quote && !joined;
-    if (free) dropping = false;
-    if (free && NOTE.test(raw)) continue;
-    const own = free && !STARTS.test(raw) ? inside(raw) : { line: raw, until: "" };
-    const starts = free && STARTS.test(own.line);
-    // Words between two commands: nothing in them opens a quote.
-    if (free && !starts && (!current || (PROSE.test(raw) && !goesOn(raw, current)))) continue;
-    if (starts) {
-      done();
-      until = own.until;
-    }
-    const before = quote;
-    const read = scan(own.line, before, dropping, until);
-    read.parts.forEach((part, i) => {
-      if (!i) {
-        if (part.trim() || !dropping) current += `${part}\n`;
-        return;
-      }
-      const command = STARTS.test(part) ? part : inside(part).line;
-      if (!STARTS.test(command)) return;
-      done();
-      current = `${command}\n`;
-    });
-    if (read.parts.length > 1 && !STARTS.test(read.parts[read.parts.length - 1]!)) {
-      const last = read.parts[read.parts.length - 1]!;
-      // `… && \` goes on with the next command, `; then` with none.
-      read.dropping = !!last.trim() && !/^\s*\\\s*$/.test(last) && !INSIDE.test(last);
-      if (/^\s*\\?\s*$/.test(last)) {
-        done();
-        quote = "";
-        joined = false;
-        dropping = false;
-        continue;
+/** A command without the shell's own words after it: `# it's the login`, `; done`. */
+function withoutTail(command: string): string {
+  let out = "";
+  let from = 0;
+  if (/\s#(\s|$)/.test(command))
+    for (let i = 0; i < command.length; i++) {
+      const c = command[i]!;
+      if (c === "\\") i++;
+      else if (c === "'" || c === '"') {
+        const end = quoteEnd(command, i, false);
+        if (end < 0) break;
+        i = end - 1;
+      } else if (c === "#" && /\s#(\s|$)/.test(command.slice(i - 1, i + 2))) {
+        out += command.slice(from, i);
+        const end = command.indexOf("\n", i);
+        from = i = end < 0 ? command.length : end;
       }
     }
-    quote = read.quote;
-    dropping = read.dropping;
-    joined = !quote && /[\\^`]\s*$/.test(raw);
-    if (read.ended) {
-      done();
-      quote = "";
-      joined = false;
-    } else if (!quote && !dropping) heredocEnd = heredoc(own.line, before);
-  }
-  done();
-  // Nothing in it is a command: the text as it is gets the message that says so.
-  if (!out.length && text.trim()) out.push(text.trim());
-  return out.flatMap(splitNext);
+  return (out + command.slice(from)).trimEnd().replace(/(?<!\\);[ \t]*(then|do|done|fi|\})?$/, "");
 }
 
 type Secret = NonNullable<ImportedDesign["secrets"]>[number];

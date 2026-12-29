@@ -151,9 +151,9 @@ export default function ResultPanel({
   return (
     <div className="flex flex-col flex-1 min-h-0">
       {result.warnings.length > 0 && (
-        <div className="mb-3 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-md text-sm">
-          <p className="font-medium text-yellow-700 dark:text-yellow-400 mb-1">Warnings:</p>
-          <ul className="list-disc list-inside text-yellow-600 dark:text-yellow-300 text-xs space-y-0.5">
+        <div className="mb-3 rounded-md border border-warning/50 bg-warning/10 p-3 text-sm text-warning-text">
+          <p className="mb-1 font-medium">Warnings:</p>
+          <ul className="list-inside list-disc space-y-0.5 text-xs">
             {result.warnings.map((w, i) => (
               <li key={i}>{redactText(w, { knownSecrets: secretValues, placeholder: MASK })}</li>
             ))}

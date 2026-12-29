@@ -16,6 +16,24 @@ function setup() {
 const paste = (value: string) =>
   fireEvent.change(screen.getByPlaceholderText(/Paste your Postman Collection/), { target: { value } });
 
+describe('ImportDialog: the request list', () => {
+  it('shows every address whole, so two paths on one host can be told apart', async () => {
+    setup();
+    const url = (path: string) => `https://shop.example.com/api/v2/customers/orders/${path}`;
+    paste(
+      JSON.stringify({
+        info: { name: 'Shop', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+        item: ['returns', 'invoices'].map((path) => ({ name: path, request: { method: 'GET', url: url(path) } })),
+      }),
+    );
+    for (const path of ['returns', 'invoices']) {
+      const address = await screen.findByText(url(path));
+      expect(address.className).toContain('break-all');
+      expect(address.className).not.toContain('truncate');
+    }
+  });
+});
+
 describe('ImportDialog: Postman variables', () => {
   it('flags unresolved {{variables}} in the dialog, per request and in a summary', async () => {
     setup();

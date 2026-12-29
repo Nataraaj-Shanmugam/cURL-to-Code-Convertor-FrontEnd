@@ -21,6 +21,8 @@ import { SPLIT_PANE_QUERY, useMediaQuery } from "@/lib/hooks/useMediaQuery";
 import { useMountedWhileOpen } from "@/lib/hooks/useMountedWhileOpen";
 import type { Workspace as WorkspaceState, WorkspaceDoc } from "@/lib/hooks/useWorkspace";
 import type { SuiteDesign } from "@/types/design";
+import { isTargetId } from "@/lib/codegen/targets/info";
+import { setTargetChoice } from "@/lib/codegen/targetChoice";
 import { loadPreviewOpen, savePreviewOpen } from "@/lib/codegen/previewSettings";
 import { readCommands, withEnvironment, type Incoming } from "@/lib/design/incoming";
 import { readyList } from "@/lib/design/ready";
@@ -66,6 +68,9 @@ export interface WorkspaceProps {
   onBack: () => void;
   onActivity?: () => void;
   onPendingChange: (pending: boolean) => void;
+  /** The suite with the values typed in open boxes: what code and files are made of. */
+  drafted: WorkspaceDoc;
+  onDraft: (id: string, parsed: ParsedCurl | null) => void;
   /** The suite was saved as a file: what is on screen is no longer unsaved. */
   onSaved: (doc: WorkspaceDoc) => void;
 }
@@ -81,6 +86,8 @@ export default function Workspace({
   onBack,
   onActivity,
   onPendingChange,
+  drafted,
+  onDraft,
   onSaved,
 }: WorkspaceProps) {
   const { items, selectedId, selected } = workspace;
@@ -111,6 +118,15 @@ export default function Workspace({
   const api = useMemo<WorkspaceApi>(
     () => ({ workspace, open: setPanel, goTo, announce }),
     [workspace, goTo, announce]
+  );
+
+  const { doc } = workspace;
+  const draftedApi = useMemo<WorkspaceApi>(
+    () =>
+      drafted === doc
+        ? api
+        : { ...api, workspace: { ...workspace, doc: drafted, items: drafted.items } },
+    [api, workspace, doc, drafted]
   );
 
   // Editors hold the values being typed and what is folded, so one stays mounted, hidden, once it was opened.
@@ -148,7 +164,7 @@ export default function Workspace({
   };
 
   // What is still missing is worked out a moment after an edit, so typing stays quick.
-  const later = useDeferredValue(workspace.doc);
+  const later = useDeferredValue(drafted);
   const stops = useMemo(
     () =>
       readyList(
@@ -206,6 +222,7 @@ export default function Workspace({
     const before = workspace.doc;
     workspace.open({ items: next, suite: nextSuite });
     setSettings(nextSettings);
+    if (isTargetId(nextSettings?.target)) setTargetChoice(nextSettings.target);
     // The Generate dialog keeps what it was last given, so it starts again with the file's settings.
     setFiles((n) => n + 1);
     toast.success(`Opened ${nextSuite.name || "the suite"}`, {
@@ -268,6 +285,8 @@ export default function Workspace({
             onBack={many ? undefined : onBack}
             onActivity={onActivity}
             onPendingChange={onPendingChange}
+            onDraft={onDraft}
+            draftedApi={draftedApi}
             livePreview={wide ? livePreview : undefined}
             tab={tab}
             onTabChange={setTab}
@@ -285,7 +304,7 @@ export default function Workspace({
         <div
           {...drop}
           className={`relative ${
-            many ? "flex flex-col gap-3 md:h-[calc(100vh-8rem)] md:overflow-hidden" : "space-y-3"
+            many ? "flex flex-col gap-3" : "space-y-3"
           }`}
         >
           {dropping && (
@@ -302,8 +321,12 @@ export default function Workspace({
             onOpenFile={() => setImporting({})}
           />
           {many ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-0 md:flex-row md:overflow-hidden">
-              <div className="flex w-full shrink-0 flex-col overflow-hidden rounded-lg border bg-muted/20 shadow-sm md:w-72">
+            // The page is what scrolls: the editor is as long as it is, and the list stays in view beside it.
+            <div className="flex flex-col md:flex-row md:items-start">
+              <div
+                data-testid="batch-request-list"
+                className="flex w-full shrink-0 flex-col overflow-hidden rounded-lg border bg-muted/20 shadow-sm md:sticky md:top-20 md:max-h-[calc(100vh-6rem)] md:w-72"
+              >
                 {retype > 0 && (
                   <p
                     id={retypeNoteId}
@@ -335,7 +358,7 @@ export default function Workspace({
                     onChange={(e) => select(e.target.value)}
                     className="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
                   >
-                    {items.map((item) => (
+                    {drafted.items.map((item) => (
                       <option key={item.id} value={item.id}>
                         {isItemEdited(item) ? "• " : ""}
                         {item.name}
@@ -367,20 +390,22 @@ export default function Workspace({
                     <ListOrdered className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 </div>
-                <RequestList
-                  ticked={ticked}
-                  onTick={onTick}
-                  onRemove={handleRemove}
-                  incomplete={incomplete}
-                  unfolded={unfolded}
-                />
+                <WorkspaceContext.Provider value={draftedApi}>
+                  <RequestList
+                    ticked={ticked}
+                    onTick={onTick}
+                    onRemove={handleRemove}
+                    incomplete={incomplete}
+                    unfolded={unfolded}
+                  />
+                </WorkspaceContext.Provider>
                 {ticked.size > 0 && (
                   <BulkActions ticked={ticked} onClear={() => setTicked(new Set())} />
                 )}
               </div>
               <div
                 data-testid="batch-editor-panel"
-                className="min-w-0 flex-1 pt-4 md:overflow-y-auto md:pl-4 md:pt-0"
+                className="w-full min-w-0 flex-1 pt-4 md:pl-4 md:pt-0"
               >
                 {editors}
               </div>
@@ -416,15 +441,26 @@ export default function Workspace({
         {shown("spec") && (
           <SpecDialog onOpenChange={close} operations={operations} onOperations={setOperations} />
         )}
-        {shown("ready") && <ReadyDialog onOpenChange={close} settings={settings} />}
-        {shown("save") && (
-          <SaveSuiteDialog
-            onOpenChange={close}
-            settings={settings}
-            newer={!!workspace.suite.newer}
-            onSaved={onSaved}
-          />
-        )}
+        <WorkspaceContext.Provider value={draftedApi}>
+          {shown("ready") && <ReadyDialog onOpenChange={close} />}
+          {shown("save") && (
+            <SaveSuiteDialog
+              onOpenChange={close}
+              settings={settings}
+              newer={!!workspace.suite.newer}
+              onSaved={onSaved}
+            />
+          )}
+          {generateUsed && many && (
+            <GenerateDialog
+              key={files}
+              open={shown("generate")}
+              onOpenChange={close}
+              settings={settings}
+              onSettings={setSettings}
+            />
+          )}
+        </WorkspaceContext.Provider>
         {shown("headers") && <BrowserHeadersDialog onOpenChange={close} />}
         {panel?.kind === "source" && (
           <SourceDialog
@@ -432,15 +468,6 @@ export default function Workspace({
             item={panel.item}
             place={panel.place}
             among={panel.among}
-          />
-        )}
-        {generateUsed && many && (
-          <GenerateDialog
-            key={files}
-            open={shown("generate")}
-            onOpenChange={close}
-            settings={settings}
-            onSettings={setSettings}
           />
         )}
       </Suspense>
@@ -461,6 +488,9 @@ interface SuiteEditorProps {
   onBack?: () => void;
   onActivity?: () => void;
   onPendingChange: (pending: boolean) => void;
+  onDraft: (id: string, parsed: ParsedCurl | null) => void;
+  /** The suite as the open boxes have it, for Generate. */
+  draftedApi: WorkspaceApi;
   livePreview?: { open: boolean; onOpenChange: (open: boolean) => void };
   tab: EditorTab;
   onTabChange: (tab: EditorTab) => void;
@@ -478,6 +508,8 @@ function SuiteEditor({
   onBack,
   onActivity,
   onPendingChange,
+  onDraft,
+  draftedApi,
   livePreview,
   tab,
   onTabChange,
@@ -491,11 +523,24 @@ function SuiteEditor({
     () => ({ value: item.parsed, set, undo, redo, canUndo, canRedo }),
     [item.parsed, set, undo, redo, canUndo, canRedo]
   );
+  const saved = useRef(item.parsed);
+  saved.current = item.parsed;
+  const onChange = useCallback(
+    (next: ParsedCurl) => {
+      onDraft(id, next === saved.current ? null : next);
+      onActivity?.();
+    },
+    [id, onDraft, onActivity]
+  );
+  // What was typed goes with the boxes it was typed in.
+  useEffect(() => () => onDraft(id, null), [id, onDraft]);
   const generate = useCallback(
     (props: { open: boolean; onOpenChange: (open: boolean) => void }) => (
-      <GenerateDialog {...props} only={id} settings={settings} onSettings={onSettings} />
+      <WorkspaceContext.Provider value={draftedApi}>
+        <GenerateDialog {...props} only={id} settings={settings} onSettings={onSettings} />
+      </WorkspaceContext.Provider>
     ),
-    [id, settings, onSettings]
+    [id, settings, onSettings, draftedApi]
   );
   return (
     <ParsedCurlEditor
@@ -506,10 +551,10 @@ function SuiteEditor({
       isActive={isActive}
       persistence={persistence}
       onBack={onBack}
-      onChange={onActivity}
+      onChange={onChange}
       onDirtyChange={onPendingChange}
       livePreview={livePreview}
-      previewInPanel={many}
+      quietGenerate={many}
       tab={tab}
       onTabChange={onTabChange}
       renderGenerate={generate}

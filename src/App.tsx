@@ -4,7 +4,6 @@ import { ThemeProvider } from "@/components/ui/theme-provider";
 import AppLayout from "@/components/layout/AppLayout";
 import Home from "@/pages/Home";
 import NotFound from "@/pages/NotFound";
-import Feedback from "@/pages/Feedback";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { Toaster } from "sonner";
 import RouteEffects from "@/components/layout/RouteEffects";
@@ -13,6 +12,7 @@ import { PageHeadingLevelProvider } from "@/components/layout/PageHeading";
 const Playground = lazy(() => import("@/pages/Playground"));
 const EditorPage = lazy(() => import("@/pages/EditorPage"));
 const BatchEditorPage = lazy(() => import("@/pages/BatchEditorPage"));
+const Feedback = lazy(() => import("@/pages/Feedback"));
 const Docs = lazy(() => import("@/pages/Docs"));
 
 /**

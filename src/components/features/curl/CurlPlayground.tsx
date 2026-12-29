@@ -19,8 +19,12 @@ import {
 } from "lucide-react";
 import ImportDialog from "@/components/features/import/ImportDialog";
 import { readCommands, splitCommands, withEnvironment, type Incoming, type SourceCommand } from "@/lib/design/incoming";
+import { isTargetId } from "@/lib/codegen/targets/info";
+import { setTargetChoice } from "@/lib/codegen/targetChoice";
 import { emptySuite } from "@/lib/design/defaults";
 import type { ImportedEnvironment } from "@/types/import";
+import { splitCurlCommands } from "@/lib/curl/commands";
+import { loadPlaygroundDraft, savePlaygroundDraft } from "@/lib/utils/playgroundDraft";
 import type { BatchParseFailure } from "@/types/batch";
 import { isBlockedByModal } from "@/lib/utils/shortcuts";
 import { redactCurlString } from "@/lib/utils/redaction";
@@ -132,7 +136,19 @@ function ReportCurlLink({ curl }: { curl: string }) {
 }
 
 function CurlPlayground() {
-  const [entries, setEntries] = useState<Entry[]>(() => [createEntry()]);
+  // What was in the boxes when the user left for the editor (or another page) is there again when they come back.
+  const [draft] = useState(loadPlaygroundDraft);
+  const [entries, setEntries] = useState<Entry[]>(() =>
+    draft.boxes.length
+      ? draft.boxes.map(({ value, from }) => createEntry(value, from))
+      : [createEntry()]
+  );
+  // An imported environment fills the suite's own table of settings.
+  const environmentRef = useRef<ImportedEnvironment | null>(draft.environment ?? null);
+  useEffect(
+    () => savePlaygroundDraft({ boxes: entries, environment: environmentRef.current }),
+    [entries]
+  );
   const [showExamples, setShowExamples] = useState(false);
   // The box being worked in: last clicked, typed in, added, or filled by a pick. Examples go there.
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -158,13 +174,14 @@ function CurlPlayground() {
   const isMulti = entries.length > 1;
   const filledEntries = entries.filter((e) => e.value.trim());
   const hasAnyContent = filledEntries.length > 0;
-  // One box can hold several commands, pasted one after the other or joined with --next.
-  const commandCount = useMemo(
-    () => entries.reduce((n, e) => n + (e.value.trim() ? splitCommands(e.value).length : 0), 0),
+  // One box can hold several commands (the browser's "Copy all as cURL", or --next): each is a request of its own.
+  // Blank entries are ignored: what decides single vs. batch is how many commands there are.
+  const commandCounts = useMemo(
+    () => new Map(entries.map((e) => [e.id, splitCommands(e.value).length])),
     [entries]
   );
-  // An imported environment fills the suite's own table of settings.
-  const environmentRef = useRef<ImportedEnvironment | null>(null);
+  const commandCount = [...commandCounts.values()].reduce((sum, n) => sum + n, 0);
+  const isBatchParse = commandCount > 1;
 
   // Parses what is filled in: one request → editor, several → batch editor. Parsing runs in the browser and is
   // synchronous, so the editor is handed finished requests. One box can hold several commands (--next, or pasted
@@ -228,7 +245,17 @@ function CurlPlayground() {
   );
 
   // Smart parse: one filled command → editor, several → batch editor
-  const handleParse = useCallback(() => parseBatch(entries), [entries, parseBatch]);
+  const handleParse = useCallback(() => {
+    // A box with several commands becomes one box per command, so each error is shown on its own command.
+    const separate = entries.flatMap((entry) => {
+      // An imported command stays with what its file knows about it.
+      if (entry.from) return [entry];
+      const commands = splitCurlCommands(entry.value);
+      return commands.length > 1 ? commands.map((command) => createEntry(command)) : [entry];
+    });
+    if (separate.length > entries.length) setEntries(separate);
+    parseBatch(separate);
+  }, [entries, parseBatch]);
 
   const handleReset = () => {
     environmentRef.current = null;
@@ -311,6 +338,7 @@ function CurlPlayground() {
       import("@/constants/example-suite.curlcraft.json?raw"),
     ]);
     const file = readSuiteFile(text);
+    // The example leaves the user's language as it is.
     if ("content" in file) openSuite(file.content);
   };
 
@@ -336,7 +364,7 @@ function CurlPlayground() {
             <span className="text-sm font-medium text-muted-foreground">
               {/* Counts what Parse All will send, so the header and the button agree. */}
               {filledEntries.length === entries.length
-                ? `${entries.length} commands`
+                ? `${commandCount} commands`
                 : `${filledEntries.length} of ${entries.length} commands filled`}
             </span>
           </div>
@@ -348,7 +376,7 @@ function CurlPlayground() {
         {entries.map((entry, idx) => (
           <div
             key={entry.id}
-            className={`rounded-lg border overflow-hidden shadow-sm group/card transition-shadow hover:shadow-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background ${
+            className={`rounded-lg border overflow-hidden shadow-sm transition-shadow hover:shadow-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background ${
               entry.id === pickTarget ? "border-primary/60" : "border-border"
             }`}
           >
@@ -383,7 +411,9 @@ function CurlPlayground() {
                     className={`${entry.id === pickTarget ? "hidden sm:inline " : ""}text-xs text-muted-foreground font-mono`}
                     data-testid="line-count"
                   >
-                    {lineCount(entry.value)} {lineCount(entry.value) === 1 ? "line" : "lines"}
+                    {(commandCounts.get(entry.id) ?? 1) > 1
+                      ? `${commandCounts.get(entry.id)} commands`
+                      : `${lineCount(entry.value)} ${lineCount(entry.value) === 1 ? "line" : "lines"}`}
                   </span>
                   <button
                     type="button"
@@ -400,7 +430,7 @@ function CurlPlayground() {
                 <button
                   type="button"
                   onClick={() => removeEntry(entry.id)}
-                  className="opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity -my-1 -mr-2 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:opacity-100"
+                  className="-my-1 -mr-2 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title="Remove this cURL"
                   aria-label={`Remove ${commandLabel(idx)}`}
                 >
@@ -475,8 +505,8 @@ function CurlPlayground() {
       {/* Actions */}
       <div className="flex items-center gap-3 flex-wrap">
         <Button onClick={handleParse} disabled={!hasAnyContent} size="lg" className="gap-2">
-          {commandCount > 1 ? <Layers className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          {commandCount > 1 ? `Parse All (${commandCount})` : "Parse cURL"}
+          {isBatchParse ? <Layers className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          {isBatchParse ? `Parse All (${commandCount})` : "Parse cURL"}
         </Button>
 
         <Button
@@ -548,7 +578,10 @@ function CurlPlayground() {
           setPickNote((prev) => ({ text: "", n: prev.n }));
           void parseBatch(imported);
         }}
-        onOpenSuite={openSuite}
+        onOpenSuite={(file) => {
+          if (isTargetId(file.settings?.target)) setTargetChoice(file.settings.target);
+          openSuite(file);
+        }}
       />
 
       {/* Example commands: shown while a box is empty, and from the Examples button once all are filled */}

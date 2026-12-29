@@ -83,20 +83,36 @@ const isAlpha = (ch: string | undefined) => !!ch && /\p{L}/u.test(ch);
 const capitalize = (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
 const lstripPrefix = (text: string) => text.replace(/^[@_]+/, "");
 
+const isUpperCase = (w: string) => w === w.toUpperCase();
+
+/** The first word of a field name: userId stays userId, UserId -> userId, URLPath -> urlPath, ID -> id, SKUs -> skus. */
+const firstWord = (word: string): string =>
+  isUpperCase(word) || /^\p{Lu}+s$/u.test(word)
+    ? word.toLowerCase()
+    : word.replace(/^\p{Lu}+(?=\p{Lu}\p{Ll})/u, (caps) => caps.toLowerCase());
+/**
+ * Lowers the capitals a name starts with, also after its first letter (xAxis, x_axis -> xaxis): Jackson reads the
+ * getter getXAxis as "xaxis", so a field xAxis would be sent twice.
+ */
+const lowerStart = (name: string): string =>
+  name.replace(/^\p{L}\p{Lu}*/u, (start) => start.toLowerCase());
+/** A later word: user_firstName -> userFirstName, USER_ID -> userId. */
+const laterWord = (word: string): string =>
+  isUpperCase(word) ? capitalize(word) : word.charAt(0).toUpperCase() + word.slice(1);
+
 /** first_name -> firstName; any character that cannot be in an identifier separates words. */
 export function toCamelCase(text: string): string {
   const words = lstripPrefix(text)
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
   if (!words.length) return "field";
-  return (
-    words
-      .map((word, idx) => {
-        if (idx === 0) return isDigit(word[0]) ? `n${word.toLowerCase()}` : word.toLowerCase();
-        return isDigit(word[0]) ? `N${capitalize(word)}` : capitalize(word);
-      })
-      .join("") || "field"
-  );
+  return words
+    .map((word, idx) => {
+      if (idx === 0) return isDigit(word[0]) ? `n${word}` : firstWord(word);
+      return isDigit(word[0]) ? `N${laterWord(word)}` : laterWord(word);
+    })
+    .join("")
+    .replace(/^\p{Lu}/u, (first) => first.toLowerCase());
 }
 
 /** user_profile -> UserProfile; inner capitals are kept (userInfo -> UserInfo). */
@@ -119,7 +135,7 @@ export function sanitizeClassName(name: string): string {
 
 /** A valid, non-keyword field name for `key`, unique within `used` (which it updates). */
 export function fieldIdentifier(key: string, used: Set<string>): string {
-  let name = toCamelCase(key);
+  let name = lowerStart(toCamelCase(key));
   if (!(isAlpha(name[0]) || name[0] === "_" || name[0] === "$")) name = `n${name}`;
   if (isJavaKeyword(name)) name += "_";
   let candidate = name;

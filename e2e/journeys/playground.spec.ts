@@ -10,6 +10,56 @@ import {
 /** What a user can paste (PLY-xx and CMD-xx in docs/testing/e2e-journeys.md). */
 
 test.describe("Playground journeys", () => {
+  test("PLY-11 several commands pasted into one box become one request each, a broken one apart", async ({
+    mockPage: page,
+  }) => {
+    await page.goto("/playground");
+    await page.getByRole("textbox", { name: "cURL command" }).fill(
+      [
+        "curl 'https://api.example.com/users' \\",
+        "  -H 'accept: application/json' ;",
+        "curl 'https://api.example.com/broken",
+        "curl -X DELETE 'https://api.example.com/users/7'",
+      ].join("\n")
+    );
+    await expect(page.getByTestId("line-count")).toHaveText("3 commands");
+    await page.getByRole("button", { name: "Parse All (3)" }).click();
+    await expect(page).toHaveURL(/\/batch-editor$/);
+    const requests = page.getByRole("list", { name: "Requests" }).getByRole("listitem");
+    await expect(requests).toHaveCount(2);
+    await expect(requests.nth(1)).toContainText("/users/7");
+    await expect(page.getByTestId("parse-failure")).toContainText(
+      "Command 2: A single quote (') after curl is opened but never closed."
+    );
+  });
+
+  test("PLY-12 going back from the editor finds the command still in its box", async ({
+    mockPage: page,
+  }) => {
+    const command = "curl https://api.example.com/users -H 'x: 1'";
+    await openEditor(page, command);
+    await page.getByRole("button", { name: /← Back/ }).click();
+    await expect(page).toHaveURL(/\/playground$/);
+    await expect(page.getByRole("textbox", { name: "cURL command" })).toHaveValue(command);
+    await page.getByRole("button", { name: "Parse cURL" }).click();
+    await expect(page).toHaveURL(/\/editor$/);
+  });
+
+  test("PLY-13 a command that is not curl, or lacks a quote, is turned away with what to do", async ({
+    mockPage: page,
+  }) => {
+    await page.goto("/playground");
+    const box = page.getByRole("textbox", { name: "cURL command" });
+    await box.fill("wget https://api.example.com/users");
+    await page.getByRole("button", { name: "Parse cURL" }).click();
+    await expect(page.getByRole("alert")).toContainText('This starts with "wget", not curl.');
+    await box.fill('curl https://api.example.com/users \\\n  -H "Accept: application/json');
+    await page.getByRole("button", { name: "Parse cURL" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      'A double quote (") on line 2 after -H is opened but never closed.'
+    );
+  });
+
   test("PLY-10 with every box holding typed text, Examples reopens the list and a pick adds a new command", async ({
     mockPage: page,
   }) => {
@@ -21,7 +71,7 @@ test.describe("Playground journeys", () => {
     const examples = page.getByRole("button", { name: "Examples", exact: true });
     await examples.click();
     await expect(examples).toHaveAttribute("aria-expanded", "true");
-    await page.getByRole("button", { name: /DELETE Request$/ }).click();
+    await page.getByRole("button", { name: /Remove an item$/ }).click();
 
     await expect(page.getByRole("textbox")).toHaveCount(2);
     await expect(page.getByRole("textbox", { name: "cURL command 1" })).toHaveValue(typed);

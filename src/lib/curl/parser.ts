@@ -13,12 +13,17 @@
  *   unsupported-flag warnings keep their order.
  */
 import { powershellWebRequestArgs } from "@/lib/curl/powershell";
-import { tokenizeCurl } from "@/lib/curl/tokenizer";
+import { extractPathParameters } from "@/lib/curl/pathParams";
+import { commandText, firstWord } from "@/lib/curl/commands";
+import { describeUnclosedQuote } from "@/lib/curl/unclosedQuote";
+import { TokenizeError, tokenizeCurl } from "@/lib/curl/tokenizer";
 import { FORM_MODIFIERS, readFormWord } from "@/lib/curl/formField";
 import { parseQuery, putKey, quote, splitUrl, splitUserinfo, unquote } from "@/lib/curl/url";
 import type { ParsedCurl } from "@/types/curl";
 
-export type CurlParseErrorCode = "EMPTY_COMMAND" | "TOKENIZATION_ERROR" | "MISSING_URL" | "INVALID_URL" | "PARSER_ERROR";
+export { extractPathParameters };
+
+export type CurlParseErrorCode = "EMPTY_COMMAND" | "NOT_CURL" | "TOKENIZATION_ERROR" | "MISSING_URL" | "INVALID_URL" | "PARSER_ERROR";
 
 export class CurlParseError extends Error {
   readonly code: CurlParseErrorCode;
@@ -114,22 +119,6 @@ export function detectContentType(data: string, headers: Record<string, string>)
   if (stripped.startsWith("{") || stripped.startsWith("[")) return "application/json";
   if (data.includes("=") && data.includes("&")) return "application/x-www-form-urlencoded";
   return null;
-}
-
-// A :param fills a whole segment; a colon inside one (/models/gemini:generateContent, urn:li:person) is literal.
-const PATH_PARAM_PATTERNS = [/\{([^}]+)\}/g, /(?<=\/):([a-zA-Z_][a-zA-Z0-9_]*)(?=\/|$)/g, /<([^>]+)>/g];
-
-/** Finds {param}, :param and <param> path parameters; the template writes them all as {param}. */
-export function extractPathParameters(given: string): { template: string; params: string[] } {
-  const params = new Set<string>();
-  // Postman writes {{userId}}, and {{$guid}} for its own values.
-  const path = given.replace(/\{\{\s*\$?([^{}]+?)\s*\}\}/g, "{$1}");
-  let template = path;
-  for (const pattern of PATH_PARAM_PATTERNS) {
-    for (const m of path.matchAll(pattern)) params.add(m[1]!);
-    template = template.replace(pattern, (_m, name: string) => `{${name}}`);
-  }
-  return { template, params: [...params] };
 }
 
 /** Case-insensitive header list that keeps the first spelling of each name. */
@@ -240,7 +229,9 @@ function tokenize(cmd: string): { args: string[]; ignored: string[] } {
     if (ps) return ps;
     return { args: tokenizeCurl(cmd), ignored: [] };
   } catch (error) {
-    throw new CurlParseError("TOKENIZATION_ERROR", "Failed to tokenize cURL command", [
+    const message =
+      error instanceof TokenizeError ? describeUnclosedQuote(cmd) : "The cURL command could not be read";
+    throw new CurlParseError("TOKENIZATION_ERROR", message, [
       `Error: ${error instanceof Error ? error.message : String(error)}`,
       "Check for unmatched quotes or invalid escape sequences",
     ]);
@@ -248,9 +239,20 @@ function tokenize(cmd: string): { args: string[]; ignored: string[] } {
 }
 
 function parse(command: string): ParsedCurl {
-  const cmd = command.trim();
-  if (!cmd) {
+  const text = command.trim();
+  if (!text) {
     throw new CurlParseError("EMPTY_COMMAND", "The cURL command is empty", ["Please provide a valid cURL command"]);
+  }
+  const cmd = commandText(text);
+  if (cmd === null) {
+    const word = firstWord(text);
+    throw new CurlParseError(
+      "NOT_CURL",
+      word && word.toLowerCase() !== "curl"
+        ? `This starts with "${word}", not curl. Paste a command that starts with curl.`
+        : "This is not a cURL command. Paste a command that starts with curl.",
+      ["Commands of other programs, such as wget or httpie, are not read"]
+    );
   }
   const { args, ignored } = tokenize(cmd);
 

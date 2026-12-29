@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { placePath } from "@/lib/design/places";
 import { personalValues, replacePersonal, replacePersonalIn } from "@/lib/design/personal";
 import { named, type WorkspaceDoc } from "@/lib/hooks/useWorkspace";
+import { useTargetChoice } from "@/lib/codegen/targetChoice";
 import { suiteSecrets } from "@/lib/design/settings";
 import { writeSuiteFile } from "@/lib/design/suiteFile";
 import { suiteFileName } from "@/lib/codegen/suite/fileName";
@@ -38,6 +39,7 @@ export default function SaveSuiteDialog({
 }) {
   const { workspace } = useWorkspaceApi()!;
   const { items, suite, change } = workspace;
+  const target = useTargetChoice();
   const [name, setName] = useState(suite.name);
   const [keep, setKeep] = useState<ReadonlySet<string>>(new Set());
   const secrets = useMemo(() => suiteSecrets(items), [items]);
@@ -76,7 +78,7 @@ export default function SaveSuiteDialog({
     const file = suiteFileName(next.suite.name);
     downloadTextFile(
       newer ? file.replace(".curlcraft", "-copy.curlcraft") : file,
-      writeSuiteFile(next.items, next.suite, settings)
+      writeSuiteFile(next.items, next.suite, settings && { ...settings, target })
     );
     onSaved(changed ? next : workspace.doc);
     toast.success(`Saved ${file}`);

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ParsedCurl } from "@/types/curl";
 import type { ParsedCurlEntry } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
 import { deepEqual } from "@/lib/utils/deepEqual";
-import { useWorkspace, type WorkspaceDoc } from "./useWorkspace";
+import { named, useWorkspace, type WorkspaceDoc } from "./useWorkspace";
 
 /** The working copy is written this long after the last change. */
 export const SAVE_DELAY_MS = 500;
@@ -23,6 +24,39 @@ const sameDoc = (a: WorkspaceDoc, b: WorkspaceDoc): boolean =>
       );
     }) &&
     deepEqual(a.suite, b.suite));
+
+/** The suite with the values that are typed in an open box and not saved there yet. */
+export function withDrafts(
+  doc: WorkspaceDoc,
+  drafts: ReadonlyMap<string, ParsedCurl>
+): WorkspaceDoc {
+  if (!doc.items.some((i) => drafts.has(i.id))) return doc;
+  return {
+    ...doc,
+    items: doc.items.map((item, i) =>
+      drafts.has(item.id) ? named({ ...item, parsed: drafts.get(item.id)! }, i) : item
+    ),
+  };
+}
+
+/** What code is made of and what is saved: a value typed but not saved is never left out of it in silence. */
+export function useDrafts(doc: WorkspaceDoc) {
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, ParsedCurl>>(new Map());
+  /** A request as its open boxes have it, or null when nothing in it is typed and unsaved. */
+  const setDraft = useCallback(
+    (id: string, parsed: ParsedCurl | null) =>
+      setDrafts((prev) => {
+        if ((prev.get(id) ?? null) === parsed) return prev;
+        const next = new Map(prev);
+        if (parsed) next.set(id, parsed);
+        else next.delete(id);
+        return next;
+      }),
+    []
+  );
+  const drafted = useMemo(() => withDrafts(doc, drafts), [doc, drafts]);
+  return { drafted, setDraft };
+}
 
 /**
  * What the two editor pages share: the suite, its Generate settings, whether something in it is unsaved, and the
@@ -46,9 +80,10 @@ export function useWorkspacePage(
   /** A field holds typed text that is not in the request yet. */
   const [pending, setPending] = useState(false);
   const dirty = pending || !sameDoc(doc, saved);
+  const { drafted, setDraft } = useDrafts(doc);
 
-  const latest = useRef({ save, copy: { ...doc, selectedId, settings } });
-  latest.current = { save, copy: { ...doc, selectedId, settings } };
+  const latest = useRef({ save, copy: { ...drafted, selectedId, settings } });
+  latest.current = { save, copy: { ...drafted, selectedId, settings } };
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const first = useRef(true);
   useEffect(() => {
@@ -69,8 +104,8 @@ export function useWorkspacePage(
       clearTimeout(timer.current);
       window.removeEventListener("pagehide", write);
     };
-  }, [doc, selectedId, settings]);
+  }, [drafted, selectedId, settings]);
 
   const markSaved = useCallback((next: WorkspaceDoc) => setSaved(next), []);
-  return { workspace, settings, setSettings, dirty, setPending, markSaved };
+  return { workspace, settings, setSettings, dirty, setPending, setDraft, drafted, markSaved };
 }

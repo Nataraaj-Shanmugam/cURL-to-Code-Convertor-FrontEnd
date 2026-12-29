@@ -4,6 +4,7 @@
  */
 import type { ParsedCurl } from "@/types/curl";
 import { generateResponse } from "@/lib/codegen";
+import { defaultStatusForMethod } from "@/lib/utils/codegenValidation";
 import { detectDataFormat } from "@/lib/utils/dataFormatDetector";
 import {
   DEFAULT_FORM,
@@ -25,9 +26,10 @@ import {
 } from "@/lib/design/generateSettings";
 import type { PreviewSettings } from "./previewSettings";
 
-/** The dialog's form with the preview's choices. */
-export const previewForm = (settings: PreviewSettings): CodeGenForm => ({
+/** The dialog's form with the preview's choices, and the status it expects of the request's method. */
+export const previewForm = (settings: PreviewSettings, method?: string): CodeGenForm => ({
   ...DEFAULT_FORM,
+  statusCode: defaultStatusForMethod(method),
   option: "full",
   target: settings.target,
   secretsAsEnv: settings.secretsAsEnv,
@@ -42,7 +44,7 @@ export async function generatePreview(
   if (of && isDesigned(parsed)) return designedPreview(parsed, settings, of);
   const { name, status } = parsed.test_design ?? {};
   const form = {
-    ...previewForm(settings),
+    ...previewForm(settings, parsed.method),
     ...(name && { methodName: methodNameOf(parsed, 0) }),
     ...(status?.length && { statusCode: String(status[0]) }),
   };

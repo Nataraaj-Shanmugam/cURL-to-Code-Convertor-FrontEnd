@@ -11,7 +11,7 @@ import {
 } from "@/lib/design/generateSettings";
 import type { SuiteSettings } from "@/lib/codegen/suite";
 import { uniqueName } from "@/lib/hooks/useBatchEditor";
-import { loadCodegenChoices, saveCodegenChoices } from "@/lib/utils/codegenChoices";
+import { setTargetChoice, useTargetChoice } from "@/lib/codegen/targetChoice";
 import SetupChoice from "./SetupChoice";
 import SuiteGenerateDialog from "./SuiteGenerateDialog";
 import { useWorkspaceApi } from "./WorkspaceContext";
@@ -42,20 +42,22 @@ export default function GenerateDialog({
   const alone = only !== undefined || all.length === 1;
   // One request out of many keeps its own choices, so the suite's stay as they were.
   const partial = only !== undefined && all.length > 1;
-  const [settings, setSettings] = useState<SuiteSettings>(() => {
+  // One language for the whole app: the live code shows the same.
+  const target = useTargetChoice();
+  const [own, setSettings] = useState<SuiteSettings>(() => {
     const base = {
       ...DEFAULT_SUITE_SETTINGS,
-      target: loadCodegenChoices().target,
       setup: alone ? ("single" as const) : DEFAULT_SUITE_SETTINGS.setup,
     };
     const read = readSettings(saved, base);
     return partial ? { ...read, setup: "single" } : read;
   });
+  const settings = useMemo<SuiteSettings>(() => ({ ...own, target }), [own, target]);
   const update = (patch: Partial<SuiteSettings>) => {
     const next = { ...settings, ...patch };
     setSettings(next);
     if (!partial) onSettings(next as unknown as Record<string, unknown>);
-    if (patch.target) saveCodegenChoices({ target: patch.target });
+    if (patch.target) setTargetChoice(patch.target);
   };
 
   const items = useMemo(

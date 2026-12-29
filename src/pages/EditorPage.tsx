@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Clock, Terminal } from "lucide-react";
+import { clearPlaygroundDraft } from "@/lib/utils/playgroundDraft";
 import UnsavedChangesDialog from "@/components/features/curl/UnsavedChangesDialog";
 import EmptySuite from "@/components/features/workspace/EmptySuite";
 import EditorSkeleton from "@/components/features/workspace/EditorSkeleton";
@@ -126,7 +127,7 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
     const { parsed, originalCurl = "", id, more = [], suite, selectedId, settings } = snapshot;
     return { items: [{ id, parsed, originalCurl }, ...more], suite, selectedId, settings };
   });
-  const { workspace, settings, setSettings, dirty, setPending, markSaved } = useWorkspacePage(
+  const { workspace, settings, setSettings, dirty, setPending, setDraft, drafted, markSaved } = useWorkspacePage(
     initial,
     save
   );
@@ -155,6 +156,7 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
 
   const handleClearSaved = () => {
     clearEditorRestore();
+    clearPlaygroundDraft();
     setSavedCopy("cleared");
   };
 
@@ -196,6 +198,8 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
         onBack={handleBack}
         onActivity={noteActivity}
         onPendingChange={setPending}
+        drafted={drafted}
+        onDraft={setDraft}
         onSaved={markSaved}
       />
       <UnsavedChangesDialog open={isBlocked} onStay={handleStay} onLeave={handleLeave} />

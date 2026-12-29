@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
+import { forgetAllLiveRequests } from "@/lib/utils/liveRequestStore";
 
 // Mock window.matchMedia (required by next-themes)
 Object.defineProperty(window, "matchMedia", {
@@ -73,4 +74,6 @@ afterEach(() => {
   cleanup();
   // Remembered choices (the dialog's generation type, the live code's language) must not carry into the next test.
   window.localStorage.clear();
+  // Nor what is kept in memory for Back: the Playground's boxes, the last edited request.
+  forgetAllLiveRequests();
 });

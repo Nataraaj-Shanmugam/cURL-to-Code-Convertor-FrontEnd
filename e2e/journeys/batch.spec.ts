@@ -242,4 +242,23 @@ test.describe("Batch journeys", () => {
     await page.getByRole("button", { name: "Reveal value of Authorization" }).click();
     await expect(page.getByTestId("batch-editor-panel")).toContainText(TOKEN);
   });
+
+  test("BAT-29 the page has one scrollbar, and the request list stays in view beside a long request", async ({
+    mockPage: page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 700 });
+    await openBatch(page, [USERS, ORDERS]);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const scrollers = await page
+      .getByTestId("batch-editor-panel")
+      .evaluate((el) =>
+        [el, ...el.querySelectorAll("*")].filter(
+          (e) =>
+            /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1
+        ).length
+      );
+    expect(scrollers).toBe(0);
+    await expect(page.getByRole("button", { name: "Generate All", exact: true })).toBeInViewport();
+    await expect(requests(page)).toBeInViewport();
+  });
 });

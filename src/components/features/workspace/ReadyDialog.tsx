@@ -10,30 +10,23 @@ import {
 } from "@/components/ui/dialog";
 import {
   COMMANDS,
-  DEFAULT_SUITE_SETTINGS,
   included,
-  readSettings,
 } from "@/lib/design/generateSettings";
 import { readyList, readySummary } from "@/lib/design/ready";
 import { suiteSecrets, suiteSettings } from "@/lib/design/settings";
-import { loadCodegenChoices } from "@/lib/utils/codegenChoices";
+import { useTargetChoice } from "@/lib/codegen/targetChoice";
 import ReadyLines from "./ReadyLines";
 import { useWorkspaceApi } from "./WorkspaceContext";
 
 /** What is still needed before the tests run, without generating them. */
 export default function ReadyDialog({
   onOpenChange,
-  settings,
 }: {
   onOpenChange: (open: boolean) => void;
-  settings: Record<string, unknown> | null;
 }) {
   const { workspace, goTo } = useWorkspaceApi()!;
   const { items, suite } = workspace;
-  const { target } = readSettings(settings, {
-    ...DEFAULT_SUITE_SETTINGS,
-    target: loadCodegenChoices().target,
-  });
+  const target = useTargetChoice();
   const { lines, needs } = useMemo(() => {
     const list = included(items);
     const names = [

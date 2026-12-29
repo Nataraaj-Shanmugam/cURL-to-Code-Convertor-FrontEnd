@@ -35,8 +35,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useParsedCurlEditor, VALID_SECTIONS } from "@/lib/hooks/useParsedCurlEditor";
+import { SECTION_KEYS } from "@/lib/hooks/useSectionManager";
+import { fieldLabel } from "@/lib/utils/fieldLabels";
 import {
-  Edit2,
   Trash2,
   Save,
   Download,
@@ -70,14 +71,13 @@ import RequestPreviewDialog from "./RequestPreviewDialog";
 import DiffViewDialog from "./DiffViewDialog";
 import { SPLIT_PANE_QUERY, useMediaQuery } from "@/lib/hooks/useMediaQuery";
 import ExportJsonDialog from "./ExportJsonDialog";
-import { MaskedText } from "./editor/SecretValue";
 import {
   MASK,
   REDACTED_PLACEHOLDER,
   countRedactions,
-  redactBodyString,
   redactCurlForRequest,
   countVisibleRedactions,
+  redactParsedCurl,
 } from "@/lib/utils/redaction";
 import type { ParsedCurl } from "@/types/curl";
 import {
@@ -88,17 +88,18 @@ import {
 } from "./editor/EditorContext";
 import SectionRenderer from "./editor/SectionRenderer";
 import { BodyChildList } from "./editor/BodyFieldNode";
+import BodyTextField from "./editor/BodyTextField";
+import RequestWarnings from "./editor/RequestWarnings";
 import RawBodyView from "./editor/RawBodyView";
 import OriginalRequestHeader, { type PersistenceNote } from "./editor/OriginalRequestHeader";
 import { isHugeBody } from "@/lib/utils/bodySize";
-import { chosenSecrets, chosenSecretValues, hideInOriginal, maskValues } from "@/lib/design/setValue";
+import { chosenSecrets, chosenSecretValues, hideInOriginal } from "@/lib/design/setValue";
 import { toRetype } from "@/lib/design/secretNames";
 import { placeOfPath } from "@/lib/design/sources";
 import type { EditorControl } from "@/lib/hooks/useEditorState";
 import { useWorkspaceApi, type EditorTab } from "@/components/features/workspace/WorkspaceContext";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMountedWhileOpen } from "@/lib/hooks/useMountedWhileOpen";
-import { ROW_ACTIONS_VISIBILITY } from "./editor/rowActions";
 import { isBlockedByModal, isTextEntryTarget } from "@/lib/utils/shortcuts";
 
 // Loaded on wide screens only, where the live code is shown.
@@ -109,6 +110,17 @@ const CodeGenerationDialog = lazy(() => import("./CodeGenerationDialog"));
 const CasesTab = lazy(() => import("@/components/features/workspace/CasesTab"));
 const ChecksTab = lazy(() => import("@/components/features/workspace/ChecksTab"));
 const RequestExtras = lazy(() => import("@/components/features/workspace/RequestExtras"));
+
+/** A value typed but not saved yet is reported to the owner this long after the last key. */
+const PENDING_REPORT_MS = 200;
+
+/** The example shown in Add Entry's key box, by section. */
+const ENTRY_EXAMPLE: Record<string, string> = {
+  headers: "Authorization",
+  query_params: "page",
+  cookies: "session_id",
+  form_data: "username",
+};
 
 interface ParsedCurlEditorProps {
   initialData: ParsedCurl;
@@ -141,8 +153,8 @@ interface ParsedCurlEditorProps {
   /** Which of Request, Data cases and Checks is shown; only in a suite. */
   tab?: EditorTab;
   onTabChange?: (tab: EditorTab) => void;
-  /** The live code scrolls inside the suite's panel instead of with the page. */
-  previewInPanel?: boolean;
+  /** The batch editor's main action is Generate All, so there this editor's Generate Code is not a second one. */
+  quietGenerate?: boolean;
   /** The suite's own Generate dialog, in place of the one for a request on its own. */
   renderGenerate?: (props: {
     open: boolean;
@@ -180,7 +192,7 @@ function ParsedCurlEditor({
   itemId,
   tab = "request",
   onTabChange,
-  previewInPanel,
+  quietGenerate = false,
   renderGenerate,
 }: ParsedCurlEditorProps) {
   const wide = useMediaQuery(SPLIT_PANE_QUERY);
@@ -188,6 +200,7 @@ function ParsedCurlEditor({
   const sectionLevel = useSectionHeadingLevel();
   const {
     parsed,
+    parsedWithEdits,
     setParsed,
     originalParsed,
     isDirty,
@@ -223,6 +236,8 @@ function ParsedCurlEditor({
     deleteSection,
     toggleSelect,
     toggleEdit,
+    cancelEdit,
+    addBody,
     deleteSelected,
     deleteSingle,
     handleEditChange,
@@ -239,6 +254,9 @@ function ParsedCurlEditor({
   } = useParsedCurlEditor(initialData, control);
   const suite = useWorkspaceApi();
 
+  const entryKeys = SECTION_KEYS[addDialogSection];
+  const [newBody, setNewBody] = useState("");
+
   const [showCodeDialog, setShowCodeDialog] = useState(false);
   const [showPreviewDialog, setShowPreviewDialog] = useState(false);
   const [showDiffDialog, setShowDiffDialog] = useState(false);
@@ -251,7 +269,8 @@ function ParsedCurlEditor({
   // for secrets each time even when closed. On reopen it sees the latest request (and drops a
   // result generated from an older one, as before).
   const codegenParsedRef = useRef<ParsedCurl | null>(null);
-  if (showCodeDialog || codegenParsedRef.current === null) codegenParsedRef.current = parsed;
+  if (showCodeDialog || codegenParsedRef.current === null)
+    codegenParsedRef.current = parsedWithEdits;
   const previewMounted = useMountedWhileOpen(showPreviewDialog);
   const diffMounted = useMountedWhileOpen(showDiffDialog);
   const exportMounted = useMountedWhileOpen(showExportDialog);
@@ -290,10 +309,16 @@ function ParsedCurlEditor({
   onChangeRef.current = onChange;
   const lastReportedRef = useRef(parsed);
   useEffect(() => {
-    if (parsed === lastReportedRef.current) return;
-    lastReportedRef.current = parsed;
-    onChangeRef.current?.(parsed);
-  }, [parsed]);
+    if (parsedWithEdits === lastReportedRef.current) return;
+    const report = () => {
+      lastReportedRef.current = parsedWithEdits;
+      onChangeRef.current?.(parsedWithEdits);
+    };
+    if (parsedWithEdits === parsed) return report();
+    // A value still being typed: told once the typing pauses, not on every key.
+    const timer = setTimeout(report, PENDING_REPORT_MS);
+    return () => clearTimeout(timer);
+  }, [parsed, parsedWithEdits]);
 
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
@@ -328,7 +353,7 @@ function ParsedCurlEditor({
 
   const handleSave = () => {
     if (onSave) {
-      onSave(parsed);
+      onSave(parsedWithEdits);
       notifySaved();
     }
   };
@@ -355,7 +380,11 @@ function ParsedCurlEditor({
     const fixedSections = ["method", "url", "base_url", "endpoint", "path_template"];
     const parsedRecord = parsed as unknown as Record<string, unknown>;
     const requestData: Record<string, unknown> = {};
+    // The address is shown once: as its parts, which is what the code is made of. The whole URL is a row only
+    // where the parts are missing.
+    const hasParts = !!parsed.base_url && !!parsed.endpoint;
     fixedSections.forEach((key) => {
+      if (key === "url" && hasParts) return;
       const value = parsedRecord[key];
       if (value !== undefined && value !== null && value !== "") requestData[key] = value;
     });
@@ -367,6 +396,7 @@ function ParsedCurlEditor({
     const skipKeys = [
       ...fixedSections,
       "data",
+      "warnings",
       "raw_data",
       "data_raw",
       "data_type",
@@ -455,6 +485,7 @@ function ParsedCurlEditor({
   const latest = {
     toggleSelect,
     toggleEdit,
+    cancelEdit,
     handleEditChange,
     deleteSingle,
     toggleBodyCollapse,
@@ -474,6 +505,7 @@ function ParsedCurlEditor({
       store,
       toggleSelect: (path) => latestRef.current.toggleSelect(path),
       toggleEdit: (path, value) => void latestRef.current.toggleEdit(path, value),
+      cancelEdit: (path) => latestRef.current.cancelEdit(path),
       handleEditChange: (path, value) => latestRef.current.handleEditChange(path, value),
       deleteSingle: (path) => latestRef.current.deleteSingle(path),
       toggleBodyCollapse: (path) => latestRef.current.toggleBodyCollapse(path),
@@ -532,6 +564,11 @@ function ParsedCurlEditor({
     [originalCurl, initialData, chosenKey]
   );
   const originalHasSecret = Boolean(originalCurl) && maskedOriginal !== originalCurl;
+  // Whether the saved copy leaves something out that a reload would ask for again.
+  const savedWithoutSecrets = useMemo(
+    () => !!persistence && countVisibleRedactions(redactParsedCurl(initialData)) > 0,
+    [persistence, initialData]
+  );
 
   if (!parsed || Object.keys(parsed).length === 0) {
     return (
@@ -562,6 +599,7 @@ function ParsedCurlEditor({
           originalHasSecret={originalHasSecret}
           maskedOriginal={maskedOriginal}
           persistence={persistence}
+          savedWithoutSecrets={savedWithoutSecrets}
           onCopy={() =>
             void copyToClipboard(
               originalHasSecret
@@ -596,6 +634,8 @@ function ParsedCurlEditor({
             variables, so code can be generated as it is.
           </Alert>
         )}
+
+        <RequestWarnings parsed={parsed} />
 
         {/* Toolbar */}
         <div className="flex items-center justify-between flex-wrap gap-3 px-3 py-2 rounded-lg border bg-muted/30">
@@ -682,6 +722,7 @@ function ParsedCurlEditor({
             <Button
               onClick={() => setShowCodeDialog(true)}
               size="sm"
+              variant={quietGenerate ? "outline" : "default"}
               className="gap-1.5"
               disabled={redactedCount > 0}
               aria-describedby={redactedCount > 0 ? redactedNoticeId : undefined}
@@ -802,7 +843,7 @@ function ParsedCurlEditor({
             <CodeGenerationDialog
               open={showCodeDialog}
               onOpenChange={setShowCodeDialog}
-              parsedData={codegenParsedRef.current ?? parsed}
+              parsedData={codegenParsedRef.current ?? parsedWithEdits}
             />
           </Suspense>
         )}
@@ -818,7 +859,7 @@ function ParsedCurlEditor({
           <RequestPreviewDialog
             open={showPreviewDialog}
             onOpenChange={setShowPreviewDialog}
-            parsedData={parsed}
+            parsedData={parsedWithEdits}
           />
         )}
 
@@ -827,7 +868,7 @@ function ParsedCurlEditor({
           <ExportJsonDialog
             open={showExportDialog}
             onOpenChange={setShowExportDialog}
-            parsedData={parsed}
+            parsedData={parsedWithEdits}
           />
         )}
 
@@ -887,7 +928,14 @@ function ParsedCurlEditor({
                 Enter the details of the entry to add to this section.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-4">
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                // Replacing a value takes a press on Replace; Enter alone does not do it.
+                if (duplicateKey === null) saveNewEntry();
+              }}
+            >
               <div>
                 <label htmlFor="add-entry-key" className="text-sm font-medium mb-2 block">
                   {addDialogSection === "flags" || addDialogSection === "ssl_config"
@@ -898,12 +946,26 @@ function ParsedCurlEditor({
                   id="add-entry-key"
                   value={newKey}
                   onChange={(e) => setNewKey(e.target.value)}
-                  placeholder={
-                    addDialogSection === "flags" || addDialogSection === "ssl_config"
-                      ? "e.g., insecure"
-                      : "e.g., Authorization"
-                  }
+                  autoComplete="off"
+                  list={entryKeys ? "add-entry-keys" : undefined}
+                  placeholder={`e.g., ${
+                    entryKeys?.[0] ?? (addDialogSection === "flags" ? "insecure" : ENTRY_EXAMPLE[addDialogSection] ?? "name")
+                  }`}
                 />
+                {entryKeys && (
+                  <>
+                    <datalist id="add-entry-keys">
+                      {entryKeys.map((key) => (
+                        <option key={key} value={key}>
+                          {fieldLabel(key)}
+                        </option>
+                      ))}
+                    </datalist>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Used by the generated code: {entryKeys.join(", ")}
+                    </p>
+                  </>
+                )}
               </div>
               {addDialogSection !== "flags" && addDialogSection !== "ssl_config" && (
                 <div>
@@ -934,22 +996,26 @@ function ParsedCurlEditor({
                 </p>
               )}
               <DialogFooter>
-                <Button variant="outline" onClick={() => setShowAddDialog(false)}>
+                <Button type="button" variant="outline" onClick={() => setShowAddDialog(false)}>
                   Cancel
                 </Button>
                 {duplicateKey !== null ? (
-                  <Button variant="destructive" onClick={() => saveNewEntry({ overwrite: true })}>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => saveNewEntry({ overwrite: true })}
+                  >
                     Replace
                   </Button>
                 ) : (
-                  <Button onClick={() => saveNewEntry()} disabled={!newKey.trim()}>
+                  <Button type="submit" disabled={!newKey.trim()}>
                     {addDialogSection === "flags" || addDialogSection === "ssl_config"
                       ? "Add Flag"
                       : "Add Entry"}
                   </Button>
                 )}
               </DialogFooter>
-            </div>
+            </form>
           </DialogContent>
         </Dialog>
 
@@ -980,11 +1046,34 @@ function ParsedCurlEditor({
                   </SelectContent>
                 </Select>
               </div>
+              {newSectionName === "data" && (
+                <div>
+                  <label htmlFor="add-section-body" className="text-sm font-medium mb-2 block">
+                    Body
+                  </label>
+                  <Textarea
+                    id="add-section-body"
+                    value={newBody}
+                    onChange={(e) => setNewBody(e.target.value)}
+                    placeholder='{"name": "John"}'
+                    spellCheck={false}
+                    className="min-h-[120px] font-mono text-xs"
+                  />
+                </div>
+              )}
               <DialogFooter>
                 <Button variant="outline" onClick={() => setShowNewSectionDialog(false)}>
                   Cancel
                 </Button>
-                <Button onClick={saveNewSection} disabled={!newSectionName}>
+                <Button
+                  onClick={() => {
+                    if (newSectionName !== "data") return saveNewSection();
+                    addBody(newBody);
+                    setShowNewSectionDialog(false);
+                    setNewBody("");
+                  }}
+                  disabled={!newSectionName || (newSectionName === "data" && !newBody.trim())}
+                >
                   Add Section
                 </Button>
               </DialogFooter>
@@ -1121,68 +1210,7 @@ function ParsedCurlEditor({
                                 />
                               </>
                             ) : (
-                              <div className="group">
-                                {editing["data"] ? (
-                                  <div className="space-y-2">
-                                    <Textarea
-                                      value={String(editedValues["data"] ?? parsed.data ?? "")}
-                                      onChange={(e) => handleEditChange("data", e.target.value)}
-                                      className="font-mono text-xs min-h-[120px] resize-y"
-                                    />
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      onClick={() => toggleEdit("data", parsed.data)}
-                                    >
-                                      <Save className="h-3 w-3 mr-1" />
-                                      Save
-                                    </Button>
-                                  </div>
-                                ) : (
-                                  <div className="flex items-start gap-2">
-                                    <div className="flex-1 min-w-0">
-                                      <MaskedText
-                                        label="request body"
-                                        text={
-                                          typeof parsed.data === "string"
-                                            ? parsed.data
-                                            : JSON.stringify(parsed.data, null, 2)
-                                        }
-                                        maskedText={
-                                          typeof parsed.data === "string"
-                                            ? maskValues(
-                                                redactBodyString(parsed.data, { placeholder: MASK }),
-                                                chosenSecretValues(parsed),
-                                                MASK
-                                              )
-                                            : JSON.stringify(parsed.data, null, 2)
-                                        }
-                                        className="text-xs whitespace-pre-wrap break-all"
-                                      />
-                                    </div>
-                                    <div className={`flex gap-1 ${ROW_ACTIONS_VISIBILITY}`}>
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7"
-                                        onClick={() => toggleEdit("data", parsed.data)}
-                                        aria-label="Edit body"
-                                      >
-                                        <Edit2 className="h-3 w-3" />
-                                      </Button>
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                        onClick={() => deleteSingle("data")}
-                                        aria-label="Delete body"
-                                      >
-                                        <Trash2 className="h-3 w-3" />
-                                      </Button>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
+                              <BodyTextField text={String(parsed.data)} />
                             )}
                           </div>
                         </AccordionContent>
@@ -1214,16 +1242,19 @@ function ParsedCurlEditor({
             <Suspense fallback={null}>
               {/* While a dialog is open the preview is inert: it may re-render after the dialog hid the
                   page, and its copy/download buttons would otherwise be reachable behind the dialog. */}
-              <div {...(anyDialogOpen ? { inert: "", "aria-hidden": true } : {})}>
+              {/* As tall as the editor, so the preview, which sticks to the top, stays on screen all the way down. */}
+              <div
+                className="self-stretch"
+                {...(anyDialogOpen ? { inert: "", "aria-hidden": true } : {})}
+              >
                 <LiveCodePreview
-                  parsed={parsed}
+                  parsed={parsedWithEdits}
                   blockedReason={
                     redactedCount > 0
                       ? `Re-enter ${redactedCount} redacted value${redactedCount === 1 ? "" : "s"} to see the code.`
                       : undefined
                   }
                   itemId={itemId}
-                  inPanel={previewInPanel}
                   onHide={() => livePreview?.onOpenChange(false)}
                   onMoreOptions={() => setShowCodeDialog(true)}
                 />

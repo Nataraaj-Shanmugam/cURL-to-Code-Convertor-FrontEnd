@@ -156,21 +156,15 @@ export default function RequestList({
               over === index && dragged && dragged !== item.id ? "ring-2 ring-primary/50" : ""
             }`}
           >
-            <span className="relative flex h-full w-6 shrink-0 items-center justify-center">
+            <span className="flex h-full shrink-0 items-center gap-0.5 pl-0.5">
               <GripVertical
                 aria-hidden="true"
-                className="h-3.5 w-3.5 cursor-grab text-muted-foreground/50 group-focus-within:opacity-0 group-hover:opacity-0"
-                style={ticked.size ? { opacity: 0 } : undefined}
+                className="h-3.5 w-3.5 cursor-grab text-muted-foreground/60"
               />
               <Checkbox
                 checked={ticked.has(item.id)}
                 onClick={(e) => onTick(item.id, e.shiftKey)}
                 aria-label={`Select ${item.name}`}
-                className={`absolute ${
-                  ticked.size
-                    ? ""
-                    : "opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-                }`}
               />
             </span>
             {renaming === item.id ? (
@@ -249,7 +243,7 @@ export default function RequestList({
                 <button
                   type="button"
                   aria-label={`Actions for ${item.name}`}
-                  className="inline-flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100 md:opacity-0 [@media(hover:none)]:opacity-100"
+                  className="inline-flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                 </button>

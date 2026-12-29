@@ -9,6 +9,8 @@ import { generateResponse } from "@/lib/codegen";
 import { TARGETS, targetInfo, usesJavaFramework, type TargetId } from "@/lib/codegen/targets/info";
 import type { ParsedCurl } from "@/types/curl";
 import FeedbackDialog from "@/components/features/feedback/FeedbackDialog";
+import { setTargetChoice, useTargetChoice } from "@/lib/codegen/targetChoice";
+import { defaultStatusForMethod } from "@/lib/utils/codegenValidation";
 import { collectSecretValues, countVisibleRedactions } from "@/lib/utils/redaction";
 import { loadCodegenChoices, saveCodegenChoices } from "@/lib/utils/codegenChoices";
 import { detectDataFormat } from "@/lib/utils/dataFormatDetector";
@@ -16,6 +18,7 @@ import {
   ADVANCED_FIELDS,
   DEFAULT_FORM,
   buildGenerateConfig,
+  defaultArtifactId,
   effectiveOption,
   generateForTarget,
   isNonBodyMethod,
@@ -76,12 +79,20 @@ function CodeGenerationDialogInner({
   lead,
 }: CodeGenerationDialogProps) {
   // Opens on the last generation type and language picked (a full REST Assured class the first time).
-  const [form, setForm] = useState<CodeGenForm>(() => ({
+  const [typedForm, setForm] = useState<CodeGenForm>(() => ({
     ...DEFAULT_FORM,
-    ...loadCodegenChoices(),
+    option: loadCodegenChoices().option,
     ...initial,
   }));
   const [touched, setTouched] = useState<ReadonlySet<FormField>>(new Set());
+  const target = useTargetChoice();
+  // The status and the project name follow the request's method and the language until the user types their own.
+  const form: CodeGenForm = {
+    ...typedForm,
+    target,
+    ...(touched.has("statusCode") || initial?.statusCode ? {} : { statusCode: defaultStatusForMethod(parsedData.method) }),
+    ...(touched.has("artifactId") ? {} : { artifactId: defaultArtifactId(target) }),
+  };
   const [attempted, setAttempted] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [focusField, setFocusField] = useState<FormField | null>(null);
@@ -263,9 +274,8 @@ function CodeGenerationDialogInner({
                   className={`${SELECT_CLASS} max-w-sm`}
                   value={form.target}
                   onChange={(e) => {
-                    const target = e.target.value as TargetId;
-                    patchForm({ target });
-                    saveCodegenChoices({ target });
+                    setTargetChoice(e.target.value as TargetId);
+                    setError("");
                   }}
                   aria-describedby="target-description"
                 >
@@ -464,7 +474,7 @@ function CodeGenerationDialogInner({
                           type="number"
                           value={form.statusCode}
                           onChange={(e) => patchForm({ statusCode: e.target.value }, "statusCode")}
-                          placeholder="200"
+                          placeholder={defaultStatusForMethod(parsedData.method)}
                           min="100"
                           max="599"
                           className={`w-32 ${shownErrors.statusCode ? "border-destructive" : ""}`}

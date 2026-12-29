@@ -40,10 +40,15 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 **Playground (`/playground`)**
 - Paste one cURL command and press Parse (or Ctrl/Cmd + Enter). One filled command opens the editor.
   Commands copied as bash, Windows cmd or PowerShell are all understood.
-- Add more command boxes and parse them together. Several commands open the Batch Editor; a command
+- Several commands in one box (the browser's "Copy all as cURL") become one request each; you can also add
+  more command boxes and parse them together. Several commands open the Batch Editor; a command
   that fails does not discard the others, and each failure is shown against its command number.
 - Example commands show under the input while a box is empty (and from the Examples button once every box
   is filled). A pick goes into the box you are working in, and the list stays open.
+- Going back from an editor finds the commands still in their boxes. They are kept in memory only, so a
+  reload starts empty.
+- A missing quote is pointed out by line and option, and a command of another program (`wget`) is turned
+  away.
 - On a parse error, "Report this cURL" opens the feedback form with the redacted command attached.
   The form shows what will be attached before it is sent.
 
@@ -65,10 +70,11 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
 
 **Parsed request editor (`/editor`)**
 - The parsed request is shown as accordion sections: request details, headers, query parameters, cookies,
-  authentication, body, form data, network, SSL/TLS, flags, path parameters and client context. Sections
+  authentication, body, form data, network, SSL/TLS, path parameters and client context. Sections
   with data open by default; missing sections can be added, and sections or entries can be deleted.
-- Click a value to edit it inline. The body is a tree (objects, arrays, primitives) with expand and
-  collapse controls. Large bodies are previewed and rendered on demand.
+- Click the pencil to edit a value: Enter saves (Ctrl/Cmd + Enter in a box of several lines), Esc puts the
+  old value back. The code already uses a value that is typed but not saved. The body is a tree (objects,
+  arrays, primitives) with expand and collapse controls. Large bodies are previewed and rendered on demand.
 - **Undo / redo**: Ctrl/Cmd + Z and Ctrl/Cmd + Y (or Ctrl/Cmd + Shift + Z), outside text fields.
 - **Preview** shows the request as it will be sent.
 - **Changes** lists every edit made since the original parse, as added, removed and modified rows.

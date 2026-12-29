@@ -140,6 +140,12 @@ export const useEditorState = (initialData: ParsedCurl | undefined, control?: Ed
     syncHistoryFlags();
   }, [originalParsed]);
 
+  /** What `setParsed(next)` would store, without storing it: a value typed in an open box, not saved yet. */
+  const settle = useCallback(
+    (next: ParsedCurl) => settleEdit(originalParsed, parsed, next),
+    [originalParsed, parsed],
+  );
+
   const undo = useCallback(() => {
     if (controlRef.current) return controlRef.current.undo();
     if (historyIndexRef.current > 0) {
@@ -196,6 +202,7 @@ export const useEditorState = (initialData: ParsedCurl | undefined, control?: Ed
     parsed,
     isDirty,
     setParsed,
+    settle,
     resetParsed,
     undo,
     redo,

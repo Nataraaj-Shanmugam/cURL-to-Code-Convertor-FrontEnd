@@ -41,6 +41,12 @@ Run everything with `npm run test:coverage` (thresholds: 90% statements, branche
 ## Utilities (`lib/utils`)
 | Feature / rule | Tests |
 |---|---|
+| Playground draft kept in memory for Back | `components/PlaygroundPolish321.test.tsx` |
+| Java syntax colours | `utils/prismJava.test.ts` |
+| Java field names (camel case, unique, Jackson-safe) | `codegen/fieldNames.test.ts` |
+| Several commands in one text, what a command may start with, missing-quote messages | `parsers/curlCommands.test.ts` |
+| One language for every code panel; status and project name defaults | `components/SharedChoices321.test.tsx` |
+| Editing by keyboard, values not saved yet, notes, adding a body | `components/EditorPolish321.test.tsx` |
 | Secret redaction: names, headers, cookies, URLs, bodies, curl strings, free text, parsed sections, JWTs, idempotence | `utils/redaction.test.ts`, `utils/redactionMatrix.test.ts`, `utils/redactionEdges.test.ts` |
 | Field discovery, masking, reveal, counting redactions | `utils/redactionEdges.test.ts` |
 | Editor persistence: redacted session copy, TTL, versioning, legacy migration, blocked storage | `utils/editorStorage.test.ts`, `utils/editorStorageEdges.test.ts` |

@@ -51,7 +51,7 @@ export default function BatchEditorPage() {
       }),
     [failures, opened]
   );
-  const { workspace, settings, setSettings, dirty, setPending, markSaved } = useWorkspacePage(
+  const { workspace, settings, setSettings, dirty, setPending, setDraft, drafted, markSaved } = useWorkspacePage(
     restore,
     save
   );
@@ -90,6 +90,8 @@ export default function BatchEditorPage() {
         loading={<EditorSkeleton />}
         onBack={() => navigate("/playground")}
         onPendingChange={setPending}
+        drafted={drafted}
+        onDraft={setDraft}
         onSaved={markSaved}
       />
       <UnsavedChangesDialog open={isBlocked} onStay={stay} onLeave={leave} />

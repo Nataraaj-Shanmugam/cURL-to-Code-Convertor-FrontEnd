@@ -1,3 +1,6 @@
+import { isTargetId } from "@/lib/codegen/targets/info";
+import { setTargetChoice } from "@/lib/codegen/targetChoice";
+import { useDrafts } from "@/lib/hooks/useWorkspacePage";
 /** The workspace on its own, with what it holds within reach of the test. */
 import { useState } from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -37,6 +40,8 @@ export async function openWorkspace(
   suite?: SuiteDesign,
   options: { settings?: Record<string, unknown> } = {}
 ): Promise<World> {
+  const chosen = options.settings?.target;
+  if (isTargetId(chosen)) setTargetChoice(chosen);
   let state!: State;
   let settings: Record<string, unknown> | null = options.settings ?? null;
   const saved = vi.fn();
@@ -52,6 +57,7 @@ export async function openWorkspace(
       suite,
     });
     const [now, setNow] = useState(settings);
+    const { drafted, setDraft } = useDrafts(workspace.doc);
     state = workspace;
     settings = now;
     return (
@@ -62,6 +68,8 @@ export async function openWorkspace(
         loading={<p>Loading</p>}
         onBack={() => {}}
         onPendingChange={() => {}}
+        drafted={drafted}
+        onDraft={setDraft}
         onSaved={saved}
       />
     );

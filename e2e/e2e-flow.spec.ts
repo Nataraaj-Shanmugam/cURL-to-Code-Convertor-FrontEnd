@@ -71,7 +71,7 @@ test.describe("E2E: Complete User Journeys", () => {
     await page.goto("/playground");
 
     // Step 2: Click an example cURL
-    await page.getByRole("button", { name: /POST with JSON Body$/ }).click();
+    await page.getByRole("button", { name: /JSON body$/ }).click();
     const textarea = page.locator("textarea");
     await expect(textarea).not.toHaveValue("");
 
@@ -155,7 +155,7 @@ test.describe("E2E: Complete User Journeys", () => {
     await page.goto("/playground");
 
     // Step 1: Enter invalid cURL
-    await page.locator("textarea").fill("invalid-curl-garbage");
+    await page.locator("textarea").fill("curl invalid-garbage");
     await page.getByRole("button", { name: /Parse cURL/i }).click();
 
     // Step 2: Error shown

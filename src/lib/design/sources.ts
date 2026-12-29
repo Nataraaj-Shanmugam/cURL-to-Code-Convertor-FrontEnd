@@ -307,7 +307,8 @@ export const setPathValue = (parsed: ParsedCurl, name: string, value: string): P
  */
 export function syncPath(before: ParsedCurl, after: ParsedCurl): ParsedCurl {
   const template = after.path_template;
-  if (!template) return after;
+  // A whole address typed as the endpoint is split into its parts first.
+  if (!template || /^https?:\/\//i.test(after.endpoint ?? "")) return after;
   const values = after.test_design?.pathValues;
   if (after.endpoint !== before.endpoint && template === before.path_template) {
     const own = template.split("/");

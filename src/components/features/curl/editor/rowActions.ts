@@ -1,7 +1,8 @@
 /**
- * Visibility of a row's Edit / Delete buttons (the row carries `group`): shown on hover, while
- * anything in the row has keyboard focus (so a focused button is never invisible), and always on
- * devices without hover (touch).
+ * A row's Edit / Delete buttons: always on screen, in the muted text colour so a column of them stays quiet. They
+ * used to show on hover only, so nothing told the user that a value can be edited. Delete turns red when it is
+ * pointed at or focused.
  */
-export const ROW_ACTIONS_VISIBILITY =
-  "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100";
+export const ROW_ACTION = "text-muted-foreground hover:text-foreground";
+export const ROW_DELETE =
+  "text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive";

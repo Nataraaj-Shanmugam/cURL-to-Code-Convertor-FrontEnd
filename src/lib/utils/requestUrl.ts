@@ -1,4 +1,6 @@
 import type { ParsedCurl } from "@/types/curl";
+import { extractPathParameters } from "@/lib/curl/pathParams";
+import { parseQuery, splitUrl as splitAddress, splitUserinfo, unquote } from "@/lib/curl/url";
 import { buildFullUrl } from "./urlBuilder";
 import { deepEqual } from "./deepEqual";
 
@@ -103,9 +105,63 @@ export const normalizeParsedCurl = (raw: ParsedCurl): ParsedCurl => {
   return out;
 };
 
+/** Credentials written in an address (https://user:pass@host) are the request's sign-in, as the parser reads them. */
+const withCredentials = (request: ParsedCurl, userinfo: string | null | undefined): ParsedCurl => {
+  if (!userinfo) return request;
+  const { user, password } = splitUserinfo(userinfo);
+  return {
+    ...request,
+    auth_config: {
+      ...request.auth_config,
+      user: unquote(user),
+      ...(password === null ? {} : { password: unquote(password) }),
+    },
+  };
+};
+
+/** The request sent to a whole address: read as the parser reads one, credentials included. */
+const withAddress = (request: ParsedCurl, address: string): ParsedCurl => {
+  const parts = splitAddress(address)!;
+  const out: ParsedCurl = {
+    ...request,
+    url: address,
+    base_url: `${parts.scheme}://${parts.host}`,
+    endpoint: parts.path || "/",
+    query_params: parseQuery(parts.query),
+  };
+  return withCredentials(out, parts.userinfo);
+};
+
+/**
+ * The generators write the path from `path_template`, so a new endpoint needs its own: /users/{id} edited to
+ * /members kept being sent to /users. An edit of the template itself is left alone.
+ */
+const withPathParameters = (prev: ParsedCurl, next: ParsedCurl): ParsedCurl => {
+  if (next.endpoint === prev.endpoint || next.path_template !== prev.path_template) return next;
+  if (fillsTemplate(next)) return next;
+  const { template, params } = extractPathParameters(String(next.endpoint ?? ""));
+  const out = { ...next };
+  delete out.path_template;
+  delete out.path_parameters;
+  const { pathValues, ...design } = next.test_design ?? {};
+  const kept = Object.entries(pathValues ?? {}).filter(([name]) => params.includes(name));
+  if (pathValues)
+    out.test_design = { ...design, ...(kept.length && { pathValues: Object.fromEntries(kept) }) };
+  return params.length ? { ...out, path_template: template, path_parameters: params } : out;
+};
+
+/** /users/5 for /users/{id}, where the test keeps 5 as the variable's value: the template still holds. */
+const fillsTemplate = ({ endpoint, path_template: template, test_design }: ParsedCurl): boolean => {
+  if (!template || !Object.keys(test_design?.pathValues ?? {}).length) return false;
+  const own = template.split("/");
+  const typed = String(endpoint ?? "").split(/[?#]/)[0]!.split("/");
+  return own.length === typed.length && own.every((p, i) => /[{}]/.test(p) || p === typed[i]);
+};
+
 /**
  * Called with the state before and after an edit. If the URL was edited, its parts are
- * re-derived; if a part was edited, the URL is rebuilt. A method edit is upper-cased.
+ * re-derived; if a part was edited, the URL is rebuilt. A method edit is upper-cased. The editor shows the parts
+ * only, so its Endpoint box takes a whole address too.
  */
 export const syncRequestUrl = (prev: ParsedCurl, next: ParsedCurl): ParsedCurl => {
   let out = next;
@@ -115,6 +171,20 @@ export const syncRequestUrl = (prev: ParsedCurl, next: ParsedCurl): ParsedCurl =
     if (method !== next.method) out = { ...out, method };
   }
 
+  // A whole address typed or pasted as the endpoint replaces the address: https://other.example.com/things?x=5.
+  const typedEndpoint = String(next.endpoint ?? "").trim();
+  if (next.endpoint !== prev.endpoint && /^https?:\/\/[^/?#\s]/i.test(typedEndpoint))
+    return withPathParameters(prev, withAddress(out, typedEndpoint));
+  // The same in Base URL. A path there is a base like https://host/v1; with a query it is a whole address.
+  const typedBase = String(next.base_url ?? "").trim();
+  if (next.base_url !== prev.base_url && /^https?:\/\/[^/?#\s][^?]*\?/i.test(typedBase))
+    return withPathParameters(prev, withAddress(out, typedBase));
+
+  // https://user:pass@host/v1 as the base: the credentials are the sign-in, the rest stays the base.
+  const userinfo = /^(https?:\/\/)([^/?#\s]*)@/i.exec(typedBase);
+  if (next.base_url !== prev.base_url && userinfo)
+    out = withCredentials({ ...out, base_url: userinfo[1]! + typedBase.slice(userinfo[0].length) }, userinfo[2]);
+
   const urlChanged = next.url !== prev.url;
   const baseOrEndpointChanged = next.base_url !== prev.base_url || next.endpoint !== prev.endpoint;
   const queryChanged = !deepEqual(next.query_params, prev.query_params);
@@ -122,6 +192,11 @@ export const syncRequestUrl = (prev: ParsedCurl, next: ParsedCurl): ParsedCurl =
   if (urlChanged && !baseOrEndpointChanged && !queryChanged) {
     const parts = splitUrl(next.url, prev.base_url);
     if (!parts) return out;
+    // URL escapes the brackets of /users/{id}, which are the template's.
+    const path = String(next.url).trim().split(/[?#]/)[0]!;
+    if (/[{}<>]/.test(path) && !/[{}<>]/.test(parts.endpoint))
+      parts.endpoint = path.replace(/^https?:\/\/[^/]*/i, "") || "/";
+    out = withPathParameters(prev, { ...out, endpoint: parts.endpoint });
     const hadQuery = next.query_params !== undefined || Object.keys(parts.query_params).length > 0;
     return {
       ...out,
@@ -141,5 +216,5 @@ export const syncRequestUrl = (prev: ParsedCurl, next: ParsedCurl): ParsedCurl =
     }
     if (url && url !== next.url) out = { ...out, url };
   }
-  return out;
+  return withPathParameters(prev, out);
 };

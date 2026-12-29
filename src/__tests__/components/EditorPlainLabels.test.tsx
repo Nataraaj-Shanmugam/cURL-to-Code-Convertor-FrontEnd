@@ -25,8 +25,10 @@ describe("editor labels in plain words", () => {
     expect(screen.getByText("Connect timeout (s)")).toBeInTheDocument();
     // The nested group is opened, not shown as JSON.
     expect(pageText()).not.toContain('"basic"');
-    // Base URL is still required.
-    expect(screen.getByRole("checkbox", { name: "Select Base URL for deletion" })).toBeDisabled();
+    // Base URL is still required: nothing to tick or delete.
+    expect(screen.getAllByText("Required").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("checkbox", { name: "Select Base URL for deletion" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete Base URL" })).toBeNull();
   });
 
   it("shows curl's location switch once, as Follow redirects", () => {

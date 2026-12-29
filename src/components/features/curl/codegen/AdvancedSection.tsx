@@ -7,6 +7,7 @@ import RadioCard from "./RadioCard";
 import { getDataFormatDescription, getDataFormatLabel } from "@/lib/utils/dataFormatDetector";
 import {
   JAVA_VERSIONS,
+  defaultArtifactId,
   isPlainJavaTarget,
   isRestAssured,
   needsCoordinates,
@@ -288,7 +289,7 @@ export default function AdvancedSection({
                       {(
                         [
                           ["groupId", "pom-group-id", "Group ID", "com.example"],
-                          ["artifactId", "pom-artifact-id", "Artifact ID", "rest-assured-tests"],
+                          ["artifactId", "pom-artifact-id", "Artifact ID", defaultArtifactId(form.target)],
                           ["version", "pom-version", "Version", "1.0-SNAPSHOT"],
                         ] as const
                       ).map(([field, id, label, placeholder]) => (

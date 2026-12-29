@@ -117,14 +117,14 @@ export function TestsScene() {
           .when().post(&quot;/users&quot;){"\n"}
           .then().log().all(){"\n"}
           {"      "}
-          <span className="text-foreground">.statusCode(200)</span>;
+          <span className="text-foreground">.statusCode(201)</span>;
         </pre>
       </Window>
       <Front className="-bottom-5 right-3 flex items-center gap-2 border-success/40 px-2.5 py-1.5">
         <CheckCircle2 className="h-4 w-4 text-success" />
         <span className={`${MONO} text-foreground`}>createUser</span>
         <span className="rounded bg-success/15 px-1.5 font-mono text-[10px] font-semibold text-success">
-          200 · 142 ms
+          201 · 142 ms
         </span>
       </Front>
     </div>
@@ -177,7 +177,8 @@ export function SecretsScene() {
           <span className="rounded bg-muted px-1 tracking-widest text-foreground">••••••••</span>
           &quot;
         </div>
-        <div className="mt-2 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+        {/* The room below keeps this line clear of the card in front, which covers the window's lower edge. */}
+        <div className="mb-8 mt-2 flex items-center gap-1.5 text-[10px] text-muted-foreground">
           <Lock className="h-3 w-3" /> Token masked, never written into the test
         </div>
       </Window>

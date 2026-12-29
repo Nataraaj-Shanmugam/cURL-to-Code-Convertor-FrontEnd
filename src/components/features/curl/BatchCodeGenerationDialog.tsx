@@ -21,6 +21,7 @@ import {
   type BatchPom,
   type BatchSettings,
 } from "@/lib/codegen/batch";
+import { setTargetChoice, useTargetChoice } from "@/lib/codegen/targetChoice";
 import { isBatchCancelled, runBatch } from "@/lib/codegen/runBatch";
 import ResultPanel from "./codegen/ResultPanel";
 import { SELECT_CLASS } from "./codegen/AdvancedSection";
@@ -91,7 +92,9 @@ function BatchCodeGenerationDialog({
   const [resultLayout, setResultLayout] = useState<BatchLayout>("single");
   // A target other than REST Assured returns its own files; REST Assured's are built from the fields above.
   const [files, setFiles] = useState<ResultFile[] | undefined>(undefined);
-  const [settings, setSettings] = useState<BatchSettings>(DEFAULT_BATCH_SETTINGS);
+  const [ownSettings, setSettings] = useState<BatchSettings>(DEFAULT_BATCH_SETTINGS);
+  const target = useTargetChoice();
+  const settings: BatchSettings = { ...ownSettings, target };
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Set while a batch runs; aborting it stops the batch (Cancel, closing the dialog, leaving the page).
@@ -102,7 +105,6 @@ function BatchCodeGenerationDialog({
   const updateSettings = (patch: Partial<BatchSettings>) =>
     setSettings((prev) => ({ ...prev, ...patch }));
 
-  const target = settings.target;
   const restAssured = target === "java-restassured";
   const javaTarget = targetInfo(target).language === "java";
   const classLabel =
@@ -306,7 +308,7 @@ function BatchCodeGenerationDialog({
                   className={SELECT_CLASS}
                   value={target}
                   aria-describedby="batch-target-description"
-                  onChange={(e) => updateSettings({ target: e.target.value as TargetId })}
+                  onChange={(e) => setTargetChoice(e.target.value as TargetId)}
                 >
                   {TARGETS.map((t) => (
                     <option key={t.id} value={t.id}>

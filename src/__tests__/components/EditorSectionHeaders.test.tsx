@@ -38,10 +38,11 @@ describe('editor section headers (QU-3, QR-23, QU-26, QU-2)', () => {
     expect(screen.getByRole('button', { name: 'Headers' }).className).toMatch(/focus-visible:ring-2.*focus-visible:ring-ring/);
   });
 
-  it('row actions are revealed on focus-within and on touch, not only on hover', () => {
+  it('row actions are always on screen, and only turn red when they are pointed at', () => {
     render(<ParsedCurlEditor initialData={parsed} />);
-    const actions = screen.getByRole('button', { name: 'Edit Content-Type' }).parentElement!;
-    expect(actions.className).toContain('group-focus-within:opacity-100');
-    expect(actions.className).toContain('[@media(hover:none)]:opacity-100');
+    const edit = screen.getByRole('button', { name: 'Edit Content-Type' });
+    expect(edit.className + edit.parentElement!.className).not.toContain('opacity-0');
+    for (const name of ['Delete Content-Type', 'Delete Section Headers'])
+      expect(screen.getByRole('button', { name }).className.split(' ')).not.toContain('text-destructive');
   });
 });

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useSectionHeadingLevel } from "@/components/layout/PageHeading";
 import { TARGETS, targetInfo, type TargetId } from "@/lib/codegen/targets/info";
+import { setTargetChoice, useTargetChoice } from "@/lib/codegen/targetChoice";
 import { generatePreview } from "@/lib/codegen/preview";
 import {
   loadPreviewSettings,
@@ -28,8 +29,6 @@ interface LiveCodePreviewProps {
   blockedReason?: string;
   /** The request's id in the suite, whose settings and names the code uses. */
   itemId?: string;
-  /** Inside a panel that scrolls by itself, where the page's header takes no room. */
-  inPanel?: boolean;
   onHide: () => void;
   /** Opens the Generate Code dialog, which has every option. */
   onMoreOptions: () => void;
@@ -43,7 +42,6 @@ export default function LiveCodePreview({
   parsed,
   blockedReason,
   itemId,
-  inPanel = false,
   onHide,
   onMoreOptions,
 }: LiveCodePreviewProps) {
@@ -51,7 +49,12 @@ export default function LiveCodePreview({
   const targetId = useId();
   const Heading = useSectionHeadingLevel();
   const headingId = useId();
-  const [settings, setSettings] = useState<PreviewSettings>(loadPreviewSettings);
+  const [ownSettings, setSettings] = useState<PreviewSettings>(loadPreviewSettings);
+  const target = useTargetChoice();
+  const settings = useMemo<PreviewSettings>(
+    () => ({ ...ownSettings, target }),
+    [ownSettings, target]
+  );
   const [result, setResult] = useState<GeneratedResult | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -106,9 +109,7 @@ export default function LiveCodePreview({
   return (
     <section
       aria-labelledby={headingId}
-      className={`flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-sm lg:sticky ${
-        inPanel ? "lg:top-0 lg:h-[calc(100vh-14rem)]" : "lg:top-20 lg:h-[calc(100vh-7rem)]"
-      }`}
+      className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-sm lg:sticky lg:top-20 lg:h-[calc(100vh-7rem)]"
     >
       <div className="flex items-center justify-between gap-2">
         <Heading id={headingId} className="text-base font-semibold">
@@ -155,7 +156,7 @@ export default function LiveCodePreview({
             className={SELECT_CLASS}
             value={settings.target}
             title={targetInfo(settings.target).description}
-            onChange={(e) => update({ target: e.target.value as TargetId })}
+            onChange={(e) => setTargetChoice(e.target.value as TargetId)}
           >
             {TARGETS.map((t) => (
               <option key={t.id} value={t.id}>
