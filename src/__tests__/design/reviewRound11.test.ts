@@ -344,6 +344,19 @@ describe("a collection whose variables an environment gave other values", () => 
   });
 });
 
+describe("a collection that moves its own {{baseUrl}}", () => {
+  it("shows it, when the environment held other variables only", async () => {
+    const version = (v: string, more: Array<[string, string]> = []) => ({
+      ...collection("a", [["u", "{{baseUrl}}/users"], ...more]),
+      variable: environment({ baseUrl: `${HOST}/${v}` }).values,
+    });
+    const made = suiteFrom([[version("v1"), environment({ region: "south" })]]);
+    const read = await readVersion(JSON.stringify(version("v2", [["n", "{{baseUrl}}/n"]])), made);
+    if ("problem" in read) throw new Error(read.problem);
+    expect(read.entries.map((e) => e.parsed.endpoint)).toEqual(["/v2/users", "/v2/n"]);
+  });
+});
+
 describe("allowed values outside a JSON body", () => {
   it("are the same as text", () => {
     const rule = { place: "query size", type: "integer", enum: ["10", "20"] } as const;

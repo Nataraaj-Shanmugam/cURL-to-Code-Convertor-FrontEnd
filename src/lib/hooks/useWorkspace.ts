@@ -48,7 +48,8 @@ export function itemFromEntry(entry: ParsedCurlEntry, index: number): BatchItem 
 export const itemTitle = (parsed: ParsedCurl, index: number): string =>
   parsed.test_design?.name?.trim() || deriveItemName(parsed, index);
 
-const named = (item: BatchItem, index: number): BatchItem => {
+/** A request without a name of its own goes by its address, also when that changes. */
+export const named = (item: BatchItem, index: number): BatchItem => {
   const name = itemTitle(item.parsed, index);
   return name === item.name ? item : { ...item, name };
 };

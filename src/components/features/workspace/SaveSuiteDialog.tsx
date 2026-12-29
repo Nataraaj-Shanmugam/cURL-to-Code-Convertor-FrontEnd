@@ -15,7 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { placePath } from "@/lib/design/places";
 import { personalValues, replacePersonal } from "@/lib/design/personal";
-import type { WorkspaceDoc } from "@/lib/hooks/useWorkspace";
+import { named, type WorkspaceDoc } from "@/lib/hooks/useWorkspace";
 import { suiteSecrets } from "@/lib/design/settings";
 import { writeSuiteFile } from "@/lib/design/suiteFile";
 import { suiteFileName } from "@/lib/codegen/suite/fileName";
@@ -48,13 +48,16 @@ export default function SaveSuiteDialog({
   const save = () => {
     const swap = personal.filter((p) => !keep.has(key(p)));
     const next = {
-      items: items.map((item) => {
+      items: items.map((item, i) => {
         const own = swap.filter((p) => p.item === item.id);
         return own.length
-          ? {
-              ...item,
-              parsed: own.reduce((a, p) => replacePersonal(a, p.value, p.madeUp), item.parsed),
-            }
+          ? named(
+              {
+                ...item,
+                parsed: own.reduce((a, p) => replacePersonal(a, p.value, p.madeUp), item.parsed),
+              },
+              i
+            )
           : item;
       }),
       suite: suite.name === name.trim() ? suite : { ...suite, name: name.trim() },

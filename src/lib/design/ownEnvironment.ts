@@ -1,4 +1,5 @@
 /** What this suite knows about the variables of a collection, to read a new version of that collection with. */
+import type { BatchItem } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
 import type { PostmanCollection, PostmanEnvironment } from "@/types/import";
 import { collectionId, variablesFromList } from "@/lib/parsers/postmanParser";
@@ -32,12 +33,16 @@ function hostValues(base: string, template: string, path: string): Array<[string
  * of a collection has an id of its own. Which it was shows in how well the requests fit.
  */
 export function ownEnvironments(
-  suite: SuiteDesign,
+  { items, suite }: { items: readonly BatchItem[]; suite: SuiteDesign },
   collection: PostmanCollection
 ): PostmanEnvironment[] {
   const own = variablesFromList(collection.variable);
   const id = collectionId(collection);
-  const hosts = Object.entries(suite.hosts);
+  const bases = new Set(items.map((i) => i.parsed.base_url));
+  // Those that requests still go to come first.
+  const hosts = Object.entries(suite.hosts).sort(
+    ([a], [b]) => Number(bases.has(b)) - Number(bases.has(a))
+  );
   const settings = new Set(hosts.map(([, host]) => host.name));
   const names = [
     ...new Set([...JSON.stringify(collection).matchAll(VARIABLE)].map(([, name]) => name!)),
@@ -47,6 +52,7 @@ export function ownEnvironments(
       ([base, host]) =>
         from !== null &&
         host.variable &&
+        !host.ownValue &&
         !base.includes("{{") &&
         (!host.from || host.from.includes(from))
     );
@@ -68,10 +74,6 @@ export function ownEnvironments(
     return { name: "", values: [...values].map(([key, value]) => ({ key, value })) };
   };
   const ids = [...new Set(hosts.flatMap(([, host]) => host.from ?? []))];
-  return [
-    ...(ids.includes(id) ? [made(id, true)] : []),
-    made(null, false),
-    made(null, true),
-    ...ids.filter((other) => other !== id).map((other) => made(other, true)),
-  ];
+  if (ids.includes(id)) return [made(id, true), made(null, false)];
+  return [made(null, false), made(null, true), ...ids.map((other) => made(other, true))];
 }

@@ -108,6 +108,7 @@ export function environmentColumn(
     name: envSlug(env.name ?? ""),
     values,
     collection: collectionId(collection),
+    given: Object.keys(variables),
     variables: { ...variablesFromList(collection?.variable), ...variables },
   };
 }

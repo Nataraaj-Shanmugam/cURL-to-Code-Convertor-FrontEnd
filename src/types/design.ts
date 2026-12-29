@@ -280,6 +280,8 @@ export interface HostSetting {
   paths?: Record<string, string>;
   /** The collections that say so: another one can call its own host {{baseUrl}} too. */
   from?: string[];
+  /** The collection's own variable holds it, and no environment said otherwise: a new version of it may move it. */
+  ownValue?: boolean;
 }
 
 /** "My framework": the user's own base class, client or fixture. */

@@ -25,17 +25,17 @@ export const asIncoming = (entries: readonly ParsedCurlEntry[]): Incoming[] =>
 /** A new version of a collection, with the values of its variables that make it fit these requests best. */
 function readCollection(
   collection: PostmanCollection,
-  { items, suite }: { items: readonly BatchItem[]; suite: SuiteDesign }
+  known: { items: readonly BatchItem[]; suite: SuiteDesign }
 ): ParsedCurlEntry[] {
   let best: { entries: ParsedCurlEntry[]; fit: number } | null = null;
   const tried = new Set<string>();
-  for (const environment of ownEnvironments(suite, collection)) {
+  for (const environment of ownEnvironments(known, collection)) {
     const key = JSON.stringify(environment.values);
     if (tried.has(key)) continue;
     tried.add(key);
     const { requests } = convertImport("postman", collection, environment);
     const entries = readCommands(requests.map((r) => ({ curl: r.curlCommand, from: r }))).items;
-    const fit = fitOf(items, asIncoming(entries));
+    const fit = fitOf(known.items, asIncoming(entries));
     if (!best || fit > best.fit) best = { entries, fit };
   }
   return best!.entries;

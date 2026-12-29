@@ -420,6 +420,7 @@ export const readSuite: Read<Partial<SuiteDesign>> = shape<Partial<SuiteDesign>>
         path: text,
         paths: record(text),
         from: list(text),
+        ownValue: flag,
       },
       ["name"]
     )

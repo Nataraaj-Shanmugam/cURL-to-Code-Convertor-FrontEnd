@@ -400,7 +400,7 @@ function addressOf(template: string, variables: Record<string, string>): Address
  */
 export function withEnvironment(
   given: SuiteDesign,
-  { variables = {}, collection = "", ...env }: ImportedEnvironment,
+  { variables = {}, collection = "", given: setHere, ...env }: ImportedEnvironment,
   bases: readonly string[] = [],
   templates: Readonly<Record<string, string>> = {}
 ): SuiteDesign {
@@ -415,9 +415,17 @@ export function withEnvironment(
     if (!template || !(isOpenHost(base) || address?.origin === base.toLowerCase())) continue;
     const path = isOpenHost(base) ? "" : address!.path;
     const known = hosts[base];
+    const own = !!setHere && !!address && !address.used.some((name) => setHere.includes(name));
     hosts[base] = known?.variable
       ? { ...known, from: [...new Set([...(known.from ?? []), collection])] }
-      : { ...known, name, variable: template, ...(path && { path }), from: [collection] };
+      : {
+          ...known,
+          name,
+          variable: template,
+          ...(path && { path }),
+          from: [collection],
+          ...(own && { ownValue: true }),
+        };
   }
   const found = Object.entries(hosts).flatMap(([base, { variable, from }]) => {
     const address =
