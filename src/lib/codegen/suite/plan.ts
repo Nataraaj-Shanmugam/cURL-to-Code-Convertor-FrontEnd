@@ -1,0 +1,939 @@
+/**
+ * A suite, worked out once for every language: which host settings, credentials and shared values there are, what
+ * each request sends, its rows and checks, and the steps of each flow. The emitters only write it down.
+ */
+import type { ParsedCurl } from "@/types/curl";
+import type {
+  CaseRow,
+  Check,
+  Flow,
+  FlowLink,
+  KeptNote,
+  LogChoice,
+  Place,
+  SetupChoice,
+  SuiteDesign,
+} from "@/types/design";
+import { expandCases, hasRows } from "@/lib/design/cases";
+import { requestCredentials } from "@/lib/design/credentials";
+import { flowIssues } from "@/lib/design/flows";
+import { listPlaces } from "@/lib/design/places";
+import { isSecretCookie, isSecretHeaderName, isSecretName } from "@/lib/utils/redaction";
+import { formPairs, locateXml, type BodyHole, type BodyPiece, type Span } from "../bodyText";
+import { hostSettings } from "../hosts";
+import {
+  buildRequestModel,
+  envName,
+  hasSecret,
+  valText,
+  type Certificate,
+  type Proxy,
+  type RequestModel,
+  type SecretPart,
+  type Val,
+} from "../model";
+import { numbered } from "../places";
+import { mergeVal, requestContentType } from "../targets/common";
+import type { TargetId } from "../targets/info";
+import type { BodyValue } from "../values";
+
+export interface SuiteItem {
+  id: string;
+  /** The request's title in the list. */
+  name: string;
+  /** A valid Java identifier; each language writes it its own way. */
+  methodName: string;
+  parsed: ParsedCurl;
+  statusCode: string;
+}
+
+export interface SuiteSettings {
+  target: TargetId;
+  framework: "testng" | "junit5";
+  javaVersion: "8" | "11" | "17" | "21";
+  secretsAsEnv: boolean;
+  setup: SetupChoice;
+  layout: "single" | "perRequest";
+  log: LogChoice;
+  className: string;
+  project: { groupId: string; artifactId: string; version: string };
+  /** A GitHub Actions file. */
+  workflow: boolean;
+  allure: boolean;
+  /** REST Assured: request bodies as classes in models/. */
+  pojos: boolean;
+  assertStatus: boolean;
+  /** Tags of every test, beside the request's own. */
+  tags: string[];
+}
+
+export interface SuiteJob {
+  items: SuiteItem[];
+  suite: SuiteDesign;
+  settings: SuiteSettings;
+}
+
+export interface Entry {
+  /** With #2 for the second value of one name. */
+  key: string;
+  value: Val;
+  /** A placeholder: the request came with no value. */
+  todo?: boolean;
+}
+
+export interface FilePart {
+  key: string;
+  path: string;
+  mime: string;
+}
+
+/** A piece of an XML body: text, a value put in, or an element or attribute that rows can change or leave out. */
+export type XmlPiece =
+  BodyPiece<Val> | { place: Place; before: string; inner: XmlPiece[]; after: string };
+
+export type PlanBody =
+  | { kind: "none" }
+  | {
+      kind: "json";
+      text: string;
+      value: BodyValue;
+      pieces: Array<BodyPiece<Val>>;
+      holes: ReadonlyMap<string, BodyHole<Val>>;
+    }
+  | { kind: "form"; entries: Entry[] }
+  | { kind: "xml"; pieces: XmlPiece[] }
+  | { kind: "text"; pieces: Array<BodyPiece<Val>> }
+  | { kind: "file"; pieces: Array<{ file: boolean; text: string }> }
+  | { kind: "parts"; parts: Array<(Entry & { mime: string | null }) | FilePart> };
+
+export interface Rows {
+  rows: CaseRow[];
+  expected: number[];
+}
+
+export interface PlannedRequest {
+  id: string;
+  title: string;
+  name: string;
+  method: string;
+  /** With {name} for each path value. */
+  path: string;
+  pathValues: Entry[];
+  query: Entry[];
+  headers: Entry[];
+  cookies: Entry[];
+  /** The functions that return the request's credentials. */
+  credentials: Credentials;
+  /** A sign-in the library itself does: digest or NTLM. */
+  auth: RequestModel["auth"];
+  connection: Connection;
+  body: PlanBody;
+  signed: boolean;
+  status: number[];
+  tags: string[];
+  accepted: Rows | null;
+  rejected: Rows | null;
+  /** Rows of both lists come from this file when there are many: "create-account.json". */
+  dataFile: string | null;
+  checks: Check[];
+  /** The JSON Schema files the checks read, by status. */
+  schemas: Record<string, string>;
+  notes: KeptNote[];
+}
+
+/** What one function returns: the credentials of one kind, by name. */
+export interface CredentialGroup {
+  kind: "headers" | "query" | "cookies";
+  /** credentials, queryCredentials, cookieCredentials; the second of a kind ends in 2. */
+  name: string;
+  entries: Entry[];
+  basic: { user: Val; password: Val } | null;
+}
+
+/** A request's credentials, by where they go. */
+export interface Credentials {
+  headers: CredentialGroup | null;
+  query: CredentialGroup | null;
+  cookies: CredentialGroup | null;
+}
+
+export interface Connection {
+  /** A valid function name: base, auth, baseRedirects. */
+  name: string;
+  setting: string;
+  baseUrl: string;
+  /** The setting has no default. */
+  required: boolean;
+  headers: Entry[];
+  query: Entry[];
+  insecure: boolean;
+  connectMs: number | null;
+  maxMs: number | null;
+  proxy: Proxy | null;
+  /** Null follows as many as the library allows. */
+  redirects: number | null;
+  certificate: Certificate | null;
+  /** "" for the first certificate, "_2" for the second: CLIENT_CERT, CLIENT_CERT_2. */
+  certificateSuffix: string;
+}
+
+export interface Capture {
+  name: string;
+  link: FlowLink;
+  /** The variable's name in messages, when it is a secret: SIGN_IN_TOKEN. */
+  secret: string | null;
+  /** From a header or a cookie: text, not a JSON value. */
+  text: boolean;
+}
+
+export interface PlannedStep {
+  kind: "signIn" | "step" | "wait" | "cleanUp";
+  title: string;
+  /** A valid Java identifier, unique in the flow: createOrder. */
+  name: string;
+  request: PlannedRequest;
+  captures: Capture[];
+  wait?: { path: string; value: string; everySeconds: number; upToSeconds: number };
+}
+
+export interface PlannedFlow {
+  name: string;
+  title: string;
+  tags: string[];
+  signIn: PlannedStep[];
+  /** In order; a clean-up step stands right after the step that makes what it removes. */
+  steps: PlannedStep[];
+  /** The step with a case table, when there is one. */
+  cased: PlannedStep | null;
+}
+
+export interface SuitePlan {
+  settings: SuiteSettings;
+  suite: SuiteDesign;
+  /** The tests outside flows. */
+  requests: PlannedRequest[];
+  flows: PlannedFlow[];
+  connections: Connection[];
+  credentials: CredentialGroup[];
+  /** Environment variables without a default, in first-use order. */
+  secrets: string[];
+  /** Settings with their default; null for one that has to be set. */
+  settingsList: Array<{ name: string; value: string | null }>;
+  schemas: Record<string, unknown>;
+  signedHeaders: string[];
+  /** Files the tests read, beside the ones in the project. */
+  files: string[];
+  warnings: string[];
+  /** What this language leaves out, and why. */
+  left: string[];
+}
+
+/** More rows than this in one list go to a data file. */
+export const INLINE_ROWS = 25;
+
+/** A request that can't be generated, by its name. */
+export class SuitePlanError extends Error {
+  constructor(
+    readonly item: string,
+    message: string
+  ) {
+    super(`${item}: ${message}`);
+  }
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export const camel = (text: string): string => {
+  const words = text
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w.toLowerCase());
+  const name = words.map((w, i) => (i ? w[0]!.toUpperCase() + w.slice(1) : w)).join("");
+  return /^[a-z]/.test(name) ? name : `step${name}`;
+};
+
+/** Every target but HttpClient reads and writes JSON in the test. */
+export const readsJson = (target: TargetId): boolean => target !== "java-httpclient";
+
+export function planSuite(job: SuiteJob): SuitePlan {
+  const { settings, suite } = job;
+  const json = readsJson(settings.target);
+  const registry: SecretPart[] = [];
+  const hosts = hostSettings(
+    job.items.map((item) => item.parsed.base_url || ""),
+    suite.hosts
+  );
+  const plan: SuitePlan = {
+    settings,
+    suite,
+    requests: [],
+    flows: [],
+    connections: [],
+    credentials: [],
+    secrets: [],
+    settingsList: [],
+    schemas: {},
+    signedHeaders: [],
+    files: [],
+    warnings: [],
+    left: [],
+  };
+  const items = new Map(job.items.map((item) => [item.id, item]));
+  const names = uniqueNames(job.items.map((item) => item.methodName));
+  const nameOf = new Map(job.items.map((item, i) => [item.id, names[i]!]));
+
+  const flows = suite.flows.filter((flow) => {
+    const why = flowProblem(flow, items, json);
+    if (!why) return true;
+    plan.left.push(`The flow "${flow.name}": ${why} Its requests are tests of their own here.`);
+    return false;
+  });
+  const inFlow = new Set(
+    flows.flatMap((f) => f.steps.map((s) => s.item).filter((id) => !f.alsoAlone?.includes(id)))
+  );
+
+  // Models first: what is shared depends on every request, those of flows included.
+  interface Draft {
+    item: SuiteItem;
+    model: RequestModel;
+    captures: ReadonlyMap<Place, Val>;
+    step?: PlannedStep;
+    /** Places a row of the request changes. */
+    varied: Set<Place>;
+    accepted: Rows | null;
+    rejected: Rows | null;
+  }
+  const drafts: Draft[] = [];
+  const draft = (item: SuiteItem, captures: ReadonlyMap<Place, Val>, step?: PlannedStep) => {
+    const model = buildRequestModel(item.parsed, {
+      secrets: settings.secretsAsEnv ? "env" : "inline",
+      registry,
+      hosts,
+      certificates: true,
+      captures,
+    });
+    if (!step) model.warnings.forEach((w) => plan.warnings.push(prefixed(job, item, w)));
+    const rows = rowsOf(item, suite, json, settings, plan, !step || step.kind === "step");
+    drafts.push({ item, model, captures, step, ...rows });
+  };
+  job.items.filter((item) => !inFlow.has(item.id)).forEach((item) => draft(item, new Map()));
+  for (const flow of flows) {
+    const planned = planFlow(flow, items);
+    plan.flows.push(planned.flow);
+    for (const { step, captures } of planned.steps) {
+      const item = items.get(step.request.id)!;
+      if (inFlow.has(item.id))
+        buildRequestModel(item.parsed, { secrets: "inline", certificates: true }).warnings.forEach(
+          (w) => plan.warnings.push(prefixed(job, item, w))
+        );
+      draft(item, captures, step);
+    }
+  }
+
+  // ── what every request of a host has in common ──
+  const lists = drafts.map((d) => splitCredentials(d.model));
+  const shared = new Map<string, { headers: Entry[]; query: Entry[] }>();
+  for (const setting of new Set(drafts.map((d) => d.model.baseSetting))) {
+    const own = drafts.flatMap((d, i) => (d.model.baseSetting === setting ? [i] : []));
+    const common = (kind: "headers" | "query", prefix: string): Entry[] =>
+      own.length < 2 || settings.setup === "single"
+        ? []
+        : lists[own[0]!]![kind].filter(
+            (entry) =>
+              entry.value.every((p) => typeof p === "string" || p.from?.kind === "setting") &&
+              own.every(
+                (i) =>
+                  lists[i]![kind].some((e) => same(e, entry)) &&
+                  !drafts[i]!.varied.has(`${prefix} ${entry.key}`)
+              )
+          );
+    shared.set(setting, { headers: common("headers", "header"), query: common("query", "query") });
+  }
+
+  const connectionOf = (model: RequestModel): Connection => {
+    const base: Omit<Connection, "name" | "headers" | "query" | "certificateSuffix"> = {
+      setting: model.baseSetting,
+      baseUrl: model.baseUrl,
+      required: !!suite.hosts[model.baseUrl]?.required,
+      insecure: model.insecure,
+      connectMs: model.connectMs,
+      maxMs: model.maxMs,
+      proxy: model.proxy,
+      redirects: model.followRedirects
+        ? model.maxRedirects === null || model.maxRedirects < 0
+          ? null
+          : model.maxRedirects
+        : 0,
+      certificate: model.certificate,
+    };
+    const known = plan.connections.find((c) =>
+      (Object.keys(base) as Array<keyof typeof base>).every((k) => same(c[k], base[k]))
+    );
+    if (known) return known;
+    const connection = {
+      ...base,
+      name: "",
+      certificateSuffix: "",
+      ...shared.get(model.baseSetting)!,
+    };
+    plan.connections.push(connection);
+    return connection;
+  };
+  const NAMES = {
+    headers: "credentials",
+    query: "queryCredentials",
+    cookies: "cookieCredentials",
+  } as const;
+  const groupOf = (
+    kind: CredentialGroup["kind"],
+    entries: Entry[],
+    basic: CredentialGroup["basic"] = null
+  ): CredentialGroup | null => {
+    if (!entries.length && !basic) return null;
+    const ofKind = plan.credentials.filter((g) => g.kind === kind);
+    const known = ofKind.find((g) => same(g.entries, entries) && same(g.basic, basic));
+    if (known) return known;
+    const made = {
+      kind,
+      name: `${NAMES[kind]}${ofKind.length ? ofKind.length + 1 : ""}`,
+      entries,
+      basic,
+    };
+    plan.credentials.push(made);
+    return made;
+  };
+
+  drafts.forEach((d, i) => {
+    const { item, model } = d;
+    const list = lists[i]!;
+    const common = shared.get(model.baseSetting)!;
+    const design = item.parsed.test_design;
+    const own = (entries: Entry[], from: Entry[]) =>
+      entries.filter((e) => !from.some((s) => same(s, e)));
+    // A token taken from an answer can't come from a function that knows nothing of the flow.
+    const captured = (entries: Entry[]) => entries.filter((e) => hasCapture(e.value));
+    const plain = (entries: Entry[]) => entries.filter((e) => !hasCapture(e.value));
+    const signIn = list.credentials;
+    const credentials: Credentials = {
+      headers: groupOf("headers", plain(signIn.headers), signIn.basic),
+      query: groupOf("query", plain(signIn.query)),
+      cookies: groupOf("cookies", plain(signIn.cookies)),
+    };
+    const checks = checksOf(design?.checks ?? [], json, settings.target);
+    if (checks.length < (design?.checks?.length ?? 0) && !d.step)
+      plan.left.push(
+        `${item.name}: ${count((design?.checks?.length ?? 0) - checks.length, "check")} that read${(design?.checks?.length ?? 0) - checks.length === 1 ? "s" : ""} the answer's ${settings.target === "playwright-ts" ? "XML" : "JSON"}.`
+      );
+    const request: PlannedRequest = {
+      id: item.id,
+      title: item.name,
+      name: nameOf.get(item.id)!,
+      method: model.method,
+      path: model.endpoint,
+      pathValues: model.pathParams.map((name) => {
+        const val = model.pathVals[name];
+        const given = model.pathValues[name];
+        return val
+          ? { key: name, value: val }
+          : given
+            ? { key: name, value: [given] }
+            : { key: name, value: [`${name}Value`], todo: true };
+      }),
+      query: [...own(list.query, common.query), ...captured(list.credentials.query)],
+      headers: [...own(list.headers, common.headers), ...captured(list.credentials.headers)],
+      cookies: [...list.cookies, ...captured(list.credentials.cookies)],
+      credentials,
+      auth: model.auth && model.auth.type !== "basic" ? model.auth : null,
+      connection: connectionOf(model),
+      body: planBody(model, d.varied),
+      signed: model.signed,
+      status: design?.status?.length ? design.status : [Number(item.statusCode) || 200],
+      tags: [...new Set([...settings.tags, ...(design?.tags ?? [])])],
+      accepted: d.accepted,
+      rejected: d.rejected,
+      dataFile:
+        json && [d.accepted, d.rejected].some((rows) => rows && rows.rows.length > INLINE_ROWS)
+          ? `${kebab(nameOf.get(item.id)!)}.json`
+          : null,
+      checks,
+      schemas: {},
+      notes: d.step ? [] : (design?.notes ?? []),
+    };
+    for (const check of checks)
+      if (check.kind === "schema" && design?.spec?.responses?.[check.status]) {
+        const file = `${kebab(request.name)}-${check.status.toLowerCase()}.json`;
+        request.schemas[check.status] = file;
+        plan.schemas[file] = design.spec.responses[check.status];
+      }
+    request.checks = checks.filter((c) => c.kind !== "schema" || request.schemas[c.status]);
+    for (const name of model.signedHeaders)
+      if (!plan.signedHeaders.includes(name)) plan.signedHeaders.push(name);
+    if (request.body.kind === "file")
+      request.body.pieces.forEach((p) => p.file && plan.files.push(p.text));
+    if (request.body.kind === "parts")
+      request.body.parts.forEach((p) => "path" in p && plan.files.push(p.path));
+    for (const rows of [d.accepted, d.rejected])
+      for (const row of rows?.rows ?? [])
+        for (const { value } of row.set) if ("file" in value) plan.files.push(value.file);
+    if (d.step) d.step.request = request;
+    else plan.requests.push(request);
+  });
+  plan.files = [...new Set(plan.files)];
+
+  nameConnections(plan.connections);
+  collectNames(plan);
+  return plan;
+}
+
+const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
+
+const prefixed = (job: SuiteJob, item: SuiteItem, text: string): string =>
+  job.items.length > 1 ? `${item.name}: ${text}` : text;
+
+const kebab = (name: string): string =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replace(/[^A-Za-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase() || "request";
+
+/** Two requests can't have one test name, in any of the ways a language writes it. */
+function uniqueNames(given: readonly string[]): string[] {
+  const used = new Set<string>();
+  return given.map((name) => {
+    let out = name || "request";
+    for (let n = 2; used.has(kebab(out)); n++) out = `${name}${n}`;
+    used.add(kebab(out));
+    return out;
+  });
+}
+
+export const hasCapture = (value: Val): boolean =>
+  value.some((p) => typeof p !== "string" && p.from?.kind === "capture");
+
+// ── parts of a request ───────────────────────────────────────────────────────
+
+/** The request's values with the credentials apart, so a row can leave those out. */
+function splitCredentials(m: RequestModel) {
+  const headers: Entry[] = [];
+  const cookies: Entry[] = [];
+  const credentials = {
+    headers: [] as Entry[],
+    query: [] as Entry[],
+    cookies: [] as Entry[],
+    basic: null as CredentialGroup["basic"],
+  };
+  const type = requestContentType(m);
+  if (type) headers.push({ key: "Content-Type", value: [type] });
+  let authorized = false;
+  for (const [name, value] of m.headers) {
+    const lower = name.toLowerCase();
+    if (lower === "cookie") {
+      const pairs = splitCookies(value);
+      if (pairs) {
+        for (const pair of pairs)
+          (isSecretCookie(pair.key, valText(pair.value)) || hasSecret(pair.value)
+            ? credentials.cookies
+            : cookies
+          ).push(pair);
+        continue;
+      }
+    }
+    authorized ||= lower === "authorization";
+    (isSecretHeaderName(name) || hasSecret(value) ? credentials.headers : headers).push({
+      key: name,
+      value,
+    });
+  }
+  if (m.bearer && !authorized)
+    credentials.headers.push({ key: "Authorization", value: mergeVal(["Bearer ", ...m.bearer]) });
+  else if (m.auth?.type === "basic" && !authorized)
+    credentials.basic = { user: m.auth.user, password: m.auth.password };
+  for (const [name, value] of m.cookies)
+    (isSecretCookie(name, valText(value)) || hasSecret(value) ? credentials.cookies : cookies).push(
+      { key: name, value }
+    );
+  const keys = numbered(m.query.map(([name]) => name));
+  const query: Entry[] = [];
+  m.query.forEach(([name, value], i) =>
+    (isSecretName(name) || hasSecret(value) ? credentials.query : query).push({
+      key: keys[i]!,
+      value,
+    })
+  );
+  return { headers, query, cookies, credentials };
+}
+
+/** "sid=" + SID + "; theme=dark" as its cookies; null for a header that isn't pairs. */
+function splitCookies(value: Val): Entry[] | null {
+  const out: Entry[] = [];
+  let open: Array<string | SecretPart> = [];
+  const close = (): boolean => {
+    const [first, ...rest] = open;
+    open = [];
+    if (first === undefined) return true;
+    if (typeof first !== "string") return false;
+    const eq = first.indexOf("=");
+    if (eq < 1) return !first.trim() && !rest.length;
+    out.push({ key: first.slice(0, eq).trim(), value: mergeVal([first.slice(eq + 1), ...rest]) });
+    return true;
+  };
+  for (const piece of value) {
+    if (typeof piece !== "string") {
+      open.push(piece);
+      continue;
+    }
+    const parts = piece.split(/;\s*/);
+    for (const [i, part] of parts.entries()) {
+      if (i && !close()) return null;
+      if (part) open.push(part);
+    }
+  }
+  return close() ? out : null;
+}
+
+const APART = /^(form|xml|part) /;
+
+function planBody(m: RequestModel, varied: ReadonlySet<Place>): PlanBody {
+  const b = m.body;
+  if (m.multipart && m.parts.length) {
+    const keys = numbered(m.parts.map((p) => p.name));
+    return {
+      kind: "parts",
+      parts: m.parts.map((p, i) =>
+        p.kind === "file"
+          ? { key: keys[i]!, path: p.path, mime: p.mime ?? "application/octet-stream" }
+          : { key: keys[i]!, value: p.value, mime: p.mime }
+      ),
+    };
+  }
+  if (b.kind === "none") return b;
+  if (b.kind === "files") return { kind: "file", pieces: b.pieces };
+  const pieces = b.pieces ?? [b.text];
+  const changes = [...varied].some((p) => APART.test(p));
+  if (m.form) {
+    if (!changes) return { kind: "text", pieces };
+    // Each pair apart, so a row can change it; the values are encoded again when the test runs.
+    const pairs = formPairs(b.text).filter((pair) => pair.rawName);
+    const keys = numbered(pairs.map((pair) => pair.name));
+    return {
+      kind: "form",
+      entries: pairs.map((pair, i) => ({
+        key: keys[i]!,
+        value: b.cuts?.find((c) => c.span.start === pair.span.start)?.hole.value ?? [pair.value],
+      })),
+    };
+  }
+  if (b.value !== undefined && b.value !== null && typeof b.value === "object")
+    return { kind: "json", text: b.text, value: b.value, pieces, holes: b.holes ?? new Map() };
+  if (m.detectedFormat === "xml" && changes)
+    return { kind: "xml", pieces: xmlPieces(b.text, b.cuts ?? [], varied) };
+  return { kind: "text", pieces };
+}
+
+/** The body's text with an element or attribute apart wherever a row changes it or leaves it out. */
+function xmlPieces(
+  text: string,
+  cuts: ReadonlyArray<{ span: Span; hole: BodyHole<Val> }>,
+  varied: ReadonlySet<Place>
+): XmlPiece[] {
+  const spots = locateXml(text).filter((spot) => varied.has(`xml ${spot.path}`));
+  const between = (start: number, end: number, skip?: string): XmlPiece[] => {
+    const out: XmlPiece[] = [];
+    let at = start;
+    const plain = (to: number) => {
+      for (const { span, hole } of [...cuts].sort((a, b) => a.span.start - b.span.start)) {
+        if (span.start < at || span.end > to) continue;
+        if (span.start > at) out.push(text.slice(at, span.start));
+        out.push(hole);
+        at = span.end;
+      }
+      if (to > at) out.push(text.slice(at, to));
+      at = to;
+    };
+    for (const spot of spots) {
+      if (spot.path === skip || spot.outer.start < at || spot.outer.end > end) continue;
+      plain(spot.outer.start);
+      out.push({
+        place: `xml ${spot.path}`,
+        before: text.slice(spot.outer.start, spot.inner.start),
+        inner: between(spot.inner.start, spot.inner.end, spot.path),
+        after: text.slice(spot.inner.end, spot.outer.end),
+      });
+      at = spot.outer.end;
+    }
+    plain(end);
+    return out;
+  };
+  return between(0, text.length);
+}
+
+// ── rows and checks ──────────────────────────────────────────────────────────
+
+const NO_ROWS = { varied: new Set<Place>(), accepted: null, rejected: null };
+
+function rowsOf(
+  item: SuiteItem,
+  suite: SuiteDesign,
+  json: boolean,
+  settings: SuiteSettings,
+  plan: SuitePlan,
+  wanted: boolean
+): { varied: Set<Place>; accepted: Rows | null; rejected: Rows | null } {
+  const design = item.parsed.test_design;
+  const table = design?.cases;
+  if (!wanted || !table || !hasRows(table)) return NO_ROWS;
+  const status = design.status?.length ? design.status : [Number(item.statusCode) || 200];
+  const expanded = expandCases(table, {
+    places: listPlaces(item.parsed),
+    status,
+    badValueStatus: suite.badValueStatus,
+    nullable: new Set((design.spec?.fields ?? []).filter((f) => f.nullable).map((f) => f.place)),
+    credentials: requestCredentials(item.parsed).places,
+  });
+  if (expanded.problem) throw new SuitePlanError(item.name, expanded.problem);
+  let { accepted, rejected } = expanded;
+  if (!json) {
+    const outside = (row: CaseRow) => row.set.every(({ place }) => !/^(\/|$)/.test(place));
+    const before = accepted.length + rejected.length;
+    accepted = accepted.filter(outside);
+    rejected = rejected.filter(outside);
+    const lost = before - accepted.length - rejected.length;
+    if (lost)
+      plan.left.push(
+        `${item.name}: ${count(lost, "case")} that change${lost === 1 ? "s" : ""} the JSON body.`
+      );
+  }
+  if (settings.setup === "framework" && suite.framework.addsCredentials) {
+    const before = rejected.length;
+    rejected = rejected.filter((row) => !row.id.startsWith("bad:access:"));
+    if (rejected.length < before)
+      plan.left.push(
+        `${item.name}: ${count(before - rejected.length, "access case")}. Your framework adds the credentials, so a test can't leave them out.`
+      );
+  }
+  // One row with nothing changed is the request itself: a plain test.
+  if (accepted.length === 1 && !accepted[0]!.set.length) accepted = [];
+  return {
+    varied: new Set([...accepted, ...rejected].flatMap((row) => row.set.map((s) => s.place))),
+    accepted: accepted.length ? { rows: accepted, expected: status } : null,
+    rejected: rejected.length ? { rows: rejected, expected: suite.badValueStatus } : null,
+  };
+}
+
+const TEXT_CHECKS = new Set<Check["kind"]>(["contains", "header", "empty", "time"]);
+const XML_CHECKS = new Set<Check["kind"]>(["xmlThere", "xmlEquals"]);
+
+const checksOf = (checks: readonly Check[], json: boolean, target: TargetId): Check[] =>
+  checks.filter(({ kind }) =>
+    XML_CHECKS.has(kind) ? target !== "playwright-ts" : json || TEXT_CHECKS.has(kind)
+  );
+
+// ── flows ────────────────────────────────────────────────────────────────────
+
+/** Why this language can't run the flow, or null when it can. Throws when the flow itself is broken. */
+function flowProblem(
+  flow: Flow,
+  items: ReadonlyMap<string, SuiteItem>,
+  json: boolean
+): string | null {
+  const issue = flowIssues(flow, [...items.values()])[0];
+  if (issue) throw new SuitePlanError(flow.name, issue.text);
+  if (json) return null;
+  if (flow.links.some((l) => l.source.kind === "body" && l.uses.length))
+    return "it takes values out of JSON answers.";
+  if (flow.steps.some((s) => s.kind === "wait")) return "it waits for a field of a JSON answer.";
+  return null;
+}
+
+function planFlow(
+  flow: Flow,
+  items: ReadonlyMap<string, SuiteItem>
+): {
+  flow: PlannedFlow;
+  steps: Array<{ step: PlannedStep; captures: ReadonlyMap<Place, Val> }>;
+} {
+  const names = uniqueNames(flow.steps.map((s) => items.get(s.item)!.methodName));
+  const made = flow.steps.map((s, i) => {
+    const item = items.get(s.item)!;
+    const captures = new Map<Place, Val>();
+    for (const link of flow.links)
+      for (const use of link.uses)
+        if (use.step === s.id)
+          captures.set(
+            use.place,
+            mergeVal([
+              use.before ?? "",
+              {
+                env: "",
+                value: "",
+                from: { kind: "capture", name: link.name, text: link.source.kind !== "body" },
+              },
+              use.after ?? "",
+            ])
+          );
+    const step: PlannedStep = {
+      kind: s.kind,
+      title: item.name,
+      name: names[i]!,
+      // Filled in once every request's shared values are known.
+      request: { id: item.id } as PlannedRequest,
+      captures: flow.links
+        .filter((link) => link.from === s.id && link.uses.length)
+        .map((link) => ({
+          name: link.name,
+          link,
+          secret: link.secret ? envName(link.name) : null,
+          text: link.source.kind !== "body",
+        })),
+      ...(s.wait && { wait: s.wait }),
+    };
+    return { id: s.id, step, captures };
+  });
+
+  const steps: PlannedStep[] = [];
+  const cleanUps = made.filter(({ step }) => step.kind === "cleanUp");
+  const position = new Map(made.map(({ id }, i) => [id, i]));
+  /** A clean-up is due once every value it needs has been taken. */
+  const dueAfter = (id: string): number => {
+    const sources = flow.links
+      .filter((l) => l.uses.some((u) => u.step === id))
+      .map((l) => position.get(l.from)!);
+    const running = sources.filter((i) => made[i]!.step.kind !== "signIn");
+    return running.length ? Math.max(...running) : position.get(id)!;
+  };
+  made.forEach(({ id, step }, i) => {
+    if (step.kind === "step" || step.kind === "wait") steps.push(step);
+    for (const cleanUp of cleanUps)
+      if (dueAfter(cleanUp.id) === i || (cleanUp.id === id && dueAfter(id) === i))
+        if (!steps.includes(cleanUp.step)) steps.push(cleanUp.step);
+  });
+  return {
+    flow: {
+      name: camel(flow.name),
+      title: flow.name,
+      tags: flow.tags ?? [],
+      signIn: made.filter(({ step }) => step.kind === "signIn").map(({ step }) => step),
+      steps,
+      get cased() {
+        return (
+          steps.find((s) => s.kind === "step" && (s.request.accepted || s.request.rejected)) ?? null
+        );
+      },
+    },
+    steps: made,
+  };
+}
+
+/** client.pem as the .p12 that Java reads: the same name, another ending. */
+export const p12Name = (cert: string): string =>
+  /\.(p12|pfx)$/i.test(cert) ? cert : `${cert.replace(/\.[^./\\]+$/, "")}.p12`;
+
+// ── names of connections, settings and secrets ───────────────────────────────
+
+/** BASE_URL gives base(), AUTH_BASE_URL auth(). One host's other settings say how they differ: baseRedirects(). */
+function nameConnections(connections: Connection[]): void {
+  const used = new Set<string>();
+  const first = new Map<string, Connection>();
+  const certificates: string[] = [];
+  for (const c of connections) {
+    if (c.certificate) {
+      const key = JSON.stringify(c.certificate);
+      if (!certificates.includes(key)) certificates.push(key);
+      const n = certificates.indexOf(key);
+      c.certificateSuffix = n ? `_${n + 1}` : "";
+    }
+    const stem = camel(c.setting.replace(/_?(BASE_)?URL$/i, "") || "base");
+    const main = first.get(c.setting);
+    let name = stem === "credentials" ? "credentialsHost" : stem;
+    if (main) {
+      const differs = [
+        !same(c.certificate, main.certificate) && "Certificate",
+        c.insecure !== main.insecure && (c.insecure ? "AnyCertificate" : "Verified"),
+        !same(c.proxy, main.proxy) && (c.proxy ? "Proxy" : "Direct"),
+        c.redirects !== main.redirects && (c.redirects === 0 ? "NoRedirects" : "Redirects"),
+        (c.connectMs !== main.connectMs || c.maxMs !== main.maxMs) && "Timeout",
+      ].filter(Boolean);
+      name += differs[0] ?? "Other";
+    } else first.set(c.setting, c);
+    let out = name;
+    for (let n = 2; used.has(out.toLowerCase()); n++) out = `${name}${n}`;
+    used.add(out.toLowerCase());
+    c.name = out;
+  }
+}
+
+/** Every value of the plan, for what it reads. */
+function* valuesOf(plan: SuitePlan): Generator<Val> {
+  const entries = function* (list: readonly Entry[]) {
+    for (const e of list) yield e.value;
+  };
+  for (const c of plan.connections) {
+    yield* entries(c.headers);
+    yield* entries(c.query);
+    if (c.proxy?.password) yield c.proxy.password;
+    if (c.certificate?.password) yield c.certificate.password;
+  }
+  for (const c of plan.credentials) {
+    yield* entries(c.entries);
+    if (c.basic) yield* [c.basic.user, c.basic.password];
+  }
+  const xml = function* (pieces: readonly XmlPiece[]): Generator<Val> {
+    for (const p of pieces)
+      if (typeof p !== "string") {
+        if ("place" in p) yield* xml(p.inner);
+        else yield p.value;
+      }
+  };
+  for (const r of allRequests(plan)) {
+    yield* entries(r.pathValues);
+    yield* entries(r.query);
+    yield* entries(r.headers);
+    yield* entries(r.cookies);
+    if (r.auth) yield* [r.auth.user, r.auth.password];
+    const b = r.body;
+    if (b.kind === "form") yield* entries(b.entries);
+    else if (b.kind === "parts") for (const p of b.parts) yield "value" in p ? p.value : [];
+    else if (b.kind === "json" || b.kind === "xml" || b.kind === "text") yield* xml(b.pieces);
+  }
+}
+
+export function allRequests(plan: SuitePlan): PlannedRequest[] {
+  return [
+    ...plan.requests,
+    ...plan.flows.flatMap((f) => [...f.signIn, ...f.steps].map((s) => s.request)),
+  ];
+}
+
+function collectNames(plan: SuitePlan): void {
+  const settings = new Map<string, string | null>();
+  for (const c of plan.connections)
+    if (!(plan.settings.setup === "framework" && plan.suite.framework.setsBaseUrl))
+      settings.set(c.setting, c.required ? null : c.baseUrl);
+  for (const { certificate: given, certificateSuffix: suffix } of plan.connections) {
+    if (!given) continue;
+    const java =
+      plan.settings.target !== "playwright-ts" && plan.settings.target !== "python-pytest";
+    // Playwright takes the .pem pair; the other Java targets the .p12 made from it.
+    const p12 = java && plan.settings.target !== "playwright-java" && !given.p12;
+    if (given.cert) settings.set(`CLIENT_CERT${suffix}`, p12 ? p12Name(given.cert) : given.cert);
+    if (given.key && !given.p12 && !p12) settings.set(`CLIENT_KEY${suffix}`, given.key);
+    if (given.ca && !plan.settings.target.startsWith("playwright"))
+      settings.set(`CA_CERT${suffix}`, given.ca);
+  }
+  const secrets = new Set<string>();
+  for (const value of valuesOf(plan))
+    for (const part of value) {
+      if (typeof part === "string") continue;
+      if (!part.from) secrets.add(part.env);
+      else if (part.from.kind === "setting" && !settings.has(part.env))
+        settings.set(part.env, part.from.required ? null : part.value);
+    }
+  for (const request of allRequests(plan))
+    for (const rows of [request.accepted, request.rejected])
+      for (const row of rows?.rows ?? [])
+        for (const { value } of row.set) if ("secret" in value) secrets.add(value.secret);
+  plan.secrets = [...secrets];
+  plan.settingsList = [...settings].map(([name, value]) => ({ name, value }));
+}

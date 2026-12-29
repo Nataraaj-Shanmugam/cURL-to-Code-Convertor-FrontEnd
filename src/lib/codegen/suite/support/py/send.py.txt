@@ -1,0 +1,132 @@
+#@if files
+from pathlib import Path
+#@end
+from http.cookiejar import DefaultCookiePolicy
+from urllib.parse import quote
+
+import pytest
+import requests
+
+from . import curl
+from .cases import body as body_with, values
+from .env import form_text, mask
+from .exact import text_of, write
+#@if signed
+from .custom import sign
+#@end
+
+
+class Connection(requests.Session):
+    """One host and how to talk to it: a requests session, and what every request to it shares."""
+
+    def __init__(self, base_url, headers=None, query=None, **options):
+        super().__init__()
+        # A cookie of one answer doesn't go out with the next request, as in curl.
+        self.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+        self.base_url = base_url.rstrip("/")
+        self.shared_headers = headers or {}
+        self.query = query or {}
+        # verify, proxies, timeout, allow_redirects, cert
+        self.options = {"timeout": 30, "allow_redirects": False, **options}
+
+
+#@if files
+class File:
+    """A file of a multipart body, read from the folder the tests run from."""
+
+    def __init__(self, path, type="application/octet-stream"):
+        self.path = path
+        self.type = type
+
+
+#@end
+def send(
+    connection, method, path, case=None, *, path_values=None, query=None, headers=None, cookies=None, json=None,
+    form=None, files=None, data=None, auth=None, signed=False
+):
+    """Sends a request with the changes of a row. `json` can be any JSON value; `data` is any other body, as it is
+    sent. In a query or a form, "tag#2" is the second value called tag. The answer's `sent` is the JSON body that was
+    sent, the row's changes included."""
+    for name, value in values("path", path_values or {}, case).items():
+        path = path.replace("{" + name + "}", quote(text_of(value), safe=""))
+    query = values("query", {**connection.query, **(query or {})}, case)
+    if query:
+        path += "?" + _encoded(query, lambda text: quote(text, safe=""))
+    headers = {
+        name: text_of(value)
+        for name, value in values("header", {**connection.shared_headers, **(headers or {})}, case).items()
+    }
+    cookies = values("cookie", cookies or {}, case)
+    if cookies:
+        headers["Cookie"] = "; ".join(f"{name}={text_of(value)}" for name, value in cookies.items())
+    sent = None
+    if json is not None:
+        sent = body_with(json, case)
+        data = write(sent)
+    elif form is not None:
+        data = _encoded(values("form", form, case), form_text)
+#@if signed
+    if signed:
+        extra, data = sign(method, path, dict(headers), data or "")
+        headers.update(extra)
+#@end
+    url = connection.base_url + path
+    parts, form_arguments = None, ()
+#@if files
+    parts, form_arguments = _parts(files, case)
+#@end
+    curl.remember(method, url, headers, data if isinstance(data, str) else None, form_arguments)
+    reason = None
+    try:
+        response = connection.request(
+            method, url, headers=headers, data=data.encode() if isinstance(data, str) else data, files=parts,
+            auth=auth or _no_netrc, **connection.options
+        )
+    except (requests.RequestException, OSError) as error:
+        # The error holds the address with its query, and its traceback the headers.
+        reason = type(error).__name__
+        cause = error
+        while cause:  # the system's own words for it, such as Connection refused
+            if getattr(cause, "strerror", None):
+                reason = f"{type(error).__name__}: {cause.strerror}"
+            cause = cause.__cause__ or cause.__context__
+    if reason:
+        pytest.fail(f"Request failed: {mask(reason)}", pytrace=False)
+    curl.answered(response.status_code, response.text)
+    response.sent = sent
+    return response
+
+
+def _no_netrc(request):
+    """Keeps requests from adding a login of its own from ~/.netrc."""
+    return request
+
+
+#@if files
+def _parts(files, case):
+    if not files:
+        return None, []
+    parts, arguments = [], []
+    for name, value in values("part", files, case).items():
+        given = files.get(name)
+        plain = _plain(name)
+        if isinstance(given, File):
+            path = value if isinstance(value, str) else given.path
+            parts.append((plain, (Path(path).name, Path(path).read_bytes(), given.type)))
+            arguments.append(f"{plain}=@{path};type={given.type}")
+        else:
+            text = value if isinstance(value, tuple) else (text_of(value), None)
+            parts.append((plain, (None, text[0], text[1]) if text[1] else (None, text[0])))
+            arguments.append(f"{plain}={text[0]}" + (f";type={text[1]}" if text[1] else ""))
+    return parts, arguments
+
+
+#@end
+def _plain(name):
+    """The name without the #2 that tells a repeated one apart."""
+    head, mark, number = name.rpartition("#")
+    return head if mark and number.isdigit() else name
+
+
+def _encoded(pairs, encode):
+    return "&".join(f"{encode(_plain(name))}={encode(text_of(value))}" for name, value in pairs.items())

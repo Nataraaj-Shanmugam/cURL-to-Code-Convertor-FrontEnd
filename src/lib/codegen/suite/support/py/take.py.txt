@@ -1,0 +1,41 @@
+"""Takes a value from an answer for a later step. A value that isn't there fails here, where it starts."""
+import pytest
+
+from .env import mask_answer
+from .exact import MISSING, at, parse, same, write
+
+
+def take(step, response, pointer):
+    """The value at a JSON Pointer, with its type and all its digits."""
+    return _found(step, response, pointer, at(_parsed(step, response), pointer))
+
+
+def take_where(step, response, list, field, value, then):
+    """From the list at `list`: `then` of the first item whose `field` equals `value`."""
+    items = at(_parsed(step, response), list)
+    for item in items if items is not MISSING and items else []:
+        if same(at(item, field), value):
+            return _found(step, response, then, at(item, then))
+    return _found(step, response, f"item in {list or 'the list'} with {field} {write(value)}", None)
+
+
+def take_text(step, response, what, value):
+    """A header or cookie of the answer."""
+    return _found(step, response, what, value or None)
+
+
+def _parsed(step, response):
+    try:
+        return parse(response.text)
+    except ValueError:
+        pytest.fail(f"{step}: the answer is not JSON ({_shown(response)})", pytrace=False)
+
+
+def _found(step, response, what, value):
+    if value is MISSING or value is None:
+        pytest.fail(f"{step}: no {what} in the answer ({_shown(response)})", pytrace=False)
+    return value
+
+
+def _shown(response):
+    return f"{response.status_code} {mask_answer(response.text[:300])}"

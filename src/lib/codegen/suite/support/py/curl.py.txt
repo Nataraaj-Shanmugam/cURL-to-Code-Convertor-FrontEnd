@@ -1,0 +1,49 @@
+"""The last request as a cURL command, with secrets as $NAME, so a failure can be repeated."""
+import re
+
+from .env import mask, mask_answer
+
+_LONGEST_BODY = 10_240
+last = None
+
+
+class Sent:
+    def __init__(self, command):
+        self.command = command
+        self.answer = "There was no answer."
+
+
+def remember(method, url, headers, body, form=()):
+    """`form` holds the arguments of -F for a multipart body."""
+    global last
+    lines = [f"curl -X {method} {_quote(url)}"]
+    lines += [f"-H {_quote(f'{name}: {value}' if value else f'{name};')}" for name, value in headers.items()]
+    note = ""
+    if body:
+        if len(body) > _LONGEST_BODY:
+            note = f"\n(body cut, {len(body) // 1024} KB in all: this command won't run as it is)"
+            body = body[:_LONGEST_BODY] + "…"
+        lines.append(f"--data-raw {_quote(body)}")
+    lines += [f"-F {_quote(part)}" for part in form]
+    last = Sent(" \\\n  ".join(lines) + note)
+#@if logAlways
+    print(last.command)
+#@end
+
+
+def answered(status, text):
+    last.answer = f"The answer was {status} {mask_answer(text[:1000] + ('…' if len(text) > 1000 else ''))}".strip()
+#@if logAlways
+    print(last.answer)
+#@end
+
+
+def repeat(sent):
+    """What a failure ends with."""
+    return f"{sent.answer}\n\nRepeat this request:\n{sent.command}\n"
+
+
+def _quote(text):
+    """Single quotes for a bash command line, with each secret as "$NAME" outside them."""
+    marked = mask(text, "\x01", "\x02").replace("'", "'\\''")
+    return "'" + re.sub("\x01(\\w+)\x02", "'\"$\\1\"'", marked) + "'"

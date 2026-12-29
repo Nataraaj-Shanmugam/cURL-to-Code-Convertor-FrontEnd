@@ -1,0 +1,90 @@
+"""JSON with every digit kept: 10.00 stays 10.00, and a 20-digit ID stays whole."""
+import json
+from decimal import Decimal
+
+from .env import mask_answer
+
+MISSING = object()
+
+
+class Exact(float):
+    """A number that is written exactly as given, which a float would round or shorten."""
+
+    def __new__(cls, digits):
+        self = super().__new__(cls, digits)
+        self.digits = digits
+        return self
+
+    def __repr__(self):
+        return self.digits
+
+    def __eq__(self, other):
+        return same(self, other)
+
+    __hash__ = float.__hash__
+
+
+def parse(text):
+    try:
+        return json.loads(text, parse_float=Exact, parse_constant=_no_constant)
+    except ValueError:
+        # The parser's own error quotes the text, which can hold a secret.
+        raise ValueError(f"This is not JSON: {mask_answer(text[:300]) or 'the text is empty'}") from None
+
+
+def _no_constant(name):
+    raise ValueError(name)
+
+
+def write(value):
+    """JSON text. Only this writes an Exact as it is: json.dumps would write the float."""
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{json.dumps(str(key), ensure_ascii=False)}:{write(item)}" for key, item in value.items()) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(write(item) for item in value) + "]"
+    if isinstance(value, Exact):
+        return value.digits
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    return json.dumps(value, ensure_ascii=False)
+
+
+def text_of(value):
+    """The value for an address or a header: text without its quotes, anything else as JSON."""
+    return value if isinstance(value, str) else write(value)
+
+
+def parts(pointer):
+    return [part.replace("~1", "/").replace("~0", "~") for part in pointer.split("/")[1:]]
+
+
+def at(root, pointer):
+    """The value at a JSON Pointer such as /items/0/sku; MISSING when there is none."""
+    value = root
+    for part in parts(pointer):
+        if isinstance(value, dict) and part in value:
+            value = value[part]
+        elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
+            value = value[int(part)]
+        else:
+            return MISSING
+    return value
+
+
+def is_number(value):
+    return isinstance(value, (int, float, Decimal)) and not isinstance(value, bool)
+
+
+def number(value):
+    return Decimal(value.digits if isinstance(value, Exact) else str(value))
+
+
+def same(a, b):
+    """Whether two values are equal as JSON: numbers by value (10.50 is 10.5), "5" is not 5, True is not 1."""
+    if is_number(a) and is_number(b):
+        return number(a) == number(b)
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[key], b[key]) for key in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(same, a, b))
+    return type(a) is type(b) and a == b

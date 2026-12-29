@@ -1,0 +1,15 @@
+/** Repeats a request until its answer is the one waited for. */
+export async function waitUntil<T>(
+  what: string,
+  { upToSeconds, everySeconds }: { upToSeconds: number; everySeconds: number },
+  request: () => Promise<T>,
+  done: (answer: T) => boolean
+): Promise<T> {
+  const end = Date.now() + upToSeconds * 1000;
+  for (;;) {
+    const answer = await request();
+    if (done(answer)) return answer;
+    if (Date.now() + everySeconds * 1000 > end) throw new Error(`Waited ${upToSeconds} s for ${what}`);
+    await new Promise((next) => setTimeout(next, everySeconds * 1000));
+  }
+}

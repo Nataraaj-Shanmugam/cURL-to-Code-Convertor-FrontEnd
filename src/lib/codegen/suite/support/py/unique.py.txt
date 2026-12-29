@@ -1,0 +1,42 @@
+"""Values that are new each time a test runs, so a second run doesn't meet the first one's data."""
+import time
+import uuid
+from datetime import date, datetime, timedelta, timezone
+
+
+def unique_email(longest=254):
+    """test-1a2b3c4d5e6f@example.com, at most `longest` characters."""
+    domain = "@example.com"
+    return unique_text("test-", longest - len(domain)) + domain
+
+
+def unique_text(prefix, longest):
+    random = uuid.uuid4().hex
+    room = longest - len(prefix)
+    return random[: max(1, longest)] if room < 6 else prefix + random[: min(12, room)]
+
+
+def unique_digits(count):
+    """No leading zero, so it also works as a number."""
+    digits = ""
+    while len(digits) < count:
+        digits += str(uuid.uuid4().int)[1:]
+    return digits[:count].replace("0", "1", 1) if digits.startswith("0") else digits[:count]
+
+
+def unique_uuid():
+    return str(uuid.uuid4())
+
+
+def now():
+    """The current time: 2026-01-31T09:30:00Z."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def epoch():
+    return str(int(time.time() * 1000))
+
+
+def day(days):
+    """The date `days` from today: 2026-01-31."""
+    return (date.today() + timedelta(days=days)).isoformat()

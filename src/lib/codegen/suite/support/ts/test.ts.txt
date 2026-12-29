@@ -1,0 +1,238 @@
+//@if files
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
+//@end
+import { test as playwrightTest, type APIRequestContext, type APIResponse } from "@playwright/test";
+import { body as bodyWith, values, type Case } from "./cases";
+import { asCurl, repeat, shownAnswer, type Sent } from "./curl";
+//@if signed
+import { sign } from "./custom";
+//@end
+import { mask } from "./env";
+import { parseJson, textOf, writeJson, type Json } from "./json";
+
+export { expect } from "@playwright/test";
+
+/** One host and how to talk to it, when it isn't the one of playwright.config.ts. */
+export interface Connection {
+  baseURL: string;
+  headers?: Record<string, string>;
+  query?: Record<string, string>;
+  /** Accepts any certificate (curl -k). Use it against test environments only. */
+  ignoreHTTPSErrors?: boolean;
+  proxy?: { server: string; username?: string; password?: string };
+  clientCertificates?: { origin: string; certPath?: string; keyPath?: string; pfxPath?: string; passphrase?: string }[];
+}
+
+export interface Request {
+  method: string;
+  /** With {name} for each path value. */
+  path: string;
+  connection?: Connection;
+  pathValues?: Record<string, Json>;
+  /** "tag#2" is the second parameter called tag, here and in the other parts. */
+  query?: Record<string, Json>;
+  headers?: Record<string, string>;
+  cookies?: Record<string, string>;
+  json?: Json;
+  form?: Record<string, Json>;
+  multipart?: Record<string, FilePart | string>;
+  /** Any other body, as it is sent. */
+  body?: string | Buffer;
+  /** In milliseconds. */
+  timeout?: number;
+  /** Redirects to follow; none by default, as in curl. */
+  maxRedirects?: number;
+  //@if signed
+  /** Passes the finished request through sign() of custom.ts. */
+  signed?: boolean;
+  //@end
+}
+
+export interface FilePart {
+  file: string;
+  type: string;
+}
+
+export interface Answer {
+  status: number;
+  text: string;
+  /** How long the answer took, in milliseconds. */
+  milliseconds: number;
+  /** The first value of a header. */
+  header(name: string): string | undefined;
+  /** The value a Set-Cookie header gives to a cookie. */
+  cookie(name: string): string | undefined;
+  /** The answer as JSON, with every digit kept. */
+  json(): Json;
+  /** The JSON body the request was sent with, the row's changes included. */
+  sent: Json;
+}
+
+interface Fixtures {
+  /** Sends a request with the changes of a row. */
+  send(request: Request, row?: Case): Promise<Answer>;
+  /** Steps that undo what the test made. They run when the test ends, the last first, also after a failure. */
+  cleanUp(step: () => Promise<void>): void;
+  requests: Sent[];
+}
+
+export const test = playwrightTest.extend<Fixtures & { onFailure: void }>({
+  requests: async ({}, use) => use([]),
+
+  send: async ({ request, playwright, requests, baseURL, extraHTTPHeaders }, use) => {
+    const contexts = new Map<Connection, APIRequestContext>();
+    const contextOf = async ({ connection }: Request) => {
+      if (!connection) return request;
+      const { ignoreHTTPSErrors, proxy, clientCertificates } = connection;
+      const options = { ignoreHTTPSErrors, proxy, clientCertificates, extraHTTPHeaders: {} };
+      if (!contexts.has(connection)) contexts.set(connection, await playwright.request.newContext(options));
+      return contexts.get(connection)!;
+    };
+    const base: Connection = { baseURL: baseURL ?? "", headers: extraHTTPHeaders };
+    await use(async (given, row) => sendWith(await contextOf(given), given.connection ?? base, given, row, requests));
+    for (const context of contexts.values()) await context.dispose();
+  },
+
+  cleanUp: async ({ requests }, use) => {
+    const steps: (() => Promise<void>)[] = [];
+    await use((step) => void steps.push(step));
+    const failures: string[] = [];
+    for (const step of steps.reverse()) {
+      const before = [...requests];
+      try {
+        await step();
+      } catch (error) {
+        failures.push(`Clean-up failed: ${error instanceof Error ? error.message : String(error)}\n${repeat(requests.at(-1)!)}`);
+      }
+      // The test's own failure shows the request that failed, not the clean-up's.
+      requests.splice(0, requests.length, ...before);
+    }
+    if (failures.length) throw new Error(failures.join("\n"));
+  },
+
+  onFailure: [
+    async ({ requests }, use, testInfo) => {
+      await use();
+      const last = requests.at(-1);
+      if (!last || testInfo.status === testInfo.expectedStatus) return;
+      //@if logFailure
+      console.log(`${testInfo.title}: ${repeat(last)}`);
+      await testInfo.attach("Repeat this request", { body: repeat(last), contentType: "text/plain" });
+      //@end
+    },
+    { auto: true },
+  ],
+});
+
+async function sendWith(
+  context: APIRequestContext,
+  connection: Connection,
+  given: Request,
+  row: Case | undefined,
+  requests: Sent[]
+): Promise<Answer> {
+  const texts = (kind: string, all: Record<string, Json>) =>
+    Object.entries(values(kind, all, row)).map(([name, value]) => [name, textOf(value as Json)] as const);
+  let path = given.path;
+  for (const [name, value] of texts("path", given.pathValues ?? {})) path = path.split(`{${name}}`).join(encodeURIComponent(value));
+  const query = encoded(texts("query", { ...connection.query, ...given.query }), encodeURIComponent);
+  if (query) path += `?${query}`;
+  const headers = Object.fromEntries(texts("header", { ...connection.headers, ...given.headers }));
+  const cookies = texts("cookie", given.cookies ?? {}).map(([name, value]) => `${name}=${value}`);
+  if (cookies.length) headers.Cookie = cookies.join("; ");
+
+  let sent: Json = null;
+  let body = given.body;
+  if (given.json !== undefined) body = writeJson((sent = bodyWith(given.json, row)));
+  else if (given.form) body = encoded(texts("form", given.form), (text) => new URLSearchParams([["", text]]).toString().slice(1));
+  const url = connection.baseURL.replace(/\/+$/, "") + path;
+  //@if signed
+  if (given.signed) {
+    const signed = sign(given.method, path, { ...headers }, typeof body === "string" ? body : "");
+    Object.assign(headers, signed.headers);
+    if (typeof body === "string") body = signed.body;
+  }
+  //@end
+  //@if files
+  const parts = given.multipart && values("part", given.multipart, row);
+  const multipart = parts && formData(parts, given.multipart!);
+  if (multipart) for (const name of Object.keys(headers)) if (name.toLowerCase() === "content-type") delete headers[name];
+  const formArguments = Object.entries(parts ?? {}).map(([name, value]) => {
+    const file = typeof given.multipart![name] === "object" && (given.multipart![name] as FilePart);
+    return `${plain(name)}=${file ? `@${typeof value === "string" ? value : file.file};type=${file.type}` : textOf(value as Json)}`;
+  });
+  //@end
+
+  const request: Sent = {
+    //@if files
+    command: asCurl(given.method, url, headers, typeof body === "string" ? body : undefined, formArguments),
+    //@end
+    //@if !files
+    command: asCurl(given.method, url, headers, typeof body === "string" ? body : undefined),
+    //@end
+    answer: "There was no answer.",
+  };
+  requests.push(request);
+  //@if logAlways
+  console.log(request.command);
+  //@end
+  const start = Date.now();
+  let response: APIResponse;
+  try {
+    response = await context.fetch(url, {
+      method: given.method,
+      headers,
+      //@if files
+      ...(multipart ? { multipart } : body !== undefined && { data: Buffer.from(body) }),
+      //@end
+      //@if !files
+      ...(body !== undefined && { data: Buffer.from(body) }),
+      //@end
+      maxRedirects: given.maxRedirects ?? 0,
+      timeout: given.timeout,
+    });
+  } catch (error) {
+    // Playwright's own error ends with a log of every header sent, secrets included.
+    throw new Error(`Request failed: ${mask(String(error).split("Call log:")[0]!.trim())}`);
+  }
+  const text = await response.text();
+  const milliseconds = Date.now() - start;
+  request.answer = shownAnswer(response.status(), text);
+  //@if logAlways
+  console.log(request.answer);
+  //@end
+  return {
+    status: response.status(),
+    text,
+    milliseconds,
+    header: (name) => response.headersArray().find((header) => header.name.toLowerCase() === name.toLowerCase())?.value,
+    cookie: (name) =>
+      response
+        .headersArray()
+        .filter((header) => header.name.toLowerCase() === "set-cookie" && header.value.startsWith(`${name}=`))
+        .map((header) => header.value.slice(name.length + 1).split(";")[0]!)[0],
+    json: () => parseJson(text),
+    sent,
+  };
+}
+
+/** The name without the #2 that tells a repeated one apart. */
+const plain = (name: string) => name.replace(/#\d+$/, "");
+
+const encoded = (pairs: (readonly [string, string])[], encode: (text: string) => string) =>
+  pairs.map(([name, value]) => `${encode(plain(name))}=${encode(value)}`).join("&");
+//@if files
+
+function formData(parts: Record<string, Json | FilePart>, given: Record<string, FilePart | string>): FormData {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(parts)) {
+    const part = given[name];
+    if (typeof part === "object") {
+      const file = typeof value === "string" ? value : part.file;
+      form.append(plain(name), new File([readFileSync(file)], basename(file), { type: part.type }));
+    } else form.append(plain(name), textOf(value as Json));
+  }
+  return form;
+}
+//@end

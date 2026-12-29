@@ -1,0 +1,15 @@
+import time
+
+import pytest
+
+
+def wait_until(what, up_to_seconds, every_seconds, request, done):
+    """Repeats a request until its answer is the one waited for."""
+    end = time.monotonic() + up_to_seconds
+    while True:
+        answer = request()
+        if done(answer):
+            return answer
+        if time.monotonic() + every_seconds > end:
+            pytest.fail(f"Waited {up_to_seconds} s for {what}", pytrace=False)
+        time.sleep(every_seconds)

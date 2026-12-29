@@ -5,11 +5,7 @@
 import type { RequestModel } from "../model";
 
 export type TargetId =
-  | "java-restassured"
-  | "java-httpclient"
-  | "playwright-ts"
-  | "playwright-java"
-  | "python-pytest";
+  "java-restassured" | "java-httpclient" | "playwright-ts" | "playwright-java" | "python-pytest";
 
 export type TargetLanguage = "java" | "typescript" | "python";
 
@@ -109,6 +105,8 @@ export interface TargetFile {
   tab: string;
   label: string;
   name: string;
+  /** Where the file goes in the project; worked out from its name when absent. */
+  path?: string;
   content: string;
   /** For syntax highlighting; plain text when absent. */
   language?: FileLanguage;

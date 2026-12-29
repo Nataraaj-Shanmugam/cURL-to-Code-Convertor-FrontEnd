@@ -1,0 +1,68 @@
+/**
+ * Runs a generated suite against the API of server.mjs and compares what it received with what the pasted
+ * requests and their rows say it should.
+ * Usage: node scripts/targets/suites/run.mjs <project-dir> -- <command> [args...]   (PORT picks the API's port)
+ */
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { startApi } from "./server.mjs";
+
+const [dir, sep, command, ...args] = process.argv.slice(2);
+if (!dir || sep !== "--" || !command) {
+  console.error("Usage: node scripts/targets/suites/run.mjs <project-dir> -- <command> [args...]");
+  process.exit(2);
+}
+const port = Number(process.env.PORT ?? 8787);
+const project = resolve(dir);
+const { env, values, expected, json } = JSON.parse(
+  readFileSync(join(project, "harness.json"), "utf8")
+);
+const api = await startApi(port, values);
+
+const code = await new Promise((done) => {
+  const child = spawn(command, args, {
+    cwd: project,
+    stdio: "inherit",
+    env: { ...process.env, LC_ALL: "C.UTF-8", ...env, BASE_URL: `http://localhost:${port}` },
+  });
+  child.on("exit", (c) => done(c ?? 1));
+  child.on("error", (e) => {
+    console.error(e);
+    done(1);
+  });
+});
+api.stop();
+
+function normal(line) {
+  const r = JSON.parse(line);
+  const [path, query] = r.url.split("?");
+  const headers = Object.fromEntries(
+    Object.entries(r.headers).sort(([a], [b]) => (a < b ? -1 : 1))
+  );
+  if (headers.cookie) headers.cookie = headers.cookie.split("; ").sort().join("; ");
+  return JSON.stringify({
+    ...r,
+    url: query ? `${path}?${query.split("&").sort().join("&")}` : path,
+    headers,
+  });
+}
+
+const failures = [];
+if (expected) {
+  const left = api.received.map(normal);
+  // Without a JSON library the rows that change a JSON body are not generated.
+  for (const line of expected) {
+    const at = left.indexOf(line);
+    if (at >= 0) left.splice(at, 1);
+    else if (json || !JSON.parse(line).body.startsWith("{")) failures.push(`not received: ${line}`);
+  }
+  left.forEach((line) => failures.push(`not expected: ${line}`));
+} else if (api.openOrders()) failures.push(`${api.openOrders()} orders were not cleaned up`);
+
+console.log(`\n${dir}: command exited with ${code}; ${api.received.length} requests received.`);
+if (failures.length) {
+  console.error(`${failures.length} differences:\n${failures.map((f) => `  - ${f}`).join("\n")}`);
+  process.exit(1);
+}
+process.exit(code);

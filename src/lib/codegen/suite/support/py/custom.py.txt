@@ -1,0 +1,10 @@
+"""Your own code. sign() is the last step before a request is sent: it gets everything a signature covers and returns
+the headers to add. This file is yours: keep it when you generate the project again."""
+
+
+#@if signHeaders
+# Headers the request came with that this has to make: SIGNED_HEADERS
+#@end
+def sign(method, path, headers, body):
+    """Returns the headers to add, and the body to send (the one it got, unless it has to change)."""
+    raise NotImplementedError("Fill in sign() in support/custom.py")

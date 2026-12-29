@@ -1,9 +1,9 @@
-import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-import colors from 'tailwindcss/colors';
-import { CHIP_COLORS, METHOD_COLORS, METHOD_COLOR_FALLBACK } from '@/constants/curl';
-import { CODE_COLORS } from '@/lib/codeTheme';
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import colors from "tailwindcss/colors";
+import { CHIP_COLORS, METHOD_COLORS, METHOD_COLOR_FALLBACK } from "@/constants/curl";
+import { CODE_COLORS } from "@/lib/codeTheme";
 
 /** WCAG 2.x contrast between two sRGB colours. */
 function luminance([r, g, b]: [number, number, number]) {
@@ -18,7 +18,7 @@ function ratio(a: [number, number, number], b: [number, number, number]) {
   return (hi + 0.05) / (lo + 0.05);
 }
 function hexToRgb(hex: string): [number, number, number] {
-  const h = hex.replace('#', '');
+  const h = hex.replace("#", "");
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
 }
 function hslToRgb(h: number, s: number, l: number): [number, number, number] {
@@ -48,16 +48,16 @@ function pairs(classes: string) {
   } as const;
 }
 
-describe('status colours clear WCAG AA (4.5:1) in both themes', () => {
+describe("status colours clear WCAG AA (4.5:1) in both themes", () => {
   const maps: [string, string][] = [
     ...Object.entries(METHOD_COLORS).map(([k, v]): [string, string] => [`method ${k}`, v]),
-    ['method fallback', METHOD_COLOR_FALLBACK],
+    ["method fallback", METHOD_COLOR_FALLBACK],
     ...Object.entries(CHIP_COLORS).map(([k, v]): [string, string] => [`chip ${k}`, v]),
   ];
 
-  it.each(maps)('%s', (_name, classes) => {
+  it.each(maps)("%s", (_name, classes) => {
     const p = pairs(classes);
-    for (const theme of ['light', 'dark'] as const) {
+    for (const theme of ["light", "dark"] as const) {
       const [bg, fg] = p[theme];
       expect(bg, `${theme} background of "${classes}"`).toBeTruthy();
       expect(fg, `${theme} text of "${classes}"`).toBeTruthy();
@@ -65,47 +65,52 @@ describe('status colours clear WCAG AA (4.5:1) in both themes', () => {
     }
   });
 
-  it('every HTTP method has its own colour (no two methods look alike)', () => {
+  it("every HTTP method has its own colour (no two methods look alike)", () => {
     const values = Object.values(METHOD_COLORS);
     expect(new Set(values).size).toBe(values.length);
   });
 });
 
-describe('theme tokens (src/index.css)', () => {
-  const css = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
+describe("theme tokens (src/index.css)", () => {
+  const css = readFileSync(join(process.cwd(), "src/index.css"), "utf8");
   const block = (selector: string) => {
     const start = css.indexOf(`${selector} {`);
-    return css.slice(start, css.indexOf('}', start));
+    return css.slice(start, css.indexOf("}", start));
   };
   const tokens = (selector: string) => {
     const out: Record<string, [number, number, number]> = {};
-    for (const m of block(selector).matchAll(/--([a-z-]+):\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%/g)) {
+    for (const m of block(selector).matchAll(
+      /--([a-z-]+):\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%/g
+    )) {
       out[m[1]!] = hslToRgb(Number(m[2]), Number(m[3]), Number(m[4]));
     }
     return out;
   };
 
   const text: [string, string][] = [
-    ['foreground', 'background'],
-    ['foreground', 'card'],
-    ['muted-foreground', 'background'],
-    ['muted-foreground', 'muted'],
-    ['muted-foreground', 'card'],
-    ['primary-foreground', 'primary'],
-    ['accent-foreground', 'accent'],
-    ['secondary-foreground', 'secondary'],
-    ['destructive-foreground', 'destructive'],
-    ['destructive', 'background'],
-    ['success', 'background'],
-    ['warning-text', 'background'],
-    ['primary', 'background'],
-    ['code-fg', 'code-bg'],
+    ["foreground", "background"],
+    ["foreground", "card"],
+    ["muted-foreground", "background"],
+    ["muted-foreground", "muted"],
+    ["muted-foreground", "card"],
+    ["primary-foreground", "primary"],
+    ["accent-foreground", "accent"],
+    ["secondary-foreground", "secondary"],
+    ["destructive-foreground", "destructive"],
+    ["destructive", "background"],
+    ["success", "background"],
+    ["warning-text", "background"],
+    ["primary", "background"],
+    ["code-fg", "code-bg"],
   ];
 
-  for (const [theme, selector] of [['light', ':root'], ['dark', '.dark']] as const) {
+  for (const [theme, selector] of [
+    ["light", ":root"],
+    ["dark", ".dark"],
+  ] as const) {
     describe(theme, () => {
-      const t = { ...tokens(':root'), ...tokens(selector) };
-      it.each(text)('%s on %s', (fg, bg) => {
+      const t = { ...tokens(":root"), ...tokens(selector) };
+      it.each(text)("%s on %s", (fg, bg) => {
         expect(t[fg], `--${fg}`).toBeTruthy();
         expect(t[bg], `--${bg}`).toBeTruthy();
         expect(ratio(t[fg]!, t[bg]!)).toBeGreaterThanOrEqual(4.5);
@@ -113,8 +118,8 @@ describe('theme tokens (src/index.css)', () => {
     });
   }
 
-  it('every syntax colour is legible on the code surface (the XML prolog included)', () => {
-    const bg = tokens(':root')['code-bg']!;
+  it("every syntax colour is legible on the code surface (the XML prolog included)", () => {
+    const bg = tokens(":root")["code-bg"]!;
     for (const [name, hex] of Object.entries(CODE_COLORS)) {
       expect(ratio(hexToRgb(hex), bg), `syntax colour ${name}`).toBeGreaterThanOrEqual(4.5);
     }
@@ -122,26 +127,36 @@ describe('theme tokens (src/index.css)', () => {
   });
 });
 
-describe('one colour map per concept', () => {
+describe("one colour map per concept", () => {
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((f) => {
       const p = join(dir, f);
-      return statSync(p).isDirectory() ? (f === '__tests__' ? [] : walk(p)) : /\.tsx?$/.test(f) ? [p] : [];
+      return statSync(p).isDirectory()
+        ? f === "__tests__"
+          ? []
+          : walk(p)
+        : /\.tsx?$/.test(f)
+          ? [p]
+          : [];
     });
-  const files = walk(join(process.cwd(), 'src')).filter((f) => !f.endsWith('constants/curl.ts'));
+  const files = walk(join(process.cwd(), "src")).filter((f) => !f.endsWith("constants/curl.ts"));
 
-  it('no component keeps its own method-colour map', () => {
-    const offenders = files.filter((f) => /METHOD_COLORS\s*[:=]|GET:\s*"bg-/.test(readFileSync(f, 'utf8')));
+  it("no component keeps its own method-colour map", () => {
+    const offenders = files.filter((f) =>
+      /METHOD_COLORS\s*[:=]|GET:\s*"bg-/.test(readFileSync(f, "utf8"))
+    );
     expect(offenders).toEqual([]);
   });
 
-  it('no translucent green/amber/red chip backgrounds (they fail contrast on tinted surfaces)', () => {
-    const offenders = files.filter((f) => /<Badge[^>]*bg-(green|amber|yellow|orange|red|blue)-500\/\d+/.test(readFileSync(f, 'utf8')));
+  it("no translucent green/amber/red chip backgrounds (they fail contrast on tinted surfaces)", () => {
+    const offenders = files.filter((f) =>
+      /<Badge[^>]*bg-(green|amber|yellow|orange|red|blue)-500\/\d+/.test(readFileSync(f, "utf8"))
+    );
     expect(offenders).toEqual([]);
   });
 
-  it('there is a single code surface: no bg-slate-950 panes outside the shared CodeBlock', () => {
-    const offenders = files.filter((f) => readFileSync(f, 'utf8').includes('bg-slate-950'));
+  it("there is a single code surface: no bg-slate-950 panes outside the shared CodeBlock", () => {
+    const offenders = files.filter((f) => readFileSync(f, "utf8").includes("bg-slate-950"));
     expect(offenders).toEqual([]);
   });
 });

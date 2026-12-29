@@ -1,0 +1,42 @@
+import pytest
+
+from support import api, curl
+from support.env import mask_answer
+
+
+@pytest.fixture(autouse=True)
+def _forget_last_request():
+    curl.last = None
+
+
+@pytest.fixture
+def clean_up():
+    """clean_up(step) undoes what the test made. The steps run when the test ends, the last first, also after a
+    failure; a failed clean-up is reported beside the test's own failure."""
+    steps = []
+    yield steps.append
+    failures = []
+    for step in reversed(steps):
+        before = curl.last
+        try:
+            step()
+        except (Exception, pytest.fail.Exception) as error:
+            failures.append(f"Clean-up failed: {error}\n{curl.repeat(curl.last)}")
+        # The test's own failure shows the request that failed, not the clean-up's.
+        curl.last = before
+    if failures:
+        curl.last = None
+        pytest.fail("\n".join(failures), pytrace=False)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """Hides secrets in every failure and ends it with the cURL command that repeats the request."""
+    report = (yield).get_result()
+    if report.failed:
+        text = mask_answer(report.longreprtext)
+#@if logFailure
+        if curl.last:
+            text += f"\n\n{curl.repeat(curl.last)}"
+#@end
+        report.longrepr = text

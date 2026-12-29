@@ -1,0 +1,153 @@
+//@if data
+import { readFileSync } from "node:fs";
+//@end
+//@if make
+import { env } from "./env";
+//@end
+//@if xml
+import { xmlText } from "./env";
+//@end
+//@if data
+import { Exact, parseJson, parts, read, textOf, type Json } from "./json";
+//@end
+//@if !data
+import { Exact, parts, read, textOf, type Json } from "./json";
+//@end
+
+/**
+ * One row of a data table: a name, and only what differs from the request. A place is a JSON Pointer in the body
+ * (/contact/email), or "header X-Channel", "query limit", "path userId", "cookie sid", "form tag#2" (the second tag).
+ */
+export interface Case {
+  /** All that a report shows of the row. */
+  name: string;
+  /** Values sent in the place of the request's own. A function runs inside the test: for a secret, or a new value. */
+  set?: Record<string, Json | (() => Json)>;
+  /** Places left out of the request. */
+  remove?: string[];
+  /** The statuses this row expects, when they differ from the table's. */
+  expected?: number[];
+  /** A text the answer has to hold. */
+  contains?: string;
+}
+
+const valueOf = (row: Case, place: string): Json => {
+  const value = row.set![place];
+  return typeof value === "function" ? value() : value!;
+};
+
+/** The request's body with the row's values put in, then the places it leaves out taken out. */
+export function body(request: Json, row?: Case): Json {
+  let root = copy(request);
+  const depth = (place: string) => parts(place).length;
+  const isBody = (place: string) => place === "" || place.startsWith("/");
+  // Parents before children.
+  for (const place of Object.keys(row?.set ?? {}).filter(isBody).sort((a, b) => depth(a) - depth(b))) {
+    if (goneWithParent(row!, place)) continue;
+    if (place === "") root = copy(valueOf(row!, place));
+    else put(root, place, copy(valueOf(row!, place)));
+  }
+  // From the end, so that taking out /items/2 doesn't move /items/10.
+  for (const place of (row?.remove ?? []).filter(isBody).sort(fromTheEnd))
+    if (!goneWithParent(row!, place)) put(root, place, undefined);
+  return root;
+}
+
+/** Whether the row takes out the place's parent, or makes it something that holds nothing. */
+function goneWithParent(row: Case, place: string): boolean {
+  for (let slash = place.lastIndexOf("/"); slash > 0; slash = place.lastIndexOf("/", slash - 1)) {
+    const parent = place.slice(0, slash);
+    if (row.remove?.includes(parent)) return true;
+    if (row.set && parent in row.set && !holds(valueOf(row, parent))) return true;
+  }
+  return false;
+}
+
+const holds = (value: Json | undefined): boolean =>
+  typeof value === "object" && value !== null && !(value instanceof Exact);
+
+/** Sets, or with undefined takes out, one value. A new name is added; a missing parent stops the test. */
+function put(root: Json, place: string, value: Json | undefined): void {
+  const last = parts(place).pop()!;
+  const parent = read(root, place.slice(0, place.lastIndexOf("/")));
+  if (Array.isArray(parent) && /^\d+$/.test(last) && Number(last) < parent.length) {
+    if (value === undefined) parent.splice(Number(last), 1);
+    else parent[Number(last)] = value;
+  } else if (holds(parent) && !Array.isArray(parent)) {
+    const object = parent as { [key: string]: Json };
+    if (value === undefined) delete object[last];
+    else Object.defineProperty(object, last, { value, enumerable: true, writable: true, configurable: true });
+  } else throw new Error(`The body has no place for ${place}`);
+}
+
+function fromTheEnd(a: string, b: string): number {
+  const [left, right] = [a.split("/"), b.split("/")];
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    const [x, y] = [left[i]!, right[i]!];
+    if (x !== y) return /^\d+$/.test(x) && /^\d+$/.test(y) ? Number(y) - Number(x) : y < x ? -1 : 1;
+  }
+  return right.length - left.length;
+}
+
+function copy(value: Json): Json {
+  if (Array.isArray(value)) return value.map(copy);
+  if (holds(value)) return Object.fromEntries(Object.entries(value as object).map(([key, item]) => [key, copy(item as Json)]));
+  return value;
+}
+
+/** What a place outside the body is sent with: the request's own text unless the row changes it. */
+export function textFor(place: string, request: string, row?: Case): string | undefined {
+  if (row?.remove?.includes(place)) return undefined;
+  return row?.set && place in row.set ? textOf(valueOf(row, place)) : request;
+}
+
+/** The request's values of one kind ("header", "query", "path", "cookie", "form", "part") with the row's changes. */
+export function values<T>(kind: string, request: Record<string, T>, row?: Case): Record<string, T | Json> {
+  const out: Record<string, T | Json> = { ...request };
+  const key = (place: string) => {
+    const name = place.slice(kind.length + 1);
+    const given = kind === "header" && Object.keys(out).find((other) => other.toLowerCase() === name.toLowerCase());
+    return given || name;
+  };
+  for (const place of Object.keys(row?.set ?? {}))
+    if (place.startsWith(`${kind} `)) out[key(place)] = valueOf(row!, place);
+  for (const place of row?.remove ?? []) if (place.startsWith(`${kind} `)) delete out[key(place)];
+  return out;
+}
+//@if xml
+
+/** One value of an XML body, between the text around it; nothing at all when the row leaves it out. */
+export function xmlPart(row: Case | undefined, place: string, before: string, value: string, after: string): string {
+  if (row?.remove?.includes(place)) return "";
+  return before + (row?.set && place in row.set ? xmlText(textOf(valueOf(row, place))) : value) + after;
+}
+//@end
+//@if data
+
+/**
+ * The rows of a data file: "accepted" and "rejected". A value {"$number": "10.00"} is a number that keeps its
+ * digits, {"$make": "Bearer ${env:NAME}"} is made inside the test, {"$repeat": ["a", 500]} is long text, and
+ * {"$value": …} is taken as it is.
+ */
+export function loadCases(file: string): { accepted: Case[]; rejected: Case[] } {
+  const rows = parseJson(readFileSync(file, "utf8")) as unknown as { accepted?: Case[]; rejected?: Case[] };
+  const read = (row: Case): Case => ({
+    ...row,
+    ...(row.set && { set: Object.fromEntries(Object.entries(row.set).map(([place, value]) => [place, marked(value as Json)])) }),
+  });
+  return { accepted: (rows.accepted ?? []).map(read), rejected: (rows.rejected ?? []).map(read) };
+}
+
+function marked(value: Json): Json | (() => Json) {
+  if (value && typeof value === "object" && !Array.isArray(value) && !(value instanceof Exact)) {
+    const [mark, content] = Object.entries(value)[0] ?? [];
+    if (Object.keys(value).length === 1) {
+      if (mark === "$number") return new Exact(content as string);
+      if (mark === "$repeat") return (content as [string, number])[0].repeat((content as [string, number])[1]);
+      if (mark === "$value") return content as Json;
+      if (mark === "$make") return () => (content as string).replace(/\$\{env:(\w+)}/g, (_, name: string) => env(name));
+    }
+  }
+  return value;
+}
+//@end

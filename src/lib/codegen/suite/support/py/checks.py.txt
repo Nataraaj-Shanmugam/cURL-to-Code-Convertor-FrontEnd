@@ -1,0 +1,215 @@
+"""Checks on one answer. All of them run, and verify() reports every one that failed."""
+import re
+#@if xml
+import xml.etree.ElementTree as ElementTree
+#@end
+
+import pytest
+
+from .env import mask_answer
+from .exact import MISSING, at, is_number, number, parse, same, text_of, write
+#@if schema
+from .schema import schema_problems
+#@end
+
+_FORMATS = {
+    "uuid": r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+    "date": r"\d{4}-\d{2}-\d{2}",
+    "date-time": r"\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?([Zz]|[+-]\d{2}:?\d{2})?",
+    "email": r"[^@\s]+@[^@\s]+",
+}
+_TYPES = {
+    "text": ("text", lambda value: isinstance(value, str)),
+    "number": ("a number", is_number),
+    "bool": ("true or false", lambda value: isinstance(value, bool)),
+    "object": ("an object", lambda value: isinstance(value, dict)),
+    "list": ("a list", lambda value: isinstance(value, list)),
+}
+
+
+class Checks:
+    def __init__(self, text):
+        self._text = text
+        self._failures = []
+        self._parsed = None
+
+    def verify(self):
+        """Fails with every check that didn't hold, one line each."""
+        if self._failures:
+            pytest.fail(mask_answer("\n".join(self._failures)), pytrace=False)
+
+    def there(self, path):
+        return self._that(self._at(path) is not MISSING, f"{path} should be in the answer")
+
+    def absent(self, path):
+        return self._that(self._at(path) is MISSING, f"{path} should not be in the answer")
+
+    def text(self, path):
+        return self._type(path, "text")
+
+    def number(self, path):
+        return self._type(path, "number")
+
+    def bool(self, path):
+        return self._type(path, "bool")
+
+    def object(self, path):
+        return self._type(path, "object")
+
+    def list(self, path):
+        return self._type(path, "list")
+
+    def optional(self, path, type):
+        """When the field is in the answer, it has this type: "text", "number", "bool", "object" or "list"."""
+        return self if self._at(path) is MISSING else self._type(path, type)
+
+    def equal(self, path, expected):
+        """The value equals this one: numbers by value, everything else exactly."""
+        actual = self._at(path)
+        return self._that(same(actual, expected), f"{path} should be {write(expected)}, it was {self._shown(path)}")
+
+    def sent(self, path, value):
+        """The value equals the one the request was sent with, when it was sent with one."""
+        return self if value is MISSING else self.equal(path, value)
+
+    def sent_text(self, path, value):
+        """The same for a value from the address, a header or a form, which is text on its way out."""
+        actual = self._at(path)
+        return self if value is None else self._that(
+            actual is not MISSING and text_of(actual) == value,
+            f'{path} should be "{value}", it was {self._shown(path)}',
+        )
+
+    def one_of(self, path, *values):
+        actual = self._at(path)
+        return self._that(
+            any(same(actual, value) for value in values),
+            f"{path} should be one of {write(values)}, it was {self._shown(path)}",
+        )
+
+    def above(self, path, limit):
+        actual = self._at(path)
+        return self._that(
+            is_number(actual) and number(actual) > number(limit),
+            f"{path} should be above {limit}, it was {self._shown(path)}",
+        )
+
+    def below(self, path, limit):
+        actual = self._at(path)
+        return self._that(
+            is_number(actual) and number(actual) < number(limit),
+            f"{path} should be below {limit}, it was {self._shown(path)}",
+        )
+
+    def length(self, path, items):
+        actual = self._at(path)
+        return self._that(
+            isinstance(actual, list) and len(actual) == items,
+            f"{path} should have {items} items, it was {self._shown(path)}",
+        )
+
+    def every(self, path, item, type):
+        """Every item of the list has `item` (a pointer inside the item) of this type."""
+        actual = self._at(path)
+        if not isinstance(actual, list):
+            return self._that(False, f"{path} should be a list, it was {self._shown(path)}")
+        for index in range(len(actual)):
+            self._type(f"{path}/{index}{item}", type)
+        return self
+
+    def format(self, path, name):
+        """ "uuid", "date", "date-time" or "email"."""
+        actual = self._at(path)
+        return self._that(
+            isinstance(actual, str) and re.fullmatch(_FORMATS[name], actual) is not None,
+            f"{path} should be a {name}, it was {self._shown(path)}",
+        )
+
+    def no_errors(self):
+        """GraphQL answers 200 for a failed query too, with the reasons under "errors"."""
+        return self._that(self._at("/errors") in (MISSING, None, []), f"the answer has errors: {self._shown('/errors')}")
+
+    def contains(self, text):
+        return self._that(text in self._text, f'the answer should contain "{text}"')
+
+    def empty(self):
+        return self._that(not self._text.strip(), f'the answer should be empty, it was "{self._text[:300]}"')
+
+    def header(self, name, actual, expected):
+        """A header of the answer. A Content-Type is compared without its charset."""
+        value = actual or ""
+        if name.lower() == "content-type" and ";" not in expected:
+            value = value.split(";")[0].strip()
+        return self._that(
+            value.lower() == expected.lower(), f"header {name} should be \"{expected}\", it was {actual or 'missing'}"
+        )
+
+    def faster_than(self, milliseconds, response):
+        actual = round(response.elapsed.total_seconds() * 1000)
+        return self._that(actual < milliseconds, f"the answer took {actual} ms, more than {milliseconds} ms")
+#@if schema
+
+    def schema(self, file):
+        """The whole shape of the answer matches a JSON Schema file."""
+        problems = schema_problems(file, parse(self._text))
+        return self._that(not problems, f"the answer doesn't match {file}:\n" + "\n".join(problems))
+#@end
+#@if xml
+
+    def xml_there(self, path):
+        """The element or attribute at a path such as /order/id or /order/@id."""
+        return self._that(self._xml(path) is not None, f"{path} should be in the answer")
+
+    def xml_equal(self, path, expected):
+        actual = self._xml(path)
+        return self._that(
+            actual == expected,
+            f'{path} should be "{expected}", it was ' + ("missing" if actual is None else f'"{actual[:300]}"'),
+        )
+
+    def _xml(self, path):
+        try:
+            root = ElementTree.fromstring(self._text.encode())
+        except ElementTree.ParseError:
+            pytest.fail(f"The answer is not XML: {mask_answer(self._text[:300])}", pytrace=False)
+        found = [root]
+        for depth, step in enumerate(path[1:].split("/")):
+            name, index = re.fullmatch(r"(?:.*:)?([^\[]+)(?:\[(\d+)])?", step).groups()
+            if step.startswith("@"):
+                return next((v for k, v in found[0].attrib.items() if k.split("}")[-1] == name.lstrip("@")), None)
+            # Names without their prefix: /Envelope/Body matches <soap:Envelope><soap:Body>.
+            level = found if depth == 0 else [child for element in found for child in element]
+            level = [element for element in level if element.tag.split("}")[-1] == name]
+            found = level[int(index) - 1 :][:1] if index else level
+            if not found:
+                return None
+        return "".join(found[0].itertext())
+#@end
+
+    def _type(self, path, type):
+        words, right = _TYPES[type]
+        return self._that(right(self._at(path)), f"{path} should be {words}, it was {self._shown(path)}")
+
+    def _at(self, path):
+        if self._parsed is None:
+            try:
+                self._parsed = (parse(self._text),)
+            except ValueError:
+                pytest.fail(
+                    f"The answer is not JSON: {mask_answer(self._text[:300])}" if self._text.strip() else "The answer is empty",
+                    pytrace=False,
+                )
+        return at(self._parsed[0], path)
+
+    def _shown(self, path):
+        value = self._at(path)
+        if value is MISSING:
+            return "missing"
+        # A field that looks like a secret keeps its value to itself.
+        name = f'"{path.rpartition("/")[2]}":'
+        return mask_answer(name + write(value)[:300])[len(name) :]
+
+    def _that(self, holds, message):
+        if not holds:
+            self._failures.append(message)
+        return self

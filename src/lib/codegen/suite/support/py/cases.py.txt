@@ -1,0 +1,162 @@
+"""Rows of a data table: a name, and only what differs from the request."""
+import copy
+#@if make
+import re
+#@end
+#@if data
+from pathlib import Path
+#@end
+
+#@if make
+from .env import env
+#@end
+#@if xml
+from .env import xml_text
+#@end
+#@if data
+from .exact import at, parse, parts, text_of
+#@end
+#@if !data
+from .exact import at, parts, text_of
+#@end
+
+NOT_SENT = object()
+
+
+class Case:
+    """A place is a JSON Pointer in the body (/contact/email), or "header X-Channel", "query limit", "path userId",
+    "cookie sid", "form tag#2" (the second tag). A function as a value runs inside the test: for a secret, which must
+    not be part of the row, or for a value that is new each run."""
+
+    def __init__(self, name, changes=None, expected=None, contains=None):
+        self.name = name
+        self.changes = changes or {}
+        self.expected = expected
+        self.contains = contains
+
+    def __str__(self):
+        return self.name
+
+    # All that a report shows of the row.
+    __repr__ = __str__
+
+    def value(self, place):
+        value = self.changes[place]
+        return value() if callable(value) else value
+
+
+def text_for(place, request, case=None):
+    """What a place outside the body is sent with: the request's own text unless the row changes it, None when the row
+    leaves it out."""
+    if case is None or place not in case.changes:
+        return request
+    return None if case.changes[place] is NOT_SENT else text_of(case.value(place))
+
+
+def body(request, case=None):
+    """The request's body with the row's values put in, then the places it leaves out taken out."""
+    root = copy.deepcopy(request)
+    if case is None:
+        return root
+    places = [place for place in case.changes if place == "" or place.startswith("/")]
+    # Parents before children.
+    for place in sorted(places, key=lambda place: len(parts(place))):
+        if case.changes[place] is NOT_SENT or _gone_with_parent(case, place):
+            continue
+        if place == "":
+            root = copy.deepcopy(case.value(place))
+        else:
+            _put(root, place, copy.deepcopy(case.value(place)))
+    # From the end, so that taking out /items/2 doesn't move /items/10.
+    order = lambda place: [(1, int(part), "") if part.isdigit() else (0, 0, part) for part in parts(place)]
+    for place in sorted(places, key=order, reverse=True):
+        if case.changes[place] is NOT_SENT and not _gone_with_parent(case, place):
+            _put(root, place, NOT_SENT)
+    return root
+
+
+def _gone_with_parent(case, place):
+    """Whether the row takes out the place's parent, or makes it something that holds nothing."""
+    parent = place.rpartition("/")[0]
+    while parent:
+        if parent in case.changes and (
+            case.changes[parent] is NOT_SENT or not isinstance(case.value(parent), (dict, list))
+        ):
+            return True
+        parent = parent.rpartition("/")[0]
+    return False
+
+
+def _put(root, place, value):
+    """Sets, or takes out, one value. A new name is added; a missing parent stops the test."""
+    parent, last = at(root, place.rpartition("/")[0]), parts(place)[-1]
+    if isinstance(parent, list) and last.isdigit() and int(last) < len(parent):
+        last = int(last)
+    elif not isinstance(parent, dict):
+        raise ValueError(f"The body has no place for {place}")
+    if value is NOT_SENT:
+        parent.pop(last, None) if isinstance(parent, dict) else parent.pop(last)
+    else:
+        parent[last] = value
+
+
+def values(kind, request, case=None):
+    """The request's values of one kind ("header", "query", "path", "cookie", "form", "part") with the row's changes."""
+    out = dict(request)
+    for place in case.changes if case else ():
+        if not place.startswith(kind + " "):
+            continue
+        key = place[len(kind) + 1 :]
+        if kind == "header":
+            key = next((given for given in out if given.lower() == key.lower()), key)
+        if case.changes[place] is NOT_SENT:
+            out.pop(key, None)
+        else:
+            out[key] = text_of(case.value(place))
+    return out
+#@if xml
+
+
+def xml_part(case, place, before, value, after):
+    """One value of an XML body, between the text around it; nothing at all when the row leaves it out."""
+    if case is not None and place in case.changes:
+        if case.changes[place] is NOT_SENT:
+            return ""
+        value = xml_text(text_of(case.value(place)))
+    return before + value + after
+#@end
+#@if data
+
+
+def load_cases(file, rows):
+    """The rows of one list ("accepted", "rejected") of a data file. A value {"$number": "10.00"} is a number that
+    keeps its digits, {"$make": "Bearer ${env:NAME}"} is made inside the test, {"$repeat": ["a", 500]} is long text,
+    and {"$value": …} is taken as it is."""
+    path = Path(__file__).parent.parent / file
+    return [
+        Case(
+            row["name"],
+            {
+                **{place: _marked(value) for place, value in row.get("set", {}).items()},
+                **{place: NOT_SENT for place in row.get("remove", [])},
+            },
+            row.get("expected"),
+            row.get("contains"),
+        )
+        for row in parse(path.read_text(encoding="utf-8")).get(rows, [])
+    ]
+
+
+def _marked(value):
+    if isinstance(value, dict) and len(value) == 1:
+        [(mark, content)] = value.items()
+        if mark == "$number":
+            return parse(content)
+        if mark == "$repeat":
+            return content[0] * content[1]
+        if mark == "$value":
+            return content
+        if mark == "$make":
+            return lambda: re.sub(r"\$\{env:(\w+)}", lambda name: env(name[1]), content)
+    return value
+#@end

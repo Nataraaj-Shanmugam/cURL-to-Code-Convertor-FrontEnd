@@ -358,3 +358,62 @@ export function pyStr(value: BodyValue, nested = false): string {
     ? `Decimal('${pyDecimalStr(value.text)}')`
     : pyNumberStr(value);
 }
+
+/** The value as compact JSON text, every number as it is written. */
+export function exactJson(value: BodyValue): string {
+  if (value === null || typeof value === "boolean") return String(value);
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(exactJson).join(",")}]`;
+  if (value instanceof BodyObject)
+    return `{${[...value.entries].map(([k, v]) => `${JSON.stringify(k)}:${exactJson(v)}`).join(",")}}`;
+  return value.text;
+}
+
+/** Text that is the same for equal JSON values: numbers by value (10.50 is 10.5), object keys in any order. */
+export function canonicalJson(value: BodyValue): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value instanceof BodyObject)
+    return `{${[...value.entries]
+      .map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`)
+      .sort()
+      .join(",")}}`;
+  if (value === null || typeof value !== "object") return exactJson(value);
+  const parts = decimalParts(value.text);
+  if (!parts) return value.text;
+  const digits = parts.digits.replace(/0+$/, "");
+  if (!digits) return "0";
+  return `${parts.negative ? "-" : ""}${digits}e${parts.exp + parts.digits.length - digits.length}`;
+}
+
+/** Whether two JSON texts hold equal values; text that is not JSON equals only itself. */
+export function sameJson(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return canonicalJson(parseJsonExact(a)) === canonicalJson(parseJsonExact(b));
+  } catch {
+    return false;
+  }
+}
+
+/** a compared with b as numbers: negative, zero or positive. Both are JSON number texts. */
+export function compareNumbers(a: string, b: string): number {
+  const [x, y] = [decimalParts(a), decimalParts(b)];
+  if (!x || !y) return NaN;
+  const low = Math.min(x.exp, y.exp);
+  const big = (p: DecimalParts) =>
+    BigInt(p.digits || "0") * 10n ** BigInt(p.exp - low) * (p.negative ? -1n : 1n);
+  const difference = big(x) - big(y);
+  return difference > 0n ? 1 : difference < 0n ? -1 : 0;
+}
+
+/** a + b, written plainly, for JSON number texts of ordinary size. */
+export function addNumbers(a: string, b: string): string {
+  const [x, y] = [decimalParts(a)!, decimalParts(b)!];
+  const low = Math.min(x.exp, y.exp, 0);
+  const big = (p: DecimalParts) =>
+    BigInt(p.digits || "0") * 10n ** BigInt(p.exp - low) * (p.negative ? -1n : 1n);
+  const sum = big(x) + big(y);
+  const digits = (sum < 0n ? -sum : sum).toString().padStart(1 - low, "0");
+  const text = low ? `${digits.slice(0, low)}.${digits.slice(low)}` : digits;
+  return `${sum < 0n ? "-" : ""}${text}`;
+}

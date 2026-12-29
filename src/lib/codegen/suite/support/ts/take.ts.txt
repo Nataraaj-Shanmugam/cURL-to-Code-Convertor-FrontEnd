@@ -1,0 +1,46 @@
+import { maskAnswer } from "./env";
+//@if json
+import { comparable, parseJson, read, writeJson, type Json } from "./json";
+//@end
+import type { Answer } from "./test";
+
+//@if json
+/** Takes a value from an answer for a later step. A value that isn't there fails here, where it starts. */
+export function take(step: string, answer: Answer, pointer: string): Json {
+  return found(step, answer, pointer, read(parsed(step, answer), pointer));
+}
+
+/** From the list at `list`: `then` of the first item whose `field` equals `value`. */
+export function takeWhere(step: string, answer: Answer, list: string, field: string, value: Json, then: string): Json {
+  const items = read(parsed(step, answer), list);
+  const wanted = writeJson(comparable(value));
+  const item = Array.isArray(items)
+    ? items.find((one) => {
+        const given = read(one, field);
+        return given !== undefined && writeJson(comparable(given)) === wanted;
+      })
+    : undefined;
+  return found(step, answer, `item in ${list || "the list"} with ${field} ${wanted}`, item === undefined ? item : read(item, then));
+}
+
+function parsed(step: string, answer: Answer): Json {
+  try {
+    return parseJson(answer.text);
+  } catch {
+    throw new Error(`${step}: the answer is not JSON (${shown(answer)})`);
+  }
+}
+
+//@end
+/** A header or cookie of an answer. */
+export function takeText(step: string, answer: Answer, what: string, value: string | undefined): string {
+  return found(step, answer, what, value || undefined);
+}
+
+function found<T>(step: string, answer: Answer, what: string, value: T | null | undefined): T {
+  if (value === undefined || value === null) throw new Error(`${step}: no ${what} in the answer (${shown(answer)})`);
+  return value;
+}
+
+const shown = (answer: Answer) =>
+  `${answer.status} ${maskAnswer(answer.text.length > 300 ? `${answer.text.slice(0, 300)}…` : answer.text)}`;

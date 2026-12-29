@@ -4,12 +4,14 @@
  * when asked, with secret values replaced by environment variables.
  */
 import type { DataFormat, ParsedCurl } from "@/types/curl";
+import type { Place, Source } from "@/types/design";
 import { FORM_MODIFIERS } from "@/lib/curl/formField";
 import {
   atPointer,
   cutHoles,
   formPairs,
   locateJson,
+  locateXml,
   secretPlaces,
   secretXmlPlaces,
   type BodyHole,
@@ -17,6 +19,7 @@ import {
   type Span,
 } from "./bodyText";
 import { hostSettings } from "./hosts";
+import { numbered } from "./places";
 import { isInsecureCurl } from "@/lib/utils/insecureFlag";
 import {
   holdsSecret,
@@ -27,11 +30,21 @@ import {
 } from "@/lib/utils/redaction";
 import { fromJs, parseJsonExact, pyFloatRepr, pyJsonDumps, type BodyValue } from "./values";
 
+/** A value taken from an earlier answer of a flow, by the name of its variable. */
+export interface Capture {
+  kind: "capture";
+  name: string;
+  /** Text already (a header, a cookie), not a JSON value. */
+  text: boolean;
+}
+
 /** A secret part of a value, read from an environment variable when the test runs. */
 export interface SecretPart {
   env: string;
   /** The value from the cURL command (for .env.example it stays out; only the name is written). */
   value: string;
+  /** Where else the test gets the value: a setting, one made during the run, an earlier answer. */
+  from?: Extract<Source, { kind: "setting" | "unique" }> | Capture;
 }
 
 /** A value made of literal text and secrets: "Bearer " + API_TOKEN. */
@@ -39,7 +52,7 @@ export type Val = ReadonlyArray<string | SecretPart>;
 
 export const valText = (v: Val): string =>
   v.map((p) => (typeof p === "string" ? p : p.value)).join("");
-export const hasSecret = (v: Val): boolean => v.some((p) => typeof p !== "string");
+export const hasSecret = (v: Val): boolean => v.some((p) => typeof p !== "string" && !p.from);
 
 export type AuthType = "basic" | "digest" | "ntlm" | "negotiate";
 
@@ -70,7 +83,21 @@ export type Body =
       value: BodyValue | undefined;
       pieces?: Array<BodyPiece<Val>>;
       holes?: Map<string, BodyHole<Val>>;
+      /** Where the holes stand in `text`. */
+      cuts?: Array<{ span: Span; hole: BodyHole<Val> }>;
     };
+
+/** --cert, --key, --cacert and their options. */
+export interface Certificate {
+  cert: string | null;
+  key: string | null;
+  /** The certificate file is PKCS#12 (.p12, .pfx) rather than PEM. */
+  p12: boolean;
+  /** Null when the key has none. */
+  password: Val | null;
+  /** The certificate authority's file. */
+  ca: string | null;
+}
 
 export interface Proxy {
   scheme: string;
@@ -110,6 +137,13 @@ export interface RequestModel {
   detectedFormat: "json" | "xml";
   /** Values of path parameters that the request came with (/users/123 with 123 as userId). */
   pathValues: Record<string, string>;
+  /** The same values where the test gets them from somewhere else, by parameter name. */
+  pathVals: Record<string, Val>;
+  certificate: Certificate | null;
+  /** The request goes through the user's own code (a signature, an encrypted field) before it is sent. */
+  signed: boolean;
+  /** Headers left to that code. */
+  signedHeaders: string[];
   /** Environment variables the test reads, in first-use order. */
   secrets: SecretPart[];
   warnings: string[];
@@ -125,6 +159,10 @@ export interface ModelOptions {
   registry?: SecretPart[];
   /** Setting names of the hosts of a batch (hosts.ts); the request's own host is BASE_URL without it. */
   hosts?: ReadonlyMap<string, string>;
+  /** The emitter sets client certificates, so the model doesn't warn that they are missing. */
+  certificates?: boolean;
+  /** Values that come from an earlier answer of a flow, by place, with the text around them. */
+  captures?: ReadonlyMap<Place, Val>;
 }
 
 const FILE_MARKER = /\[File contents: ([^\]\n]+)\]/;
@@ -342,6 +380,27 @@ function certificateWarnings(ssl: Record<string, unknown>, insecure: boolean): s
   return out;
 }
 
+/** The client certificate and private CA of --cert, --key, --cacert, --pass and --cert-type. */
+function readCertificate(
+  ssl: Record<string, unknown>,
+  secret: (name: string, value: string, place?: Place) => Val
+): Certificate | null {
+  const text = (name: string) => (truthy(ssl[name]) ? pyText(ssl[name]) : null);
+  // client.pem:password; a Windows path (C:\\certs\\a.pem) has a colon of its own.
+  const [, cert = null, inline = null] =
+    /^((?:[A-Za-z]:[\\/])?[^:]*)(?::([\s\S]*))?$/.exec(text("cert") ?? "") ?? [];
+  const ca = text("cacert");
+  if (!cert && !ca) return null;
+  const password = text("pass") ?? inline;
+  return {
+    cert: cert || null,
+    key: text("key"),
+    p12: /p12/i.test(text("cert_type") ?? "") || /\.(p12|pfx)$/i.test(cert ?? ""),
+    password: password ? secret("CLIENT_KEY_PASSWORD", password, "certificate password") : null,
+    ca,
+  };
+}
+
 /** Whether a form pair is a secret: by its name, or by what its value holds. */
 const isSecretFormPair = (name: string, value: string): boolean =>
   isSecretName(name) || holdsSecret(value);
@@ -355,8 +414,40 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
   const named = opts.registry ?? secrets;
   const env = opts.secrets === "env";
 
+  const design = parsed.test_design;
+  const sources = design?.sources ?? {};
+  let signed = false;
+  const signedHeaders: string[] = [];
+
+  /** The variable the user named for this value: used as it is, whatever other values share the name. */
+  const namedSecret = (name: string, value: string): Val => {
+    let part = named.find((s) => s.env === name);
+    if (!part) named.push((part = { env: name, value }));
+    if (!secrets.includes(part)) secrets.push(part);
+    return [part];
+  };
+
+  /** What the user chose as the value's source, or null for the usual rules. */
+  const chosen = (place: Place, value: string): Val | null => {
+    const captured = opts.captures?.get(place);
+    if (captured) return captured;
+    const source = sources[place];
+    if (source?.kind === "fixed") return [value];
+    if (source?.kind === "setting") return [{ env: source.name, value, from: source }];
+    if (source?.kind === "unique") return [{ env: "", value, from: source }];
+    if (source?.kind === "custom") {
+      signed = true;
+      return [value];
+    }
+    if (!env) return null;
+    const name = source?.kind === "secret" ? source.name : design?.secretNames?.[place];
+    return name ? namedSecret(name, value) : null;
+  };
+
   /** A secret value as an environment variable: the same value reuses its variable; a clash gets a suffix. */
-  const secret = (name: string, value: string): Val => {
+  const secret = (name: string, value: string, place?: Place): Val => {
+    const given = place === undefined ? null : chosen(place, value);
+    if (given) return given;
     if (!env || value === "") return [value];
     const base = envName(name);
     let candidate = base;
@@ -376,8 +467,35 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
   };
 
   const headerVal = (name: string, value: string): Val => {
-    if (!env || !isSecretHeaderName(name)) return [value];
+    const place = `header ${name}`;
+    const source = sources[place];
+    if (opts.captures?.has(place) || (source && source.kind !== "secret"))
+      return chosen(place, value)!;
     const lower = name.toLowerCase();
+    if (lower === "cookie" && !source) {
+      // Only the secret cookies' values move to the environment: "sid=" + SID + "; theme=dark"
+      const out: Array<string | SecretPart> = [];
+      value.split(/(;\s*)/).forEach((piece, i) => {
+        const eq = i % 2 ? -1 : piece.indexOf("=");
+        const cname = eq >= 0 ? piece.slice(0, eq).trim() : "";
+        const cvalue = piece.slice(eq + 1);
+        const cookie = `cookie ${cname}`;
+        const moved =
+          cname && cvalue
+            ? (chosen(cookie, cvalue) ??
+              (env && isSecretCookie(cname, cvalue) ? secret(cname, cvalue, cookie) : null))
+            : null;
+        if (moved) out.push(piece.slice(0, eq + 1), ...moved);
+        else out.push(piece);
+      });
+      return out.reduce<Array<string | SecretPart>>((acc, p) => {
+        const last = acc[acc.length - 1];
+        if (typeof p === "string" && typeof last === "string") acc[acc.length - 1] = last + p;
+        else if (p !== "") acc.push(p);
+        return acc;
+      }, []);
+    }
+    if (!env || (!isSecretHeaderName(name) && !source)) return [value];
     if (lower === "authorization" || lower === "proxy-authorization") {
       const masked = redactAuthorizationValue(value, { placeholder: SENTINEL });
       if (masked.endsWith(SENTINEL) && masked !== SENTINEL) {
@@ -391,31 +509,12 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
               : "PROXY_TOKEN";
         return [
           prefix,
-          ...secret(varName, value.slice(value.indexOf(prefix) + prefix.length).trim()),
+          ...secret(varName, value.slice(value.indexOf(prefix) + prefix.length).trim(), place),
         ];
       }
-      return secret(lower === "authorization" ? "API_TOKEN" : "PROXY_TOKEN", value);
+      return secret(lower === "authorization" ? "API_TOKEN" : "PROXY_TOKEN", value, place);
     }
-    if (lower === "cookie") {
-      // Only the secret cookies' values move to the environment: "sid=" + SID + "; theme=dark"
-      const out: Array<string | SecretPart> = [];
-      value.split(/(;\s*)/).forEach((piece, i) => {
-        if (i % 2 === 1) return void out.push(piece);
-        const eq = piece.indexOf("=");
-        const cname = eq >= 0 ? piece.slice(0, eq).trim() : "";
-        const cvalue = eq >= 0 ? piece.slice(eq + 1) : "";
-        if (cname && cvalue && isSecretCookie(cname, cvalue))
-          out.push(piece.slice(0, eq + 1), ...secret(cname, cvalue));
-        else out.push(piece);
-      });
-      return out.reduce<Array<string | SecretPart>>((acc, p) => {
-        const last = acc[acc.length - 1];
-        if (typeof p === "string" && typeof last === "string") acc[acc.length - 1] = last + p;
-        else if (p !== "") acc.push(p);
-        return acc;
-      }, []);
-    }
-    return secret(name, value);
+    return secret(name, value, place);
   };
 
   // Headers: Content-Type is set separately; X-A and x-a are one header (the last wins, as in curl).
@@ -441,22 +540,34 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     if (truthy(value) && headerValue(parsed, name) === null)
       headers.set(name.toLowerCase(), [name, pyText(value)]);
   }
-  const headerList: Array<[string, Val]> = [...headers.values()].map(([name, value]) => [
-    name,
-    headerVal(name, value),
-  ]);
-
-  const query: Array<[string, Val]> = [];
-  for (const [key, value] of Object.entries(parsed.query_params ?? {})) {
-    for (const v of Array.isArray(value) ? value : [value]) {
-      const text = pyText(v);
-      query.push([key, env && isSecretName(key) ? secret(key, text) : [text]]);
-    }
+  const headerList: Array<[string, Val]> = [];
+  for (const [name, value] of headers.values()) {
+    if (sources[`header ${name}`]?.kind === "custom") {
+      signed = true;
+      signedHeaders.push(name);
+    } else headerList.push([name, headerVal(name, value)]);
   }
+
+  const pairs = Object.entries(parsed.query_params ?? {}).flatMap(([key, value]) =>
+    (Array.isArray(value) ? value : [value]).map((v): [string, string] => [key, pyText(v)])
+  );
+  const queryKeys = numbered(pairs.map(([key]) => key));
+  const query = pairs.map(([key, text], i): [string, Val] => {
+    const place = `query ${queryKeys[i]}`;
+    return [
+      key,
+      chosen(place, text) ?? (env && isSecretName(key) ? secret(key, text, place) : [text]),
+    ];
+  });
 
   const cookies: Array<[string, Val]> = Object.entries(parsed.cookies ?? {}).map(([key, value]) => {
     const text = pyText(value);
-    return [key, env && isSecretCookie(key, value) ? secret(key, text) : [text]];
+    const place = `cookie ${key}`;
+    return [
+      key,
+      chosen(place, text) ??
+        (env && isSecretCookie(key, value) ? secret(key, text, place) : [text]),
+    ];
   });
 
   const authConfig = rec(parsed.auth_config);
@@ -487,13 +598,13 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
       (authConfig.password === "" || pyText(authConfig.user).includes(":") || holdsSecret(user));
     auth = {
       type: authType as AuthType,
-      user: isKey ? secret("API_KEY", user) : [user],
-      password: secret("API_PASSWORD", password),
+      user: chosen("auth user", user) ?? (isKey ? secret("API_KEY", user) : [user]),
+      password: secret("API_PASSWORD", password, "auth password"),
       domain,
     };
   }
   const bearer = truthy(authConfig.bearer_token)
-    ? secret("API_TOKEN", pyText(authConfig.bearer_token))
+    ? secret("API_TOKEN", pyText(authConfig.bearer_token), "auth token")
     : null;
   if (truthy(authConfig.aws_sigv4))
     warnings.push(
@@ -512,7 +623,9 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
       parts.push({
         kind: "text",
         name,
-        value: isSecretName(name) ? secret(name, text) : [text],
+        value:
+          chosen(`part ${name}`, text) ??
+          (isSecretName(name) ? secret(name, text, `part ${name}`) : [text]),
         mime: formTypes[name] ?? null,
       });
     }
@@ -545,40 +658,65 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     }
   }
   const form = isFormUrlencoded(parsed);
-  if (env && body.kind === "text") {
+  if (body.kind === "text") {
     const cuts: Array<{ span: Span; hole: BodyHole<Val> }> = [];
     if (form) {
-      for (const pair of formPairs(body.text))
-        if (pair.value && isSecretFormPair(pair.name, pair.value))
-          cuts.push({
-            span: pair.span,
-            hole: { value: secret(pair.name, pair.value), encoding: "form" },
-          });
+      const given = formPairs(body.text);
+      const keys = numbered(given.map((pair) => pair.name));
+      given.forEach((pair, i) => {
+        const place = `form ${keys[i]}`;
+        const value =
+          chosen(place, pair.value) ??
+          (env && pair.value && isSecretFormPair(pair.name, pair.value)
+            ? secret(pair.name, pair.value)
+            : null);
+        if (value && pair.rawValue !== null && value.some((p) => typeof p !== "string"))
+          cuts.push({ span: pair.span, hole: { value, encoding: "form" } });
+      });
     } else if (body.value !== undefined) {
       const holes = new Map<string, BodyHole<Val>>();
-      const places = secretPlaces(body.value);
-      const spans = places.length ? locateJson(body.text) : new Map<string, Span>();
-      for (const { pointer, name } of places) {
+      const names = new Map(
+        env ? secretPlaces(body.value).map(({ pointer, name }) => [pointer, name]) : []
+      );
+      for (const place of [...Object.keys(sources), ...(opts.captures?.keys() ?? [])])
+        if (/^(\/|$)/.test(place) && !names.has(place)) names.set(place, "");
+      const spans = names.size ? locateJson(body.text) : new Map<string, Span>();
+      for (const [pointer, name] of names) {
         const span = spans.get(pointer);
         const given = atPointer(body.value, pointer);
         if (!span || given === undefined || given === null) continue;
-        const text = typeof given === "string";
-        const hole: BodyHole<Val> = {
-          value: secret(name, text ? given : body.text.slice(span.start, span.end)),
-          encoding: text ? "json" : "raw",
-        };
+        const isText = typeof given === "string";
+        const written = isText ? given : body.text.slice(span.start, span.end);
+        const value = chosen(pointer, written) ?? (name ? secret(name, written) : [written]);
+        if (value.every((p) => typeof p === "string")) continue;
+        const hole: BodyHole<Val> = { value, encoding: isText ? "json" : "raw" };
         holes.set(pointer, hole);
-        cuts.push({ span: text ? { start: span.start + 1, end: span.end - 1 } : span, hole });
+        cuts.push({
+          span: isText ? { start: span.start + 1, end: span.end - 1 } : span,
+          hole,
+        });
       }
       if (holes.size) body.holes = holes;
     } else if (detectFormat(parsed) === "xml") {
-      for (const { spot, name } of secretXmlPlaces(body.text))
-        cuts.push({
-          span: spot.inner,
-          hole: { value: secret(name, spot.value!), encoding: "xml" },
-        });
+      const names = new Map(
+        env ? secretXmlPlaces(body.text).map(({ spot, name }) => [spot.path, name]) : []
+      );
+      const placed = [...Object.keys(sources), ...(opts.captures?.keys() ?? [])];
+      for (const spot of names.size || placed.some((p) => p.startsWith("xml "))
+        ? locateXml(body.text)
+        : []) {
+        if (spot.value === null) continue;
+        const name = names.get(spot.path);
+        const value =
+          chosen(`xml ${spot.path}`, spot.value) ?? (name ? secret(name, spot.value) : null);
+        if (value?.some((p) => typeof p !== "string"))
+          cuts.push({ span: spot.inner, hole: { value, encoding: "xml" } });
+      }
     }
-    if (cuts.length) body.pieces = cutHoles(body.text, cuts);
+    if (cuts.length) {
+      body.pieces = cutHoles(body.text, cuts);
+      body.cuts = cuts;
+    }
   }
   if (env) {
     // What stays as given: text of a kind whose values can't be told apart, and what surrounds a file.
@@ -600,7 +738,9 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
   const insecure =
     // The parser records -k as ssl_config.basic.insecure; the editor's "Add flag" can record it elsewhere.
     truthy(rec(rec(parsed.ssl_config).basic).insecure) || isInsecureCurl(parsed);
-  warnings.push(...certificateWarnings(rec(rec(parsed.ssl_config).basic), insecure));
+  const ssl = rec(rec(parsed.ssl_config).basic);
+  if (!opts.certificates) warnings.push(...certificateWarnings(ssl, insecure));
+  const certificate = readCertificate(ssl, secret);
   const proxy = parseProxy(parsed, secret, warnings);
   // The editor shows one "Follow redirects" switch (follow_redirects); curl's own name, location, counts only
   // when that switch is absent, so turning it off in the editor takes effect.
@@ -617,7 +757,17 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     baseSetting: (opts.hosts ?? hostSettings([baseUrl])).get(baseUrl) ?? "BASE_URL",
     endpoint: endpointOf(parsed),
     pathParams: (parsed.path_parameters ?? []).map(pyText),
-    pathValues: parsed.test_design?.pathValues ?? {},
+    pathValues: design?.pathValues ?? {},
+    pathVals: Object.fromEntries(
+      (parsed.path_parameters ?? []).flatMap((param) => {
+        const name = pyText(param);
+        const val = chosen(`path ${name}`, design?.pathValues?.[name] ?? "");
+        return val ? [[name, val] as const] : [];
+      })
+    ),
+    certificate,
+    signed,
+    signedHeaders,
     contentType: headerValue(parsed, "content-type"),
     headers: headerList,
     query,

@@ -171,6 +171,7 @@ export function javaValue(value: BodyValue, type: string): string {
 const USAGE_IMPORTS: Array<[RegExp, string]> = [
   [/\bRestAssured\./, "import io.restassured.RestAssured"],
   [/\bResponse response\b/, "import io.restassured.response.Response"],
+  [/\bMultiPartSpecBuilder\b/, "import io.restassured.builder.MultiPartSpecBuilder"],
   [/\bRequestSpecification\b/, "import io.restassured.specification.RequestSpecification"],
   [/\bContentType\./, "import io.restassured.http.ContentType"],
   [/\bXmlPath\b/, "import io.restassured.path.xml.XmlPath"],
@@ -694,7 +695,15 @@ export function emitRestAssured(model: RequestModel, opts: RestAssuredOptions): 
     for (const part of model.parts) {
       if (part.kind === "text") {
         const mime = part.mime ? `, ${javaString(part.mime)}` : "";
-        out.push(`${I}${target}multiPart(${javaString(part.name)}, ${jv(part.value)}${mime});`);
+        // eslint-disable-next-line no-control-regex
+        if (/[^\u0000-\u007f]/.test(valText(part.value))) {
+          // REST Assured writes a question mark for a letter beyond ASCII unless the part names its character set.
+          const type = part.mime ? `.mimeType(${javaString(part.mime)})` : "";
+          out.push(
+            `${I}${target}multiPart(new MultiPartSpecBuilder(${jv(part.value)}).controlName(${javaString(part.name)})${type}.charset("UTF-8").build());`
+          );
+        } else
+          out.push(`${I}${target}multiPart(${javaString(part.name)}, ${jv(part.value)}${mime});`);
       } else {
         const mime = part.mime ? `, ${javaString(part.mime)}` : "";
         out.push(

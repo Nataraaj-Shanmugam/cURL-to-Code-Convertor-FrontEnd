@@ -1,0 +1,13 @@
+import json
+from pathlib import Path
+
+from jsonschema import Draft7Validator
+
+
+def schema_problems(file, answer):
+    """What doesn't match a JSON Schema file: an empty list when the whole answer has the right shape."""
+    schema = json.loads((Path(__file__).parent.parent / file).read_text(encoding="utf-8"))
+    return [
+        f"/{'/'.join(map(str, error.absolute_path))} {error.message[:300]}"
+        for error in Draft7Validator(schema).iter_errors(answer)
+    ]

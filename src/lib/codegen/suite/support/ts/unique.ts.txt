@@ -1,0 +1,31 @@
+import { randomUUID } from "node:crypto";
+
+/** Values that are new each time a test runs, so a second run doesn't meet the first one's data. */
+export const unique = {
+  /** test-1a2b3c4d5e6f@example.com, at most `longest` characters. */
+  email: (longest = 254) => part("test-", longest - "@example.com".length) + "@example.com",
+  text: (prefix: string, longest: number) => part(prefix, longest),
+  /** No leading zero, so it also works as a number. */
+  digits(count: number) {
+    let out = "";
+    while (out.length < count) out += BigInt(`0x${random()}`).toString().slice(1);
+    return out.slice(0, count).replace(/^0/, "1");
+  },
+  uuid: () => randomUUID() as string,
+  /** The current time: 2026-01-31T09:30:00Z. */
+  now: () => new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+  epoch: () => String(Date.now()),
+  /** The date `days` from today: 2026-01-31. */
+  day(days: number) {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  },
+};
+
+const random = () => randomUUID().replace(/-/g, "");
+
+function part(prefix: string, longest: number): string {
+  const room = longest - prefix.length;
+  return room < 6 ? random().slice(0, Math.max(1, longest)) : prefix + random().slice(0, Math.min(12, room));
+}

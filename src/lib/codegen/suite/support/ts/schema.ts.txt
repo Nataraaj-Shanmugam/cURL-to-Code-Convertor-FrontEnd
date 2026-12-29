@@ -1,0 +1,14 @@
+import { readFileSync } from "node:fs";
+import Ajv from "ajv";
+import { mask } from "./env";
+import { parseJson } from "./json";
+
+/** What doesn't match a JSON Schema file: an empty list when the whole answer has the right shape. */
+export function schemaProblems(file: string, body: string): string[] {
+  parseJson(body);
+  const validate = new Ajv({ allErrors: true, strict: false, validateFormats: false }).compile(
+    JSON.parse(readFileSync(file, "utf8")) as object
+  );
+  validate(JSON.parse(body));
+  return (validate.errors ?? []).map((problem) => mask(`${problem.instancePath || "the answer"} ${problem.message}`));
+}

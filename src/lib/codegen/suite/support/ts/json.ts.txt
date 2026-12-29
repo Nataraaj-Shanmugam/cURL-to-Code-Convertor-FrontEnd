@@ -1,0 +1,177 @@
+import { maskAnswer } from "./env";
+
+/** JSON with every digit kept: 10.00 stays 10.00, and a 20-digit ID stays whole. */
+export type Json = null | boolean | number | string | Exact | Json[] | { [key: string]: Json };
+
+/** A number a JavaScript number would change, as it is written. */
+export class Exact {
+  constructor(readonly digits: string) {}
+}
+
+export const exact = (digits: string): Exact => new Exact(digits);
+
+export function parseJson(text: string): Json {
+  let i = 0;
+  const fail = (): never => {
+    throw new Error(`This is not JSON: ${maskAnswer(text.slice(0, 300)) || "the text is empty"}`);
+  };
+  const space = () => {
+    while (" \t\n\r".includes(text[i] ?? "x")) i++;
+  };
+  const value = (): Json => {
+    space();
+    const rest = text.slice(i, i + 5);
+    if (text[i] === "{" || text[i] === "[") {
+      const list: Json[] = [];
+      const object: { [key: string]: Json } = {};
+      const isList = text[i++] === "[";
+      const close = isList ? "]" : "}";
+      space();
+      if (text[i] === close) return i++, isList ? list : object;
+      for (;;) {
+        space();
+        if (isList) list.push(value());
+        else {
+          const key = text[i] === '"' ? string() : fail();
+          space();
+          if (text[i++] !== ":") fail();
+          Object.defineProperty(object, key, { value: value(), enumerable: true, writable: true, configurable: true });
+        }
+        space();
+        const next = text[i++];
+        if (next === close) return isList ? list : object;
+        if (next !== ",") fail();
+      }
+    }
+    if (text[i] === '"') return string();
+    if (rest.startsWith("true")) return (i += 4), true;
+    if (rest === "false") return (i += 5), false;
+    if (rest.startsWith("null")) return (i += 4), null;
+    const number = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/.exec(text.slice(i, i + 1000))?.[0] ?? fail();
+    i += number.length;
+    return String(Number(number)) === number ? Number(number) : new Exact(number);
+  };
+  const string = (): string => {
+    const start = i++;
+    while (i < text.length && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+    try {
+      return JSON.parse(text.slice(start, ++i)) as string;
+    } catch {
+      return fail();
+    }
+  };
+  const out = value();
+  space();
+  return i < text.length ? fail() : out;
+}
+
+export function writeJson(value: Json): string {
+  if (value instanceof Exact) return value.digits;
+  if (Array.isArray(value)) return `[${value.map(writeJson).join(",")}]`;
+  if (value && typeof value === "object")
+    return `{${Object.entries(value)
+      .map(([key, item]) => `${JSON.stringify(key)}:${writeJson(item)}`)
+      .join(",")}}`;
+  return JSON.stringify(value);
+}
+
+/** The value for an address or a header: text without its quotes, anything else as JSON. */
+export const textOf = (value: Json): string => (typeof value === "string" ? value : writeJson(value));
+
+export const parts = (pointer: string): string[] =>
+  pointer ? pointer.slice(1).split("/").map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~")) : [];
+
+/** The value at a JSON Pointer such as /items/0/sku; undefined when there is none. */
+export function read(root: Json | undefined, pointer: string): Json | undefined {
+  let value: Json | undefined = root;
+  for (const part of parts(pointer)) {
+    if (Array.isArray(value)) value = /^\d+$/.test(part) ? value[Number(part)] : undefined;
+    else if (value && typeof value === "object" && !(value instanceof Exact))
+      value = Object.prototype.hasOwnProperty.call(value, part) ? value[part] : undefined;
+    else return undefined;
+  }
+  return value;
+}
+
+/** The value at a pointer, ready for expect(): numbers compared by value (10.50 is 10.5), secrets hidden. */
+export const at = (root: Json | undefined, pointer: string): Json | undefined => {
+  const value = read(root, pointer);
+  return value === undefined ? undefined : comparable(value);
+};
+
+/** The value at a pointer as text: 5 and "5" are both 5, as a value from the address or a header was sent. */
+export const textAt = (root: Json, pointer: string): string | undefined => {
+  const value = read(root, pointer);
+  return value === undefined ? undefined : maskAnswer(textOf(value));
+};
+
+export function comparable(value: Json): Json {
+  if (typeof value === "string") return maskAnswer(value);
+  if (value instanceof Exact) return byValue(value.digits);
+  if (Array.isArray(value)) return value.map(comparable);
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, comparable(item)]));
+  return value;
+}
+
+export type Type = "text" | "number" | "bool" | "object" | "list" | "null" | "missing";
+
+/** What stands at a pointer. A check on it never prints the value itself. */
+export function typeAt(root: Json | undefined, pointer: string): Type {
+  const value = read(root, pointer);
+  if (value === undefined) return "missing";
+  if (value === null) return "null";
+  if (typeof value === "string") return "text";
+  if (typeof value === "boolean") return "bool";
+  if (typeof value === "number" || value instanceof Exact) return "number";
+  return Array.isArray(value) ? "list" : "object";
+}
+
+/** The items of a list that don't have `item` (a pointer inside each item) of this type. */
+export function itemsWithout(type: Type, root: Json, list: string, item = ""): string[] {
+  const value = read(root, list);
+  if (!Array.isArray(value)) return [`${list || "the answer"} is not a list`];
+  return value.flatMap((_, i) => {
+    const found = typeAt(root, `${list}/${i}${item}`);
+    return found === type ? [] : [`${list}/${i}${item} is ${found}`];
+  });
+}
+
+/** How the number at a pointer stands to `number`. */
+export function compared(root: Json, pointer: string, number: string): "above" | "below" | "equal" | "not a number" {
+  const value = read(root, pointer);
+  if (typeof value !== "number" && !(value instanceof Exact)) return "not a number";
+  const [a, b] = [scaled(textOf(value)), scaled(number)];
+  const scale = Math.max(a.scale, b.scale);
+  const difference = a.digits * 10n ** BigInt(scale - a.scale) - b.digits * 10n ** BigInt(scale - b.scale);
+  return difference > 0n ? "above" : difference < 0n ? "below" : "equal";
+}
+
+export const formats = {
+  uuid: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,
+  date: /^\d{4}-\d{2}-\d{2}$/,
+  "date-time": /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i,
+  email: /^[^@\s]+@[^@\s]+$/,
+};
+
+/** 12.50 as the digits 1250 with a scale of 2. */
+function scaled(number: string): { digits: bigint; scale: number } {
+  const [, whole = "0", fraction = "", exponent = "0"] = /^(-?\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(number) ?? [];
+  const power = Math.max(-1000, Math.min(1000, Number(exponent)));
+  const scale = fraction.length - power;
+  const digits = BigInt(whole + fraction);
+  return scale < 0 ? { digits: digits * 10n ** BigInt(-scale), scale: 0 } : { digits, scale };
+}
+
+/** One way to write each number, so equal numbers are equal values. */
+function byValue(number: string): number | Exact {
+  let { digits, scale } = scaled(number);
+  while (scale > 0 && digits % 10n === 0n) {
+    digits /= 10n;
+    scale--;
+  }
+  const sign = digits < 0n ? "-" : "";
+  const text = String(digits).replace("-", "").padStart(scale + 1, "0");
+  const plain = sign + (scale ? `${text.slice(0, -scale)}.${text.slice(-scale)}` : text);
+  return String(Number(plain)) === plain ? Number(plain) : new Exact(plain);
+}

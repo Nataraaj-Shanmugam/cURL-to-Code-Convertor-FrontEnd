@@ -1,0 +1,17 @@
+export interface Signed {
+  /** Headers to add to the request. */
+  headers: Record<string, string>;
+  /** The body to send: the one sign() got, unless it has to change. */
+  body: string;
+}
+
+/**
+ * Your own code. sign() is the last step before a request is sent: it gets everything a signature covers and returns
+ * the headers to add. This file is yours: keep it when you generate the project again.
+ */
+//@if signHeaders
+// Headers the request came with that this has to make: SIGNED_HEADERS
+//@end
+export function sign(method: string, path: string, headers: Record<string, string>, body: string): Signed {
+  throw new Error("Fill in sign() in support/custom.ts");
+}
