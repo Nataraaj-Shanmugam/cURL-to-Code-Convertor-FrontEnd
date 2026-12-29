@@ -119,7 +119,13 @@ describe("3.1.0 parser fixes", () => {
 
   it("lists unsupported flags once, in the order given", () => {
     const parsed = parseCurl("curl --tcp-nodelay --path-as-is --tcp-nodelay -w x https://example.com");
-    expect(parsed.warnings).toEqual(["Unsupported/unknown flags ignored: --tcp-nodelay, --path-as-is, -w"]);
+    expect(parsed.warnings).toEqual(["Unsupported/unknown flags ignored: --tcp-nodelay, --path-as-is"]);
+  });
+
+  it("says nothing about options that only change what curl prints", () => {
+    expect(
+      parseCurl("curl -sS -w '%{http_code}' -D headers.txt -o out.json --no-buffer https://example.com").warnings
+    ).toBeUndefined();
   });
 
   it("encodes a --data-urlencode value that starts with = without the =", () => {

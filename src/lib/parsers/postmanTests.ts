@@ -577,7 +577,7 @@ export function convertTestScripts(events: readonly PostmanEvent[]): ScriptResul
         );
         const name = String(readLiteral(title)?.value ?? title);
         const open = fn.search(/\{/);
-        const arrow = /^(?:\([^)]*\)|\w+)\s*=>\s*(?!\{)([\s\S]+)$/.exec(fn);
+        const arrow = /^(?:\([^)]*\)|\w+)\s*=>\s*(?![\s{])([\s\S]+)$/.exec(fn);
         const body = arrow ? arrow[1]! : open < 0 ? "" : fn.slice(open + 1, closing(fn, open));
         const local: Names = { paths: new Map(names.paths), values: new Map(names.values) };
         const parts: Converted[] = [];

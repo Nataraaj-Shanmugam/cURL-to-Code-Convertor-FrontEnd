@@ -5,10 +5,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Edit2, Trash2, Save, ChevronDown, ChevronRight } from "lucide-react";
-import { useEditorContext, useFieldState } from "./EditorContext";
+import { useEditorContext, useFieldState, useValueSource } from "./EditorContext";
 import { ROW_ACTIONS_VISIBILITY } from "./rowActions";
 import { RevealToggle, MaskedString } from "./SecretValue";
-import SourceButton, { SourceChip } from "./SourceButton";
+import SourceButton, { CHOSEN_REASON, RedactedBadge, SourceChip } from "./SourceButton";
 import {
   MASK,
   countRedactions,
@@ -165,7 +165,9 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
   // Leaf values under a secret-named key (password, token, ...) are masked until revealed.
   const [revealed, setRevealed] = useState(false);
   const keyPath = toDisplayPath(decodePath(path));
-  const isSecret = !isComplex && isSecretField(keyPath, value);
+  const source = useValueSource(path);
+  const chosen = source?.secret ?? false;
+  const isSecret = !isComplex && (chosen || isSecretField(keyPath, value));
   const needsReentry = !isComplex && countRedactions(value) > 0;
   const hidden = isSecret && !revealed;
   const errorId = useId();
@@ -271,7 +273,7 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
           <span className="font-mono text-sm text-foreground">
             {hidden ? (
               <MaskedString
-                text={`"${String(redactFieldValue(keyPath, value, { placeholder: MASK }))}"`}
+                text={`"${chosen ? MASK : String(redactFieldValue(keyPath, value, { placeholder: MASK }))}"`}
               />
             ) : typeof value === "string" ? (
               `"${value}"`
@@ -281,19 +283,17 @@ function BodyFieldNode({ fieldKey, value, path, level = 0 }: BodyFieldNodeProps)
           </span>
         )}
         {needsReentry && (
-          <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/40">
-            Redacted: re-enter value
-          </span>
+          <RedactedBadge heldBy={source?.heldBy} />
         )}
         {isSecret && (
           <RevealToggle
             label={fieldKey}
-            reason={secretReason(keyPath, value)}
+            reason={chosen ? CHOSEN_REASON : secretReason(keyPath, value)}
             revealed={revealed}
             onToggle={() => setRevealed((r) => !r)}
           />
         )}
-        <SourceChip path={path} value={value} />
+        <SourceChip path={path} />
       </div>
 
       <div className={`flex gap-0.5 ${ROW_ACTIONS_VISIBILITY}`}>

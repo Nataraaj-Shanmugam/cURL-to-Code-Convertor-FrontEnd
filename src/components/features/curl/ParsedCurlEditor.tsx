@@ -77,6 +77,7 @@ import {
   countRedactions,
   redactBodyString,
   redactCurlForRequest,
+  countVisibleRedactions,
 } from "@/lib/utils/redaction";
 import type { ParsedCurl } from "@/types/curl";
 import {
@@ -91,7 +92,7 @@ import RawBodyView from "./editor/RawBodyView";
 import OriginalRequestHeader, { type PersistenceNote } from "./editor/OriginalRequestHeader";
 import { isHugeBody } from "@/lib/utils/bodySize";
 import { toRetype } from "@/lib/design/secretNames";
-import { placeOfPath, sourceText } from "@/lib/design/sources";
+import { placeOfPath } from "@/lib/design/sources";
 import type { EditorControl } from "@/lib/hooks/useEditorState";
 import { useWorkspaceApi, type EditorTab } from "@/components/features/workspace/WorkspaceContext";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -260,6 +261,11 @@ function ParsedCurlEditor({
   // Memoized on identity: both walk the whole request (FE-PERF bottleneck 5).
   // A secret whose variable is known needs no value: the test reads it from the environment.
   const redactedCount = useMemo(() => toRetype(parsed), [parsed]);
+  /** Values that are gone and whose variables have names: nothing has to be typed again. */
+  const heldByName = useMemo(
+    () => redactedCount === 0 && countVisibleRedactions(parsed) > 0,
+    [parsed, redactedCount]
+  );
   const originalCurlRedacted = useMemo(() => countRedactions(originalCurl) > 0, [originalCurl]);
   const redactedNoticeId = useId();
   const showLiveCode = !!livePreview?.open && wide;
@@ -427,8 +433,15 @@ function ParsedCurlEditor({
   // The store's state is replaced during render (so rows rendering in the same pass read the new
   // values) and subscribers are notified before paint.
   const rowState = useMemo<EditorRowState>(
-    () => ({ editing, editedValues, selected, bodyCollapsed, bodyCollapsedDefault }),
-    [editing, editedValues, selected, bodyCollapsed, bodyCollapsedDefault]
+    () => ({
+      editing,
+      editedValues,
+      selected,
+      bodyCollapsed,
+      bodyCollapsedDefault,
+      ...(suite && { parsed }),
+    }),
+    [editing, editedValues, selected, bodyCollapsed, bodyCollapsedDefault, suite, parsed]
   );
   const [store] = useState(() => createEditorStore(rowState));
   store.replace(rowState);
@@ -473,7 +486,6 @@ function ParsedCurlEditor({
             const place = placeOfPath(latestRef.current.parsed, path);
             if (place) openSuite({ kind: "source", item: itemId, place });
           },
-          sourceOf: (path) => sourceText(latestRef.current.parsed, path),
         }),
     }),
     [store, openSuite, itemId]
@@ -552,6 +564,13 @@ function ParsedCurlEditor({
                 code.
               </strong>
             </span>
+          </Alert>
+        )}
+
+        {heldByName && (
+          <Alert icon={<ShieldAlert className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />}>
+            Secret values were left out when this was saved. The tests read them from environment
+            variables, so code can be generated as it is.
           </Alert>
         )}
 

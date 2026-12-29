@@ -230,7 +230,7 @@ export default function RequestList({ ticked, onTick, onRemove, incomplete }: Re
             )}
             {about.length > 0 && (
               <span id={`${item.id}-about`} className="sr-only">
-                {about.join(", ")}
+                {sentence(about.join(", "))}
               </span>
             )}
             <DropdownMenu>
@@ -294,6 +294,8 @@ export default function RequestList({ ticked, onTick, onRemove, incomplete }: Re
     </ul>
   );
 }
+
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const COUNT =
   "shrink-0 rounded bg-background/80 px-1 font-mono text-[10px] leading-4 text-muted-foreground shadow-sm";

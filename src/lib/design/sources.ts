@@ -63,12 +63,20 @@ export function describeSource(source: Source): string {
   }
 }
 
-export function sourceText(parsed: ParsedCurl, path: FieldPath): string | null {
-  const sources = parsed.test_design?.sources;
-  if (!sources) return null;
+/** What an editor row says about its value; null when the value is written into the test as it is. */
+export function valueSource(
+  parsed: ParsedCurl,
+  path: FieldPath
+): { text: string | null; secret: boolean; heldBy: string | null } | null {
+  const { sources, secretNames } = parsed.test_design ?? {};
+  if (!sources && !secretNames) return null;
   const place = placeOfPath(parsed, path);
-  const source = place === null ? undefined : sources[place];
-  return source ? describeSource(source) : null;
+  if (place === null) return null;
+  const source = sources?.[place];
+  const heldBy = source?.kind === "secret" ? source.name : (secretNames?.[place] ?? null);
+  return source || heldBy
+    ? { text: source ? describeSource(source) : null, secret: source?.kind === "secret", heldBy }
+    : null;
 }
 
 /** An example of the shape a "new each run" value has; the real one is made while the test runs. */

@@ -22,6 +22,7 @@ import { hostSettings } from "./hosts";
 import { numbered } from "./places";
 import { isInsecureCurl } from "@/lib/utils/insecureFlag";
 import {
+  REDACTED_PLACEHOLDER,
   holdsSecret,
   isSecretCookie,
   isSecretHeaderName,
@@ -506,7 +507,9 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     }
     if (!env || (!isSecretHeaderName(name) && !source)) return [value];
     if (lower === "authorization" || lower === "proxy-authorization") {
-      const masked = redactAuthorizationValue(value, { placeholder: SENTINEL });
+      const masked = value.endsWith(REDACTED_PLACEHOLDER)
+        ? value.slice(0, -REDACTED_PLACEHOLDER.length) + SENTINEL
+        : redactAuthorizationValue(value, { placeholder: SENTINEL });
       if (masked.endsWith(SENTINEL) && masked !== SENTINEL) {
         const prefix = masked.slice(0, -SENTINEL.length);
         const scheme = prefix.trim().toLowerCase();
@@ -607,7 +610,7 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
       (authConfig.password === "" || pyText(authConfig.user).includes(":") || holdsSecret(user));
     auth = {
       type: authType as AuthType,
-      user: chosen("auth user", user) ?? (isKey ? secret("API_KEY", user) : [user]),
+      user: chosen("auth user", user) ?? (isKey ? secret("API_KEY", user, "auth user") : [user]),
       password: secret("API_PASSWORD", password, "auth password"),
       domain,
     };
@@ -667,6 +670,8 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     }
   }
   const form = isFormUrlencoded(parsed);
+  // A value that was taken out no longer looks like a secret; the name of its variable is still written down.
+  const known = env ? Object.keys(design?.secretNames ?? {}) : [];
   if (body.kind === "text") {
     const cuts: Array<{ span: Span; hole: BodyHole<Val> }> = [];
     if (form) {
@@ -677,7 +682,7 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
         const value =
           chosen(place, pair.value) ??
           (env && pair.value && isSecretFormPair(pair.name, pair.value)
-            ? secret(pair.name, pair.value)
+            ? secret(pair.name, pair.value, place)
             : null);
         if (value && pair.rawValue !== null && value.some((p) => typeof p !== "string"))
           cuts.push({ span: pair.span, hole: { value, encoding: "form" } });
@@ -687,16 +692,18 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
       const names = new Map(
         env ? secretPlaces(body.value).map(({ pointer, name }) => [pointer, name]) : []
       );
-      for (const place of [...Object.keys(sources), ...(opts.captures?.keys() ?? [])])
+      for (const place of [...Object.keys(sources), ...known, ...(opts.captures?.keys() ?? [])])
         if (/^(\/|$)/.test(place) && !names.has(place)) names.set(place, "");
       const spans = names.size ? locateJson(body.text) : new Map<string, Span>();
       for (const [pointer, name] of names) {
         const span = spans.get(pointer);
         const given = atPointer(body.value, pointer);
         if (!span || given === undefined || given === null) continue;
-        const isText = typeof given === "string";
-        const written = isText ? given : body.text.slice(span.start, span.end);
-        const value = chosen(pointer, written) ?? (name ? secret(name, written) : [written]);
+        const isText =
+          typeof given === "string" &&
+          !(given === REDACTED_PLACEHOLDER && design?.secretRaw?.includes(pointer));
+        const written = typeof given === "string" ? given : body.text.slice(span.start, span.end);
+        const value = chosen(pointer, written) ?? (name ? secret(name, written, pointer) : [written]);
         if (value.every((p) => typeof p === "string")) continue;
         const hole: BodyHole<Val> = { value, encoding: isText ? "json" : "raw" };
         holes.set(pointer, hole);
@@ -710,14 +717,14 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
       const names = new Map(
         env ? secretXmlPlaces(body.text).map(({ spot, name }) => [spot.path, name]) : []
       );
-      const placed = [...Object.keys(sources), ...(opts.captures?.keys() ?? [])];
+      const placed = [...Object.keys(sources), ...known, ...(opts.captures?.keys() ?? [])];
       for (const spot of names.size || placed.some((p) => p.startsWith("xml "))
         ? locateXml(body.text)
         : []) {
         if (spot.value === null) continue;
         const name = names.get(spot.path);
         const value =
-          chosen(`xml ${spot.path}`, spot.value) ?? (name ? secret(name, spot.value) : null);
+          chosen(`xml ${spot.path}`, spot.value) ?? (name ? secret(name, spot.value, `xml ${spot.path}`) : null);
         if (value?.some((p) => typeof p !== "string"))
           cuts.push({ span: spot.inner, hole: { value, encoding: "xml" } });
       }

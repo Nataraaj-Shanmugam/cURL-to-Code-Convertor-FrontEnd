@@ -5,7 +5,12 @@
 import type { ParsedCurl } from "@/types/curl";
 import type { Place, SuiteDesign } from "@/types/design";
 import type { BatchItem } from "@/types/batch";
-import { REDACTED_PLACEHOLDER, redactParsedCurl, redactText } from "@/lib/utils/redaction";
+import {
+  REDACTED_PLACEHOLDER,
+  holdsSecret,
+  redactParsedCurl,
+  redactText,
+} from "@/lib/utils/redaction";
 import { emptySuite } from "./defaults";
 import { newId } from "./importDesign";
 import { hideChosen } from "./setValue";
@@ -33,10 +38,52 @@ function saved(parsed: ParsedCurl): Record<string, unknown> {
   const hidden = new Map<Place, string>(Object.entries(names));
   for (const [place, source] of Object.entries(sources))
     if (source.kind === "secret") hidden.set(place, source.name);
-  const chosen = hideChosen(redactParsedCurl(parsed), (name) => mark(name));
+  const redacted = redactParsedCurl(parsed);
+  keepUsers(parsed, redacted, hidden);
+  const chosen = hideChosen(redacted, (name) => mark(name));
   const out = withNames(chosen, hidden) as unknown as Record<string, unknown>;
   for (const key of DERIVED) delete out[key];
   return out;
+}
+
+/**
+ * The user name of a sign-in is written into the tests as it is, so a file without it would open as another suite.
+ * It stays unless it is itself a key.
+ */
+function keepUsers(
+  from: ParsedCurl,
+  redacted: ParsedCurl,
+  hidden: ReadonlyMap<Place, string>
+): void {
+  const plain = (user: string) => user !== "" && !holdsSecret(user);
+  const user = from.auth_config?.user;
+  if (typeof user === "string" && !hidden.has("auth user") && !user.includes(":") && plain(user))
+    redacted.auth_config = { ...redacted.auth_config, user };
+  const proxy = from.proxy_config?.basic as Record<string, unknown> | undefined;
+  const password = mark(hidden.get("proxy password"));
+  const next: Record<string, string> = {};
+  if (typeof proxy?.proxy === "string")
+    next.proxy = proxy.proxy.replace(/^((?:[\w+.-]+:\/\/)?)([^@/:]*)(:[^@/]*)?@/, (all, scheme, u, pw) =>
+      plain(u as string) ? `${scheme}${u}${pw ? `:${password}` : ""}@` : all
+    );
+  if (typeof proxy?.proxy_user === "string") {
+    const [name = "", ...rest] = proxy.proxy_user.split(":");
+    if (plain(name)) next.proxy_user = rest.length ? `${name}:${password}` : name;
+  }
+  if (next.proxy !== undefined && next.proxy === proxy?.proxy && /@/.test(next.proxy))
+    delete next.proxy;
+  // --key names a file; only its password is a secret.
+  const ssl = from.ssl_config?.basic as Record<string, unknown> | undefined;
+  if (typeof ssl?.key === "string" && !/-----BEGIN/.test(ssl.key))
+    redacted.ssl_config = {
+      ...redacted.ssl_config,
+      basic: { ...(redacted.ssl_config?.basic as object), key: ssl.key },
+    };
+  if (Object.keys(next).length)
+    redacted.proxy_config = {
+      ...redacted.proxy_config,
+      basic: { ...(redacted.proxy_config?.basic as object), ...next },
+    };
 }
 
 const mark = (name: string | undefined): string => (name ? `\${${name}}` : REDACTED_PLACEHOLDER);
@@ -111,6 +158,7 @@ export function tidyJson(value: unknown, indent = ""): string {
 }
 
 function spaced(value: object): string {
+  if (!Object.values(value).some((v) => v !== undefined)) return Array.isArray(value) ? "[]" : "{}";
   const one = (v: unknown): string =>
     v !== null && typeof v === "object" ? spaced(v) : (JSON.stringify(v) ?? "null");
   if (Array.isArray(value)) return `[${value.map(one).join(", ")}]`;

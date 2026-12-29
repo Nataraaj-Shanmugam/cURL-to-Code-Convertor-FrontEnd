@@ -43,11 +43,24 @@ const renderPage = (state?: { items?: ParsedCurlEntry[]; failures?: BatchParseFa
     { routerProps: { initialEntries: [{ pathname: "/batch-editor", state }] } }
   );
 
+/** The page once the chosen request's editor has loaded. */
+const openPage = async (state: Parameters<typeof renderPage>[0]) => {
+  const view = renderPage(state);
+  await screen.findByRole("button", { name: /Original cURL Command/ });
+  return view;
+};
+
 /** The Undo button of the toast announcing this removal (earlier toasts may still be animating out). */
 const undoFor = async (name: string) =>
   within((await screen.findByText(`Removed ${name}`)).closest("li")!).getByRole("button", {
     name: "Undo",
   });
+
+/** Deletes a request from its menu in the list. */
+async function removeRequest(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole("button", { name: `Actions for ${name}` }));
+  await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+}
 
 /** Sidebar row (select button) for the request with this label. */
 const row = (name: string) =>
@@ -89,16 +102,16 @@ describe("BatchEditorPage", () => {
 
     it("lists every request it was given and selects the first", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
 
       expect(rowNames()).toEqual(["GET /a", "POST /b", "DELETE /c"]);
       expect(row("GET /a")).toHaveAttribute("aria-current", "true");
       expect(await shownOriginal(user)).toBe("curl -X GET https://api.example.com/a");
     });
 
-    it("lists the commands that failed to parse, each with its message", () => {
-      renderPage({
-        items: [ITEMS[0]!],
+    it("lists the commands that failed to parse, each with its message", async () => {
+      await openPage({
+        items: [ITEMS[0]!, ITEMS[1]!],
         failures: [
           { index: 1, curl: "curl nonsense one", message: "Invalid cURL command format" },
           { index: 3, curl: "curl nonsense two", message: "Unsupported option --foo" },
@@ -118,13 +131,13 @@ describe("BatchEditorPage", () => {
         within(entries[0]!).getByRole("button", { name: "Edit and retry command 2" })
       ).toBeInTheDocument();
       expect(entries[1]).toHaveTextContent("Command 4: Unsupported option --foo");
-      // The successful command is still there.
-      expect(rowNames()).toHaveLength(1);
+      // The successful commands are still there.
+      expect(rowNames()).toHaveLength(2);
     });
 
     it("lets the user dismiss the parse errors", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS, failures: [{ index: 0, curl: "x", message: "bad" }] });
+      await openPage({ items: ITEMS, failures: [{ index: 0, curl: "x", message: "bad" }] });
 
       await user.click(screen.getByRole("button", { name: "Dismiss parse errors" }));
 
@@ -143,7 +156,7 @@ describe("BatchEditorPage", () => {
   describe("switching between requests", () => {
     it("shows the selected request and hides the others", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
 
       await user.click(row("POST /b"));
 
@@ -154,7 +167,7 @@ describe("BatchEditorPage", () => {
 
     it("keeps an edit that was applied to a field when switching away and back", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
 
       await editEndpoint(user, "/a-edited");
       await user.click(row("POST /b"));
@@ -169,7 +182,7 @@ describe("BatchEditorPage", () => {
 
     it("keeps a half-typed edit (never committed) when switching away and back", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
 
       await editEndpoint(user, "/half-typed", false);
       await user.click(row("POST /b"));
@@ -181,7 +194,7 @@ describe("BatchEditorPage", () => {
 
     it("does not apply an edit to a different request", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
       await user.click(row("POST /b"));
 
       await editEndpoint(user, "/b-edited");
@@ -193,9 +206,9 @@ describe("BatchEditorPage", () => {
   describe("removing requests", () => {
     it("removes the request and selects its neighbour", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
 
-      await user.click(screen.getByRole("button", { name: "Remove GET /a" }));
+      await removeRequest(user, "GET /a");
 
       expect(rowNames()).toEqual(["POST /b", "DELETE /c"]);
       expect(row("POST /b")).toHaveAttribute("aria-current", "true");
@@ -206,9 +219,9 @@ describe("BatchEditorPage", () => {
       // Regression: the editor was keyed by index, so after a removal it was not remounted and the
       // next edit overwrote whichever request had slid into the removed one's slot.
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
       await user.click(row("POST /b"));
-      await user.click(screen.getByRole("button", { name: "Remove GET /a" }));
+      await removeRequest(user, "GET /a");
 
       await editEndpoint(user, "/b-saved");
 
@@ -217,30 +230,33 @@ describe("BatchEditorPage", () => {
 
     it("removing the request currently being edited does not leak its edits into the next one", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
       await editEndpoint(user, "/a-edited");
 
-      await user.click(screen.getByRole("button", { name: "Remove GET /a-edited" }));
+      await removeRequest(user, "GET /a-edited");
 
       expect(rowNames()).toEqual(["POST /b", "DELETE /c"]);
       expect(screen.queryByText("/a-edited")).not.toBeInTheDocument();
       expect(await shownOriginal(user)).toBe("curl -X POST https://api.example.com/b");
     });
 
-    it("returns to the empty state after removing the last request", async () => {
+    it("folds the list away when one request is left, and Undo brings the other back", async () => {
       const user = userEvent.setup();
-      renderPage({ items: [ITEMS[0]!] });
+      await openPage({ items: ITEMS.slice(0, 2) });
 
-      await user.click(screen.getByRole("button", { name: "Remove GET /a" }));
+      await removeRequest(user, "GET /a");
 
-      expect(screen.getByRole("heading", { name: "No Requests" })).toBeInTheDocument();
+      expect(screen.queryByRole("list", { name: "Requests" })).not.toBeInTheDocument();
+      expect(await shownOriginal(user)).toBe("curl -X POST https://api.example.com/b");
+      await user.click(await undoFor("GET /a"));
+      expect(rowNames()).toEqual(["GET /a", "POST /b"]);
     });
   });
 
   describe("unsaved edits guard (QF-6, QR-16, QU-9)", () => {
     it("asks before leaving with edits, and keeps them when the user stays", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
       await editEndpoint(user, "/a-edited");
 
       await user.click(screen.getByRole("button", { name: /Back to Playground/ }));
@@ -255,7 +271,7 @@ describe("BatchEditorPage", () => {
 
     it("leaves once the user confirms the discard", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
       await editEndpoint(user, "/a-edited");
 
       await user.click(screen.getByRole("button", { name: /Back to Playground/ }));
@@ -266,7 +282,7 @@ describe("BatchEditorPage", () => {
 
     it("does not interrupt leaving when nothing was edited", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
 
       await user.click(screen.getByRole("button", { name: /Back to Playground/ }));
 
@@ -275,7 +291,7 @@ describe("BatchEditorPage", () => {
 
     it("registers a beforeunload prompt only while an edit is unsaved", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
       const prompts = () => {
         const event = new Event("beforeunload", { cancelable: true });
         window.dispatchEvent(event);
@@ -292,7 +308,7 @@ describe("BatchEditorPage", () => {
 
     it("marks an edited request in the list", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
       expect(screen.queryByTestId("edited-dot")).not.toBeInTheDocument();
 
       await editEndpoint(user, "/a-edited");
@@ -305,8 +321,8 @@ describe("BatchEditorPage", () => {
   });
 
   describe("sidebar and toolbar", () => {
-    it("shows the method once and names each row by its visible text (QU-20)", () => {
-      renderPage({ items: ITEMS });
+    it("shows the method once and names each row by its visible text (QU-20)", async () => {
+      await openPage({ items: ITEMS });
       const list = screen.getByRole("list", { name: "Requests" });
 
       expect(list).not.toHaveTextContent(/GET\s*GET|POST\s*POST|DELETE\s*DELETE/);
@@ -317,15 +333,15 @@ describe("BatchEditorPage", () => {
       }
     });
 
-    it("has no Save button: edits are mirrored as they are made (QR-15)", () => {
-      renderPage({ items: ITEMS });
+    it("has no Save button: edits are mirrored as they are made (QR-15)", async () => {
+      await openPage({ items: ITEMS });
 
       expect(screen.queryByRole("button", { name: /^Save$/ })).not.toBeInTheDocument();
     });
 
     it("offers a request selector for small screens that switches the editor (QU-8)", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
       const select = screen.getByRole("combobox", { name: "Request" });
       expect(select).toHaveValue(
         row("GET /a").closest("li") ? (select as HTMLSelectElement).value : ""
@@ -344,7 +360,7 @@ describe("BatchEditorPage", () => {
 
     it("removes the selected request from the small-screen toolbar too", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
 
       await user.click(screen.getByRole("button", { name: "Remove selected request" }));
 
@@ -355,11 +371,11 @@ describe("BatchEditorPage", () => {
   describe("undoing a removal (QU-9)", () => {
     it("offers Undo in a toast and puts the request back where it was, edits included", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
       await user.click(row("POST /b"));
       await editEndpoint(user, "/b-edited");
 
-      await user.click(screen.getByRole("button", { name: "Remove POST /b-edited" }));
+      await removeRequest(user, "POST /b-edited");
       expect(rowNames()).toEqual(["GET /a", "DELETE /c"]);
       expect(await screen.findByText("Removed POST /b-edited")).toBeInTheDocument();
 
@@ -371,9 +387,9 @@ describe("BatchEditorPage", () => {
 
     it("a restored edited request still counts as unsaved", async () => {
       const user = userEvent.setup();
-      renderPage({ items: ITEMS });
+      await openPage({ items: ITEMS });
       await editEndpoint(user, "/a-edited");
-      await user.click(screen.getByRole("button", { name: "Remove GET /a-edited" }));
+      await removeRequest(user, "GET /a-edited");
       await user.click(await undoFor("GET /a-edited"));
 
       await user.click(screen.getByRole("button", { name: /Back to Playground/ }));
@@ -390,7 +406,7 @@ describe("BatchEditorPage", () => {
     ];
     it("keeps the failed command editable, and a fixed command joins the batch", async () => {
       const user = userEvent.setup();
-      renderPage({ items: [ITEMS[0]!], failures: failing });
+      await openPage({ items: [ITEMS[0]!], failures: failing });
 
       await user.click(screen.getByRole("button", { name: "Edit and retry command 2" }));
       const box = screen.getByRole("textbox", { name: "cURL for command 2" });
@@ -406,7 +422,7 @@ describe("BatchEditorPage", () => {
 
     it("keeps the entry, with the new error, when the retry fails again", async () => {
       const user = userEvent.setup();
-      renderPage({ items: [ITEMS[0]!], failures: failing });
+      await openPage({ items: ITEMS, failures: failing });
 
       await user.click(screen.getByRole("button", { name: "Edit and retry command 2" }));
       await user.click(screen.getByRole("button", { name: "Retry command 2" }));
@@ -415,7 +431,7 @@ describe("BatchEditorPage", () => {
       expect(screen.getByRole("textbox", { name: "cURL for command 2" })).toHaveValue(
         "curl bad-command"
       );
-      expect(rowNames()).toHaveLength(1);
+      expect(rowNames()).toHaveLength(3);
     });
 
     it("works from the empty state, when every command failed", async () => {
@@ -428,7 +444,9 @@ describe("BatchEditorPage", () => {
 
       await user.click(screen.getByRole("button", { name: "Retry command 2" }));
 
-      await waitFor(() => expect(rowNames()).toEqual(["GET /fixed"]));
+      // One request is a suite of one: the plain editor, without a list.
+      expect(await screen.findByRole("button", { name: "Edit Endpoint" })).toBeInTheDocument();
+      expect(screen.queryByRole("list", { name: "Requests" })).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "No Requests" })).not.toBeInTheDocument();
     });
   });
@@ -461,7 +479,7 @@ describe("BatchEditorPage", () => {
       ]);
       await user.click(screen.getByRole("button", { name: /Parse All \(2\)/ }));
 
-      expect(await screen.findByText("Batch Editor")).toBeInTheDocument();
+      expect(await screen.findByRole("list", { name: "Requests" })).toBeInTheDocument();
       expect(screen.queryByText("No Requests")).not.toBeInTheDocument();
       expect(rowNames()).toEqual(["POST /users", "GET /orders"]);
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -575,7 +593,7 @@ describe("BatchEditorPage: secrets in history.state", () => {
     expect(document.body.textContent).toContain(TOKEN);
   });
 
-  it("after a reload only the redacted copy is left: Generate All is blocked with an explanation", async () => {
+  it("after a reload only the redacted copy is left: its secrets are known by name, so Generate All works", async () => {
     const first = renderPage(payload);
     await waitFor(() =>
       expect(JSON.stringify(window.history.state)).toContain(REDACTED_PLACEHOLDER)
@@ -584,9 +602,9 @@ describe("BatchEditorPage: secrets in history.state", () => {
     forgetAllLiveRequests(); // a reload starts with empty memory
 
     renderPage(historyUsr() as typeof payload);
-    expect(generateAll()).toBeDisabled();
+    expect(generateAll()).toBeEnabled();
     expect(
-      screen.getByText("Re-enter 2 redacted values to generate code.", { selector: "p" })
+      await screen.findByText(/Secret values were left out when this was saved/)
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toContain(TOKEN);
   });

@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useRef, useSyncExternalStore } from "react";
+import type { ParsedCurl } from "@/types/curl";
+import { valueSource } from "@/lib/design/sources";
 import type { FieldPath } from "@/lib/utils/fieldPath";
 
 // Shared callbacks injected by ParsedCurlEditor and consumed by sub-components.
@@ -16,6 +18,8 @@ export interface EditorRowState {
   bodyCollapsed: Record<string, boolean>;
   /** Collapsed state of a body node that has no entry in `bodyCollapsed`. */
   bodyCollapsedDefault: boolean;
+  /** The request; only read by rows of a suite, for where their values come from. */
+  parsed?: ParsedCurl;
 }
 
 export interface EditorStore {
@@ -68,8 +72,6 @@ export interface EditorCallbacks {
   requestConfirm: (action: { type: "reset" } | { type: "deleteSection"; key: string }) => void;
   /** Opens "where this value comes from"; absent where the editor stands alone. */
   openSource?: (path: FieldPath) => void;
-  /** Where the value at a path comes from, when it isn't written into the test. */
-  sourceOf?: (path: FieldPath) => string | null;
 }
 
 export const EditorContext = createContext<EditorCallbacks | null>(null);
@@ -99,4 +101,25 @@ export function useFieldState(path: string) {
     useCallback(s => s.bodyCollapsed[path] ?? s.bodyCollapsedDefault, [path]),
   );
   return { isEditing, editedValue, isSelected, isCollapsed };
+}
+
+/**
+ * Where the value of a row comes from in the tests: "Setting HOST", a secret the user chose, or the variable that holds
+ * a value that was left out of a saved copy.
+ */
+export function useValueSource(path: string): ReturnType<typeof valueSource> {
+  const last = useRef<{ parsed?: ParsedCurl; value: ReturnType<typeof valueSource> }>();
+  return useEditorSelector(
+    useCallback(
+      ({ parsed }) => {
+        const known = last.current;
+        if (known && known.parsed === parsed) return known.value;
+        const next = parsed ? valueSource(parsed, path) : null;
+        const same = known && JSON.stringify(known.value) === JSON.stringify(next);
+        last.current = { parsed, value: same ? known.value : next };
+        return last.current.value;
+      },
+      [path]
+    )
+  );
 }

@@ -46,19 +46,19 @@ describe('ImportDialog: selection and closing', () => {
     expect(onImportMultiple.mock.calls[0]![0]).toHaveLength(total - 1);
   });
 
-  it('says how many Postman checks are not imported, and nothing when there are none', async () => {
+  it('says how many Postman checks came along and how many stay as comments, and nothing without checks', async () => {
     setup();
     const withChecks = (exec: string[]) =>
       JSON.stringify({
         ...postmanNoId,
         item: [{ name: 'r', request: 'https://a.io', event: [{ listen: 'test', script: { exec } }] }],
       });
-    paste(withChecks(["pm.test('a', f);", "pm.test('b', f);"]));
+    paste(withChecks(["pm.test('ok', () => { pm.response.to.have.status(200); });", "pm.test('own', () => { doIt(); });"]));
     expect(await screen.findByTestId('postman-checks')).toHaveTextContent(
-      'This collection has 2 checks in its test scripts that are not imported. The generated tests check the status code.',
+      '1 request, 2 checks: 1 converted, 1 kept as comments above the test, because it has a condition or code of their own.',
     );
-    paste(withChecks(["pm.test('a', f);"]));
-    await waitFor(() => expect(screen.getByTestId('postman-checks')).toHaveTextContent('has 1 check in its test scripts that is not'));
+    paste(withChecks(["pm.test('ok', () => { pm.response.to.have.status(200); });"]));
+    await waitFor(() => expect(screen.getByTestId('postman-checks')).toHaveTextContent('1 request, 1 check: 1 converted.'));
     paste(withChecks([]));
     await waitFor(() => expect(screen.queryByTestId('postman-checks')).not.toBeInTheDocument());
   });

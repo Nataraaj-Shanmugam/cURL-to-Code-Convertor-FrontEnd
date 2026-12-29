@@ -59,6 +59,9 @@ describe('ImportDialog: Postman variables', () => {
     paste(JSON.stringify(postmanNoId));
     expect(await screen.findByText('Postman Collection')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Import Selected/ }));
-    expect(onImportSingle).toHaveBeenCalledWith(expect.stringContaining("'https://ping.test/ping'"));
+    expect(onImportSingle).toHaveBeenCalledWith(
+      expect.stringContaining("'https://ping.test/ping'"),
+      expect.objectContaining({ requests: [expect.objectContaining({ method: 'GET' })] })
+    );
   });
 });

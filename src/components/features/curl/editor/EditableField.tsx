@@ -4,10 +4,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Edit2, Trash2, Save } from "lucide-react";
-import { useEditorContext, useFieldState } from "./EditorContext";
+import { useEditorContext, useFieldState, useValueSource } from "./EditorContext";
 import { ROW_ACTIONS_VISIBILITY } from "./rowActions";
 import { MaskedString, RevealToggle } from "./SecretValue";
-import SourceButton, { SourceChip } from "./SourceButton";
+import SourceButton, { CHOSEN_REASON, RedactedBadge, SourceChip } from "./SourceButton";
 import {
   MASK,
   countRedactions,
@@ -45,11 +45,17 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
   const [revealed, setRevealed] = useState(false);
   // Redaction rules match on the plain `section.key` form.
   const keyPath = toDisplayPath(decodePath(path));
-  const isSecret = isSecretField(keyPath, value);
+  const source = useValueSource(path);
+  const chosen = source?.secret ?? false;
+  const isSecret = chosen || isSecretField(keyPath, value);
   const needsReentry = countRedactions(value) > 0;
   const hidden = isSecret && !revealed;
-  const displayValue = hidden ? redactFieldValue(keyPath, value, { placeholder: MASK }) : value;
-  const reason = isSecret ? secretReason(keyPath, value) : "";
+  const displayValue = !hidden
+    ? value
+    : chosen
+      ? MASK
+      : redactFieldValue(keyPath, value, { placeholder: MASK });
+  const reason = chosen ? CHOSEN_REASON : isSecret ? secretReason(keyPath, value) : "";
 
   return (
     // A grid so that below 640px the value box takes the full row under the label (checkbox, label and
@@ -73,9 +79,7 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
           </span>
         )}
         {needsReentry && (
-          <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/40">
-            Redacted: re-enter value
-          </span>
+          <RedactedBadge heldBy={source?.heldBy} />
         )}
         {isSecret && (
           <RevealToggle
@@ -86,7 +90,7 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
           />
         )}
         {hidden && <span className="text-xs text-muted-foreground">Hidden: {reason}</span>}
-        <SourceChip path={path} value={value} />
+        <SourceChip path={path} />
       </div>
 
       <div className="col-span-3 row-start-2 min-w-0 sm:col-span-1 sm:col-start-2">

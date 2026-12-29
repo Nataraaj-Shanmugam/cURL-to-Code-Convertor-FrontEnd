@@ -7,9 +7,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import ResultPanel from "@/components/features/curl/codegen/ResultPanel";
 import { SELECT_CLASS } from "@/components/features/curl/codegen/AdvancedSection";
-import type { SuiteSettings } from "@/lib/codegen/suite";
+import { generateSuite, type SuiteSettings } from "@/lib/codegen/suite";
 import { suiteFileName } from "@/lib/codegen/suite/fileName";
-import { runSuite, SuiteStoppedError } from "@/lib/codegen/suite/run";
 import { TARGETS, targetInfo, usesJavaFramework, type TargetId } from "@/lib/codegen/targets/info";
 import {
   COMMANDS,
@@ -68,13 +67,14 @@ export default function SuiteGenerateDialog({
   const [made, setMade] = useState<Made | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const run = useRef<AbortController | null>(null);
+  /** Counts the runs, so one that ends after the suite changed is dropped. */
+  const run = useRef(0);
   const heading = useRef<HTMLSpanElement>(null);
-  useEffect(() => () => run.current?.abort(), []);
 
   // The result belongs to the suite it was made from.
   useEffect(() => {
-    run.current?.abort();
+    run.current++;
+    setBusy(false);
     setMade(null);
     setError("");
   }, [items, suite]);
@@ -113,14 +113,15 @@ export default function SuiteGenerateDialog({
   const hasBody = items.some((i) => i.parsed.data);
 
   const generate = async () => {
-    if (Object.keys(problems).length || run.current) return;
+    if (Object.keys(problems).length || busy) return;
     setError("");
     setBusy(true);
-    const controller = new AbortController();
-    run.current = controller;
+    const own = ++run.current;
     try {
-      const job = suiteJob(items, suite, settings);
-      const out = await runSuite(job, controller.signal);
+      // A turn for the page first, so the button shows that it works before a large suite takes the thread.
+      await new Promise((next) => setTimeout(next, 0));
+      const out = await generateSuite(suiteJob(items, suite, settings));
+      if (own !== run.current) return;
       const lines = readyList(items, suite, { ...out, left: [] });
       const file = suiteFileName(suite.name);
       setMade({
@@ -149,11 +150,10 @@ export default function SuiteGenerateDialog({
         stops: lines.some((l) => l.kind === "stops"),
       });
     } catch (e) {
-      if (e instanceof SuiteStoppedError) return;
-      setError(e instanceof Error ? e.message : "Code could not be generated.");
+      if (own === run.current)
+        setError(e instanceof Error ? e.message : "Code could not be generated.");
     } finally {
-      if (run.current === controller) run.current = null;
-      setBusy(false);
+      if (own === run.current) setBusy(false);
     }
   };
 
@@ -416,15 +416,9 @@ export default function SuiteGenerateDialog({
                   {missing > 0 &&
                     `. ${plural(missing, "thing")} still ${missing === 1 ? "keeps" : "keep"} the tests from running.`}
                 </p>
-                {busy ? (
-                  <Button variant="outline" onClick={() => run.current?.abort()}>
-                    Stop
-                  </Button>
-                ) : (
-                  <Button variant="outline" onClick={() => onOpenChange(false)}>
-                    Cancel
-                  </Button>
-                )}
+                <Button variant="outline" onClick={() => onOpenChange(false)}>
+                  Cancel
+                </Button>
                 <Button
                   onClick={() => void generate()}
                   disabled={busy || !items.length || Object.keys(problems).length > 0}

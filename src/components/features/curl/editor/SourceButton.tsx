@@ -1,6 +1,9 @@
 import { Braces } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useEditorContext } from "./EditorContext";
+import { useEditorContext, useValueSource } from "./EditorContext";
+
+/** Why a value is hidden that no rule calls a secret. */
+export const CHOSEN_REASON = "you made it a secret";
 
 /** "Where this value comes from", on every value of a request in a suite. */
 export default function SourceButton({
@@ -29,9 +32,9 @@ export default function SourceButton({
 }
 
 /** Shown on a value that isn't written into the test as it is. */
-export function SourceChip({ path }: { path: string; value: unknown }) {
-  const { openSource, sourceOf } = useEditorContext();
-  const text = sourceOf?.(path);
+export function SourceChip({ path }: { path: string }) {
+  const { openSource } = useEditorContext();
+  const text = useValueSource(path)?.text;
   if (!text) return null;
   return (
     <button
@@ -41,5 +44,18 @@ export function SourceChip({ path }: { path: string; value: unknown }) {
     >
       {text}
     </button>
+  );
+}
+
+/** On a value that was left out of a saved copy: the variable that holds it, or that it has to be typed again. */
+export function RedactedBadge({ heldBy }: { heldBy: string | null | undefined }) {
+  return heldBy ? (
+    <span className="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
+      Read from {heldBy}
+    </span>
+  ) : (
+    <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/40">
+      Redacted: re-enter value
+    </span>
   );
 }

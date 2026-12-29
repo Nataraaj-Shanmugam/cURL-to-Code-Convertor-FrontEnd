@@ -6,6 +6,7 @@ import type { ParsedCurl } from "@/types/curl";
 import type { Place } from "@/types/design";
 import { buildRequestModel, type SecretPart } from "@/lib/codegen/model";
 import { REDACTED_PLACEHOLDER, isRedactedValue } from "@/lib/utils/redaction";
+import { listPlaces } from "./places";
 import { countVisibleRedactionsShared } from "@/lib/utils/redactionCount";
 
 /** The requests of a suite with the variable of every secret written down. Requests without a secret stay as they are. */
@@ -24,14 +25,28 @@ export function nameSecrets<T extends { parsed: ParsedCurl }>(items: readonly T[
     const fresh = Object.entries(names).filter(
       ([place, env]) => known[place] !== env && sources[place]?.kind !== "secret"
     );
-    if (!fresh.length) return item;
+    const secret = [
+      ...Object.keys({ ...known, ...names }),
+      ...Object.keys(sources).filter((place) => sources[place]!.kind === "secret"),
+    ];
+    const raw = secret.some((place) => place.startsWith("/"))
+      ? listPlaces(item.parsed).flatMap((p) =>
+          secret.includes(p.place) && p.kind === "body" && !/^["[{]/.test(p.json) ? [p.place] : []
+        )
+      : [];
+    const secretRaw = [...new Set([...(item.parsed.test_design?.secretRaw ?? []), ...raw])];
+    if (!fresh.length && secretRaw.length === (item.parsed.test_design?.secretRaw?.length ?? 0))
+      return item;
     return {
       ...item,
       parsed: {
         ...item.parsed,
         test_design: {
           ...item.parsed.test_design,
-          secretNames: { ...known, ...Object.fromEntries(fresh) },
+          ...((fresh.length || Object.keys(known).length) && {
+            secretNames: { ...known, ...Object.fromEntries(fresh) },
+          }),
+          ...(secretRaw.length && { secretRaw }),
         },
       },
     };
@@ -48,20 +63,23 @@ export function toRetype(parsed: ParsedCurl): number {
   const names = parsed.test_design?.secretNames ?? {};
   const sources = parsed.test_design?.sources ?? {};
   let unnamed = 0;
-  let named = 0;
   const model = buildRequestModel(parsed, {
     secrets: "env",
     certificates: true,
     onSecret: (place, _env, value) => {
       if (!isRedactedValue(value)) return;
-      if (names[place] || sources[place]) named++;
-      else unnamed++;
+      if (!names[place] && !sources[place]) unnamed++;
     },
   });
   // A value hidden for what it holds, not for its name, is still plain text in the model.
-  const literal = JSON.stringify(model, (key, value: unknown) =>
+  const { body } = model;
+  const sent = {
+    ...model,
+    // A body with variables in it is written from its pieces; its text and value are the request's own.
+    body: body.kind === "text" && body.pieces ? body.pieces : body,
+  };
+  const literal = JSON.stringify(sent, (key, value: unknown) =>
     key === "value" && value === REDACTED_PLACEHOLDER ? "" : value
   );
-  if (!unnamed && !literal.includes(REDACTED_PLACEHOLDER)) return 0;
-  return Math.max(1, redacted - named);
+  return Math.min(redacted, unnamed + literal.split(REDACTED_PLACEHOLDER).length - 1);
 }

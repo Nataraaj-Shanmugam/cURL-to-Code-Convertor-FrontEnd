@@ -39,6 +39,10 @@ export const INTENDED_CHANGES = new Set<string>([
   "data-file-and-text",
   "json-flag-file",
   "form-file-filename",
+  // Options that only change what curl prints no longer give a warning.
+  "bundle-ssl",
+  "unsupported-with-value",
+  "unsupported-many",
   // Vite's JSON import drops a "__proto__" key from the fixture, so this one is checked by hand.
   "proto-key",
 ]);

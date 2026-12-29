@@ -23,7 +23,6 @@ import {
   methodNameOf,
   suiteJob,
 } from "@/lib/design/generateSettings";
-import { runSuite } from "./suite/run";
 import type { PreviewSettings } from "./previewSettings";
 
 /** The dialog's form with the preview's choices. */
@@ -68,7 +67,7 @@ async function designedPreview(
     { ...suite, flows: [], environments: suite.environments.slice(0, 1) },
     settings
   );
-  const { files, warnings, left } = await runSuite(job);
+  const { files, warnings, left } = await (await import("./suite")).generateSuite(job);
   const { className } = settings;
   return resultFromTarget({ files, warnings: [...left, ...warnings] }, className, className);
 }

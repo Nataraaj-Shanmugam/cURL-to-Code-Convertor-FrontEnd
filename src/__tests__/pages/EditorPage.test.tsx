@@ -87,7 +87,7 @@ describe('EditorPage', () => {
       window.history.replaceState(null, '');
     });
 
-    it('restores a saved request on reload and flags the redacted fields', async () => {
+    it('restores a saved request on reload and names the variables that hold its secrets', async () => {
       mockRouteState = { parsed: mockParsedCurl, originalCurl: CURL };
       const first = renderWithProviders(<EditorPage />);
       await waitFor(() => expect(sessionStorage.getItem(EDITOR_STORAGE_KEY)).not.toBeNull());
@@ -96,8 +96,8 @@ describe('EditorPage', () => {
       mockRouteState = null; // a reload has no router state...
       forgetAllLiveRequests(); // ...and starts with empty memory
       renderWithProviders(<EditorPage />);
-      expect(await screen.findByText(/were redacted when it was saved/i, {}, { timeout: 5000 })).toBeInTheDocument();
-      expect(screen.getAllByText(/Redacted: re-enter value/i).length).toBeGreaterThan(0);
+      expect(await screen.findByText(/were left out when this was saved/i, {}, { timeout: 5000 })).toBeInTheDocument();
+      expect(screen.getAllByText(/Read from API_TOKEN/).length).toBeGreaterThan(0);
       expect(screen.queryByText(new RegExp(TOKEN.replace('.', '\\.')))).not.toBeInTheDocument();
     });
 
@@ -119,7 +119,7 @@ describe('EditorPage', () => {
       renderWithProviders(<EditorPage />);
 
       expect(localStorage.getItem(EDITOR_STORAGE_KEY)).toBeNull();
-      expect(await screen.findByText(/were redacted when it was saved/i, {}, { timeout: 5000 })).toBeInTheDocument();
+      expect(await screen.findByText(/were left out when this was saved/i, {}, { timeout: 5000 })).toBeInTheDocument();
       const stored = sessionStorage.getItem(EDITOR_STORAGE_KEY)!;
       expect(stored).not.toContain(TOKEN);
     });
@@ -151,9 +151,24 @@ describe('EditorPage', () => {
       expect(screen.queryByText(/were redacted when it was saved/i)).not.toBeInTheDocument();
     });
 
-    it('a reload of a redacted copy blocks Generate Code until the values are re-entered', async () => {
+    it('a reload of a redacted copy keeps Generate Code usable when every secret is known by name', async () => {
       window.history.replaceState({ usr: { parsed: mockParsedCurl, originalCurl: CURL }, key: 'k', idx: 1 }, '');
       mockRouteState = { parsed: mockParsedCurl, originalCurl: CURL };
+      const first = renderWithProviders(<EditorPage />);
+      await waitFor(() => expect(JSON.stringify(window.history.state)).toContain(REDACTED_PLACEHOLDER));
+      first.unmount();
+
+      forgetAllLiveRequests(); // reload
+      mockRouteState = (window.history.state as { usr: unknown }).usr;
+      renderWithProviders(<EditorPage />);
+      expect(await screen.findByRole('button', { name: /Generate Code/ }, { timeout: 5000 })).toBeEnabled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('a reload blocks Generate Code until a value without a variable is re-entered', async () => {
+      const parsed = { ...mockParsedCurl, auth_config: { type: 'basic', user: 'asha', password: 'pw-123456' } };
+      window.history.replaceState({ usr: { parsed, originalCurl: CURL }, key: 'k', idx: 1 }, '');
+      mockRouteState = { parsed, originalCurl: CURL };
       const first = renderWithProviders(<EditorPage />);
       await waitFor(() => expect(JSON.stringify(window.history.state)).toContain(REDACTED_PLACEHOLDER));
       first.unmount();

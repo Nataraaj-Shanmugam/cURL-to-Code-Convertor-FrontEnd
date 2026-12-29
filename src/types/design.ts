@@ -209,6 +209,8 @@ export interface TestDesign {
   pathValues?: Record<string, string>;
   /** Environment variable names of secrets, by place: they are saved, the values are not. */
   secretNames?: Record<Place, string>;
+  /** Secrets of a JSON body that are numbers, not text: a value that was taken out doesn't show it any more. */
+  secretRaw?: Place[];
   cases?: CaseTable;
   checks?: Check[];
   answer?: AnswerShape;

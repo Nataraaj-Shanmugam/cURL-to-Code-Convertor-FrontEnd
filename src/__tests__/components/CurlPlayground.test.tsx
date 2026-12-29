@@ -520,10 +520,12 @@ describe("CurlPlayground", () => {
           state: {
             items: [
               {
+                id: expect.any(String),
                 parsed: expect.objectContaining({ method: "GET", base_url: "https://first.com" }),
                 originalCurl: "curl https://first.com",
               },
               {
+                id: expect.any(String),
                 parsed: expect.objectContaining({ method: "GET", base_url: "https://second.com" }),
                 originalCurl: "curl https://second.com",
               },
