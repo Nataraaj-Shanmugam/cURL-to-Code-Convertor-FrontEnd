@@ -63,8 +63,10 @@ function keepUsers(
   const password = mark(hidden.get("proxy password"));
   const next: Record<string, string> = {};
   if (typeof proxy?.proxy === "string")
-    next.proxy = proxy.proxy.replace(/^((?:[\w+.-]+:\/\/)?)([^@/:]*)(:[^@/]*)?@/, (all, scheme, u, pw) =>
-      plain(u as string) ? `${scheme}${u}${pw ? `:${password}` : ""}@` : all
+    next.proxy = proxy.proxy.replace(
+      /^((?:[\w+.-]+:\/\/)?)([^@/:]*)(:[^@/]*)?@/,
+      (all, scheme, u, pw) =>
+        plain(u as string) ? `${scheme}${u}${pw ? `:${password}` : ""}@` : all
     );
   if (typeof proxy?.proxy_user === "string") {
     const [name = "", ...rest] = proxy.proxy_user.split(":");
@@ -200,9 +202,9 @@ export function readSuiteFile(text: string): OpenedFile {
   let file: unknown;
   try {
     file = JSON.parse(text);
-  } catch (error) {
+  } catch {
     return {
-      problem: `Line ${lineOf(text, error)}: the file is damaged there, so nothing was opened.`,
+      problem: `Line ${badLine(text)}: the file is damaged there, so nothing was opened.`,
     };
   }
   if (!isObj(file)) return { problem: "This is not a Curl Craft Assured suite." };
@@ -270,11 +272,36 @@ function itemOf(entry: Record<string, unknown>, index: number): BatchItem {
   };
 }
 
-function lineOf(text: string, error: unknown): number {
-  const message = error instanceof Error ? error.message : "";
-  const line = /line (\d+)/.exec(message)?.[1];
-  if (line) return Number(line);
-  const at = /position (\d+)/.exec(message)?.[1];
-  const end = at === undefined ? text.length : Number(at);
-  return text.slice(0, end).split("\n").length;
+/** The line where a text stops being JSON. */
+function badLine(text: string): number {
+  let i = 0;
+  const token =
+    /\s*(?:"(?:[^"\\\n\r\t]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/y;
+  const take = (sign: string): boolean => {
+    while (/\s/.test(text[i] ?? "")) i++;
+    if (text[i] !== sign) return false;
+    i++;
+    return true;
+  };
+  const plain = (): boolean => {
+    token.lastIndex = i;
+    if (!token.test(text)) return false;
+    i = token.lastIndex;
+    return true;
+  };
+  const list = (end: string, entry: () => boolean): boolean => {
+    if (take(end)) return true;
+    do if (!entry()) return false;
+    while (take(","));
+    return take(end);
+  };
+  const value = (): boolean =>
+    take("{")
+      ? list("}", () => plain() && take(":") && value())
+      : take("[")
+        ? list("]", value)
+        : plain();
+  value();
+  while (/\s/.test(text[i] ?? "")) i++;
+  return text.slice(0, i).split("\n").length;
 }

@@ -296,6 +296,7 @@ export function schemaStatus(
   return (
     keys.find((k) => k === status) ??
     keys.find((k) => k.toUpperCase() === range) ??
+    (/^[45]/.test(status) ? keys.find((k) => k === "default") : undefined) ??
     (status ? undefined : keys.find((k) => k.startsWith("2")))
   );
 }
@@ -336,16 +337,23 @@ export function mergeSample(
 ): Check[] {
   const now = new Map(answerLines(answer).map((l) => [l.path, l]));
   const known = new Set(before.fields.map((f) => f.path));
-  return checks.map((check): Check => {
-    if (!("path" in check) || check.kind === "xmlThere" || check.kind === "xmlEquals") return check;
+  return checks.flatMap((check): Check | [] => {
+    if (
+      !("path" in check) ||
+      check.kind === "absent" ||
+      check.kind === "xmlThere" ||
+      check.kind === "xmlEquals"
+    )
+      return check;
     const line = now.get(check.path);
     if (check.kind === "type") {
       const { optional: _, ...sure } = check;
       if (!line) return { ...sure, optional: true };
       return line.type === check.type && known.has(check.path) ? sure : check;
     }
-    if (check.kind === "there" && !line) return check;
-    if ((check.kind === "equals" || check.kind === "oneOf") && line?.value && !line.secret) {
+    // What the second answer doesn't have can't be asked of every answer.
+    if (!line) return [];
+    if ((check.kind === "equals" || check.kind === "oneOf") && line.value && !line.secret) {
       const values = check.kind === "equals" ? [check.value] : check.values;
       if (values.some((v) => sameJson(v, line.value!))) return check;
       return { id: check.id, kind: "oneOf", path: check.path, values: [...values, line.value] };

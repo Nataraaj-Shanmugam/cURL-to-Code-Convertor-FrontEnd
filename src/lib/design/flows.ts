@@ -6,7 +6,7 @@ import type { ParsedCurl } from "@/types/curl";
 import type { AnswerShape, Flow, FlowLink, LinkSource, Place } from "@/types/design";
 import { hasRows } from "./cases";
 import { requestCredentials } from "./credentials";
-import { listPlaces, placeLabel } from "./places";
+import { listPlaces, placeLabel, placePath } from "./places";
 
 export interface FlowItem {
   id: string;
@@ -30,7 +30,8 @@ export function flowIssues(flow: Flow, items: readonly FlowItem[]): FlowIssue[] 
   };
   if (!flow.steps.length) out.push({ id: flow.id, text: "This flow has no steps." });
   for (const step of flow.steps)
-    if (!byId.has(step.item)) out.push({ id: step.id, text: "The request of a step is gone, or left out of the code." });
+    if (!byId.has(step.item))
+      out.push({ id: step.id, text: "The request of a step is gone, or left out of the code." });
   const order = new Map(runOrder(flow).map((id, i) => [id, i]));
   for (const link of flow.links) {
     const from = order.get(link.from);
@@ -48,6 +49,18 @@ export function flowIssues(flow: Flow, items: readonly FlowItem[]): FlowIssue[] 
           id: link.id,
           text: `"${link.name}" is used in "${nameOf(use.step)}", which runs before "${nameOf(link.from)}" gives it.`,
         });
+      else {
+        const target = byId.get(flow.steps.find((s) => s.id === use.step)!.item);
+        if (
+          target &&
+          !use.place.startsWith("auth ") &&
+          !listPlaces(target.parsed).some((p) => p.place === use.place)
+        )
+          out.push({
+            id: link.id,
+            text: `"${link.name}" goes to ${placePath(use.place)}, which "${target.name}" no longer sends.`,
+          });
+      }
     }
   }
   const tables = flow.steps.filter(

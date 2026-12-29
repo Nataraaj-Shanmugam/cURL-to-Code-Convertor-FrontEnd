@@ -32,6 +32,9 @@ const KINDS: Array<[PersonalValue["kind"], RegExp, (value: string) => string]> =
   ],
 ];
 
+/** The number every payment provider's test system knows. */
+const TEST_CARD = "4111111111111111";
+
 /** Card numbers pass this sum; an order number seldom does. */
 function luhn(digits: string): boolean {
   let sum = 0;
@@ -44,8 +47,9 @@ function luhn(digits: string): boolean {
 
 export function personalKind(value: string): Pick<PersonalValue, "kind" | "madeUp"> | null {
   const digits = value.replace(/[ -]/g, "");
+  if (digits === TEST_CARD) return null;
   if (/^\d{13,19}$/.test(digits) && luhn(digits) && !/^(\d)\1+$/.test(digits))
-    return { kind: "card", madeUp: "4111111111111111" };
+    return { kind: "card", madeUp: TEST_CARD };
   if (/^(.)\1*$|^1234567890/.test(digits)) return null;
   for (const [kind, shape, make] of KINDS) {
     if (!shape.test(value) || /^\d{4}-\d{2}-\d{2}/.test(value)) continue;

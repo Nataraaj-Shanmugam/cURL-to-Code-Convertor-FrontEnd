@@ -100,7 +100,7 @@ export function uniqueExample(
     case "email":
       return `${text("test-", (source.length ?? 254) - 12)}@example.com`;
     case "text":
-      return text(source.prefix ?? "", source.length ?? 254);
+      return text(source.prefix ?? "test-", source.length ?? 254);
     case "digits":
       return "4817203956281740365912847"
         .slice(0, source.length ?? 10)

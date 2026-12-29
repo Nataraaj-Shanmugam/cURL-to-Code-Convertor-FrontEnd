@@ -101,7 +101,8 @@ export default function ChecksTab({ parsed, itemId, onChange }: ChecksTabProps) 
     let next: Check[];
     if (before && checks.length) {
       next = mergeSample(checks, given, before);
-      const changed = next.filter((c) => !ticked.has(checkKey(c))).length;
+      const changed =
+        next.filter((c) => !ticked.has(checkKey(c))).length + checks.length - next.length;
       setNote(
         changed
           ? `${plural(changed, "check")} changed so that both answers pass.`

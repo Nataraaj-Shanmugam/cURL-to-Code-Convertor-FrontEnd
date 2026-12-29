@@ -35,6 +35,7 @@ export function renamePlace(design: TestDesign, from: Place, to: Place): TestDes
     ...design,
     ...(design.sources && { sources: keys(design.sources) }),
     ...(design.secretNames && { secretNames: keys(design.secretNames) }),
+    ...(design.secretRaw && { secretRaw: design.secretRaw.map(go) }),
     ...(design.cases && { cases: table(design.cases) }),
     ...(design.checks && {
       checks: design.checks.map((c) => (c.kind === "sent" ? { ...c, place: go(c.place) } : c)),
