@@ -16,7 +16,8 @@ import { bodyText, isFormUrlencoded, isMultipart } from "@/lib/codegen/model";
 import { isSecretName } from "@/lib/utils/redaction";
 import { readAnswer, proposeChecks, shapeOf, checkKey, type Proposal } from "./answer";
 import { looksLikeSignIn } from "./flows";
-import { bodyKind, listPlaces } from "./places";
+import { listPlaces } from "./places";
+import { setValue } from "./setValue";
 import { namePathPart, pathParts } from "./sources";
 
 export interface ImportedDesign {
@@ -29,8 +30,10 @@ export interface ImportedDesign {
   sample?: { status: number | null; headers: Array<[string, string]>; body: string };
   /** Values the request's script stores for later ones. */
   stored?: Array<{ name: string; source: LinkSource }>;
-  /** Values that the source itself marks as secret, already filled in: { name: "partnerRef", value: "…" }. */
-  secrets?: Array<{ name: string; value: string }>;
+  /** Variables that the source itself marks as secret, with their values and what stands for them in `marked`. */
+  secrets?: Array<{ name: string; value: string; mark: string }>;
+  /** The command with those marks, and the command (`of`) it was made beside. */
+  marked?: { curl: string; of: string };
   /** Variables and headers the pre-request script signs. */
   signs?: string[];
 }
@@ -175,12 +178,10 @@ function resolvePlaceholders(
   imported: ImportedDesign,
   captured: ReadonlySet<string>
 ): ParsedCurl {
-  const secrets = (imported.secrets ?? []).filter((s) => s.value.length >= 4);
-  // A secret in the address becomes a variable part of it.
-  const addressed = secrets.reduce((now, { name, value }) => {
-    const parts = pathParts(now).filter((p) => !p.name);
-    // /reset-abc123: the part as a whole goes, since no name can stand for a piece of it.
-    const part = parts.find((p) => p.value === value) ?? parts.find((p) => p.value.includes(value));
+  const secrets = imported.secrets ?? [];
+  // A secret in the address becomes a variable part of it; /reset-{{key}} as a whole, since no name stands for a piece.
+  const addressed = secrets.reduce((now, { name, mark }) => {
+    const part = pathParts(now).find((p) => !p.name && p.value.includes(mark));
     return part ? namePathPart(now, part.index, linkName(name)) : now;
   }, pathVariables(parsed));
   const { parsed: filled, names } = numbersFor(addressed);
@@ -204,9 +205,20 @@ function resolvePlaceholders(
       continue;
     }
     const bearer = /^(Bearer |Basic |Token )(\{\{[^{}]+\}\})$/i.exec(text);
-    const secret = secrets.find((s) => text.includes(s.value));
-    if (secret && !p.secret) {
-      sources[p.place] = { kind: "secret", name: settingName(secret.name) };
+    const secret = secrets.find((s) => text.includes(s.mark));
+    if (secret) {
+      out = setValue(
+        out,
+        p.place,
+        secrets.reduce(
+          (json, s) =>
+            json
+              .split(s.mark)
+              .join(p.json.startsWith('"') ? JSON.stringify(s.value).slice(1, -1) : s.value),
+          p.json
+        )
+      );
+      if (!p.secret) sources[p.place] = { kind: "secret", name: settingName(secret.name) };
       continue;
     }
     const name = WHOLE.exec(bearer ? bearer[2]! : text)?.[1];
@@ -222,35 +234,45 @@ function resolvePlaceholders(
       sources[p.place] = { kind: "secret", name: settingName(name) };
     else sources[p.place] = { kind: "setting", name: settingName(name), required: true };
   }
-  out = namedAgain(out, secrets);
+  if (secrets.length) out = withoutMarks(out, secrets, sources);
   return Object.keys(sources).length
     ? { ...out, test_design: { ...out.test_design, sources } }
     : out;
 }
 
 /**
- * Where a value has no place of its own (a host, a body that is only text, the user of a sign-in) its secret goes back
- * to {{name}}: the ready list then says what is missing, and the value stays out of the code and the saved copy.
+ * The marks that are left, once every place has its value. A sign-in takes the values. Where a secret has no place of
+ * its own (a host, a body that is only text, a name) it goes back to {{name}}: the ready list then says what is
+ * missing, and the value stays out of the code and the saved copy.
  */
-function namedAgain(
+function withoutMarks(
   parsed: ParsedCurl,
-  secrets: ReadonlyArray<{ name: string; value: string }>
+  secrets: NonNullable<ImportedDesign["secrets"]>,
+  sources: Record<Place, Source>
 ): ParsedCurl {
-  const named = (text: string) =>
-    [...secrets]
-      .sort((a, b) => b.value.length - a.value.length)
-      .reduce((now, { name, value }) => now.split(value).join(`{{${name}}}`), text);
-  if (!secrets.length) return parsed;
-  const out = { ...parsed };
-  if (out.base_url) out.base_url = named(out.base_url);
-  if (typeof out.url === "string") out.url = named(out.url);
-  if (bodyKind(out) === "text" && typeof out.data === "string") {
-    out.data = named(out.data);
-    if (typeof out.data_raw === "string") out.data_raw = named(out.data_raw);
-  }
-  const user = out.auth_config?.user;
-  if (typeof user === "string") out.auth_config = { ...out.auth_config, user: named(user) };
-  return out;
+  const put = (text: string, by: (s: (typeof secrets)[number]) => string) =>
+    secrets.reduce((now, s) => now.split(s.mark).join(by(s)), text);
+  const user = parsed.auth_config?.user;
+  const own = typeof user === "string" && secrets.find((s) => user.includes(s.mark));
+  if (own) sources["auth user"] = { kind: "secret", name: settingName(own.name) };
+  const auth =
+    parsed.auth_config &&
+    Object.fromEntries(
+      Object.entries(parsed.auth_config).map(([key, value]) => [
+        key,
+        typeof value === "string" ? put(value, (s) => s.value) : value,
+      ])
+    );
+  const walk = (value: unknown): unknown => {
+    if (typeof value === "string") return put(value, (s) => `{{${s.name}}}`);
+    if (Array.isArray(value)) return value.map(walk);
+    if (value && typeof value === "object")
+      return Object.fromEntries(
+        Object.entries(value).map(([k, v]) => [put(k, (s) => `{{${s.name}}}`), walk(v)])
+      );
+    return value;
+  };
+  return { ...(walk(parsed) as ParsedCurl), ...(auth && { auth_config: auth }) };
 }
 
 let count = 0;

@@ -2,9 +2,11 @@
 import { describe, expect, it } from "vitest";
 import { parseCurl } from "@/lib/curl/parser";
 import { EMPTY_TABLE, expandCases } from "@/lib/design/cases";
+import { generateSuite } from "@/lib/codegen/suite";
+import { DEFAULT_SUITE_SETTINGS, suiteJob } from "@/lib/design/generateSettings";
+import { toRetype } from "@/lib/design/secretNames";
 import { emptySuite } from "@/lib/design/defaults";
 import { readCommands } from "@/lib/design/incoming";
-import { withImportedDesign } from "@/lib/design/importDesign";
 import { listPlaces } from "@/lib/design/places";
 import { readyList } from "@/lib/design/ready";
 import { safeSuite } from "@/lib/design/safeSuite";
@@ -13,10 +15,12 @@ import { namePathPart, sameValues } from "@/lib/design/sources";
 import { suggestValues } from "@/lib/design/suggest";
 import { readSuiteFile, writeSuiteFile } from "@/lib/design/suiteFile";
 import { deriveItemName, deriveMethodName } from "@/lib/hooks/useBatchEditor";
+import { convertImport } from "@/lib/parsers/importRequests";
 import { redactScript } from "@/lib/parsers/scriptSecrets";
 import type { BatchItem } from "@/types/batch";
 import type { TestDesign } from "@/types/design";
 import type { ParsedCurl } from "@/types/curl";
+import type { PostmanCollection } from "@/types/import";
 
 const JSON_TYPE = `-H 'Content-Type: application/json'`;
 const secret = (name: string) => ({ kind: "secret" as const, name });
@@ -175,23 +179,179 @@ describe("a suite file", () => {
   });
 });
 
-describe("an imported secret that is part of a longer text", () => {
-  const imported = { secrets: [{ name: "resetKey", value: "zz-made-up-9" }] };
-  const read = (curl: string) => withImportedDesign(parseCurl(curl), imported, new Set());
+describe("what Postman marks as secret", () => {
+  const read = (request: object, vars: Record<string, string>) => {
+    const { requests } = convertImport(
+      "postman",
+      {
+        info: { name: "c" },
+        variable: Object.entries(vars).map(([key, value]) => ({
+          key,
+          value,
+          ...(!key.startsWith("plain") && { type: "secret" }),
+        })),
+        item: [{ name: "r", request: { method: "POST", ...request } }],
+      } as unknown as PostmanCollection,
+      null
+    );
+    const { items } = readCommands(requests.map((r) => ({ curl: r.curlCommand, from: r })));
+    const parsed = items[0]!.parsed;
+    return { parsed, sources: parsed.test_design?.sources, curl: items[0]!.originalCurl! };
+  };
+  const text = (raw: string) => ({ mode: "raw", raw, options: { raw: { language: "text" } } });
+  const VALUE = "zz-made-up-9";
 
   it("takes the whole part of an address", () => {
-    const parsed = read("curl https://a.example.com/r/key-zz-made-up-9");
-    expect(parsed.path_template).toBe("/r/{resetKey}");
+    const { parsed, sources, curl } = read(
+      { url: "https://a.example.com/r/key-{{ref}}" },
+      { ref: VALUE }
+    );
+    expect(parsed.path_template).toBe("/r/{ref}");
+    expect(parsed.test_design?.pathValues).toEqual({ ref: `key-${VALUE}` });
+    expect(sources).toEqual({ "path ref": secret("REF") });
+    expect(curl).toContain("/r/key-{{ref}}");
   });
 
   it("goes back to its name where it has no place of its own", () => {
-    const parsed = read(
-      `curl https://zz-made-up-9.example.com/r -u 'me-zz-made-up-9:pw' -H 'Content-Type: text/plain' -d 'say zz-made-up-9'`
+    const { parsed, curl } = read(
+      { url: "https://{{key}}.example.com/r", body: text("say {{key}}") },
+      { key: VALUE }
     );
-    expect(parsed.base_url).toBe("https://{{resetKey}}.example.com");
-    expect(parsed.data).toBe("say {{resetKey}}");
-    expect(parsed.auth_config?.user).toBe("me-{{resetKey}}");
-    expect(JSON.stringify(parsed)).not.toContain("zz-made-up-9");
+    expect(parsed.base_url).toBe("https://{{key}}.example.com");
+    expect(parsed.data).toBe("say {{key}}");
+    expect(JSON.stringify(parsed) + curl).not.toContain(VALUE);
+    expect(readyList([item("a", parsed)], emptySuite("s"), null)[0]!.text).toContain("{{key}}");
+  });
+
+  it("is a variable as the user of a sign-in, hidden in every copy", () => {
+    const { parsed, sources, curl } = read(
+      {
+        url: "https://a.example.com/r",
+        auth: {
+          type: "basic",
+          basic: [
+            { key: "username", value: "{{who}}" },
+            { key: "password", value: "{{pw}}" },
+          ],
+        },
+      },
+      { who: VALUE, pw: "made-up-2" }
+    );
+    expect(parsed.auth_config).toMatchObject({ user: VALUE, password: "made-up-2" });
+    expect(sources).toEqual({ "auth user": secret("WHO") });
+    expect(curl).not.toMatch(/made-up/);
+    expect(JSON.stringify(safeRequest(parsed))).not.toMatch(/made-up/);
+    expect(writeSuiteFile([item("a", parsed)], emptySuite("s"), null)).not.toMatch(/made-up/);
+  });
+
+  it("changes nothing else that has the same text", () => {
+    const { parsed, sources } = read(
+      {
+        url: "https://api.test.example.com/v1/test/login",
+        body: {
+          mode: "raw",
+          raw: '{"username":"test","password":"{{pw}}","n":{{num}}}',
+          options: { raw: { language: "json" } },
+        },
+      },
+      { pw: "test", num: "4321" }
+    );
+    expect(parsed.base_url).toBe("https://api.test.example.com");
+    expect(parsed.endpoint).toBe("/v1/test/login");
+    expect(JSON.parse(String(parsed.data))).toEqual({
+      username: "test",
+      password: "test",
+      n: 4321,
+    });
+    expect(sources).toEqual({ "/n": secret("NUM") });
+  });
+
+  it("knows a part of the address by its name, too", () => {
+    const plain = read(
+      { url: "https://a.example.com/reset/{{plainToken}}/go" },
+      { plainToken: VALUE }
+    );
+    expect(plain.parsed.path_template).toBe("/reset/{plainToken}/go");
+    const variable = read(
+      {
+        url: {
+          raw: "https://a.example.com/reset/:token",
+          host: ["https://a.example.com"],
+          path: ["reset", ":token"],
+          variable: [{ key: "token", value: VALUE }],
+        },
+      },
+      {}
+    );
+    expect(variable.parsed.path_template).toBe("/reset/{token}");
+    expect(variable.curl).not.toContain(VALUE);
+  });
+});
+
+describe("a secret of the address in the code", () => {
+  it.each([
+    "java-restassured",
+    "java-httpclient",
+    "playwright-java",
+    "playwright-ts",
+    "python-pytest",
+  ] as const)("is read from a variable: %s", async (target) => {
+    const parsed = namePathPart(
+      parseCurl("curl https://a.example.com/reset/made-up-91/go"),
+      2,
+      "resetToken"
+    );
+    const result = await generateSuite(
+      suiteJob([item("a", parsed)], emptySuite("s"), { ...DEFAULT_SUITE_SETTINGS, target })
+    );
+    const code = result.files.map((f) => f.content).join("\n");
+    expect(code).toContain("RESET_TOKEN");
+    expect(code).not.toContain("made-up-91");
+    const read = readSuiteFile(writeSuiteFile([item("a", parsed)], emptySuite("s"), null));
+    const again = "content" in read ? read.content.items[0]!.parsed : parsed;
+    expect(again.test_design?.secretNames).toEqual({ "path resetToken": "RESET_TOKEN" });
+    expect(toRetype(again)).toBe(0);
+  });
+});
+
+describe("a very long secret", () => {
+  it("is hidden like any other", () => {
+    const long = `${"QUJD+/x".repeat(30_000)}==`;
+    const parsed = keep(
+      parseCurl(
+        `curl https://a.example.com/x ${JSON_TYPE} -d '${JSON.stringify({ blob: long, a: 1 })}'`
+      ),
+      { "/blob": secret("BLOB") }
+    );
+    expect(JSON.stringify(safeRequest(parsed)).length).toBeLessThan(1000);
+    const command = `curl https://a.example.com/x ${JSON_TYPE} -d '{"blob":"${long}"}'`;
+    expect(hideInOriginal(command, command, parsed, "*")).toContain('"blob":"*"');
+    expect(maskValues(`${"\\".repeat(60)}x`, [`a${"\\".repeat(9)}b`], "*")).toContain("x");
+  });
+});
+
+describe("the samples of an API's spec", () => {
+  it("are left out where the field is a secret", () => {
+    const parsed = keep(
+      parseCurl(
+        `curl https://a.example.com/x ${JSON_TYPE} -d '{"password":"made-up-1","ref":"made-up-2","b":"x"}'`
+      ),
+      { "/ref": secret("REF") },
+      {
+        spec: {
+          operation: "POST /x",
+          statuses: [],
+          fields: [
+            { place: "/password", type: "string", example: '"made-up-1"' },
+            { place: "/ref", type: "string", enum: ['"made-up-2"', '"made-up-3"'] },
+            { place: "/b", type: "string", example: '"x"', enum: ['"x"'] },
+          ],
+        },
+      }
+    );
+    const saved = writeSuiteFile([item("a", parsed)], emptySuite("s"), null);
+    expect(saved).not.toContain("made-up");
+    expect(safeRequest(parsed).test_design?.spec?.fields[2]).toMatchObject({ enum: ['"x"'] });
   });
 });
 
@@ -217,6 +377,24 @@ describe("several commands", () => {
   it("are told apart when one has bash's own quotes", () => {
     const text = `curl https://a.example.com/1 -d $'it\\'s'\ncurl https://a.example.com/2`;
     expect(readCommands([{ curl: text }]).items).toHaveLength(2);
+  });
+
+  it("are found between notes, titles and code fences, and one after another on a line", () => {
+    const urls = (text: string) =>
+      readCommands([{ curl: text }]).items.map((i) => `${i.parsed.base_url}${i.parsed.endpoint}`);
+    const [one, two] = ["https://a.example.com/1", "https://a.example.com/2"];
+    for (const text of [
+      `# login\ncurl ${one}\n# it's the second\ncurl ${two} -d 'x'`,
+      `Login:\ncurl ${one}\nThe user's page:\ncurl ${two}`,
+      `\`\`\`bash\ncurl ${one}\n\`\`\`\n\n\`\`\`\ncurl ${two};\n\`\`\``,
+      `curl ${one} && curl ${two}`,
+    ])
+      expect(urls(text)).toEqual([one, two]);
+    const heredoc = `curl ${one} -d @- <<EOF\n{"a":"it's"}\nEOF\ncurl ${two}`;
+    expect(urls(heredoc)).toEqual([one, two]);
+    const wrapped = readCommands([{ curl: `curl ${one}\n-H 'X-A: 1'\n-d 'curl it'` }]).items;
+    expect(wrapped[0]!.parsed.headers).toMatchObject({ "X-A": "1" });
+    expect(readCommands([{ curl: "wget x" }]).failures).toHaveLength(1);
   });
 });
 

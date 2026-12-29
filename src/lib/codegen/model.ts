@@ -777,7 +777,11 @@ export function buildRequestModel(parsed: ParsedCurl, opts: ModelOptions): Reque
     pathVals: Object.fromEntries(
       (parsed.path_parameters ?? []).flatMap((param) => {
         const name = pyText(param);
-        const val = chosen(`path ${name}`, design?.pathValues?.[name] ?? "");
+        const given = design?.pathValues?.[name] ?? "";
+        const place = `path ${name}`;
+        const val =
+          chosen(place, given) ??
+          (env && given && isSecretName(name) ? secret(name, given, place) : null);
         return val ? [[name, val] as const] : [];
       })
     ),

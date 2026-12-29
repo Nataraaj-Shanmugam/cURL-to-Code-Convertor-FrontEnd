@@ -1,3 +1,4 @@
+import { isSecretName } from "@/lib/utils/redaction";
 import type {
   ImportedRequest,
   PostmanAuth,
@@ -407,6 +408,54 @@ interface Scope {
 const secretsIn = (...lists: Array<ReadonlyArray<{ key?: string; type?: string }> | undefined>): string[] =>
   lists.flatMap((list) => (list ?? []).flatMap((v) => (v?.type === "secret" && v.key ? [v.key] : [])));
 
+/** A text for each secret variable that can't be anything else; a number stays one, so that JSON stays JSON. */
+const secretMarks = (names: Iterable<string>, vars: Vars): Marks =>
+  [...names].flatMap((name, i) => {
+    const value = resolve(vars[name] ?? "", vars);
+    const mark = /^-?\d+(\.\d+)?$/.test(value) ? String(8805550001 + i) : `curlcraftmark${i}x`;
+    return value ? [{ name, value, mark }] : [];
+  });
+
+type Marks = NonNullable<ImportedDesign["secrets"]>;
+
+/**
+ * The parts of the address that are secrets by their name, /reset/{{resetToken}} and /reset/:token: once they are
+ * filled in, nothing there tells them from any other text.
+ */
+function markedParts(request: PostmanRequest | string, vars: Vars): { request: PostmanRequest | string; parts: Marks } {
+  const url = typeof request === "string" ? request : request.url;
+  const parts: Marks = [];
+  const mark = (name: string, value: string) => {
+    if (!value) return value;
+    const part = { name, value, mark: `curlcraftpart${parts.length}x` };
+    parts.push(part);
+    return part.mark;
+  };
+  const inPath = (text: string) =>
+    text.replace(/(^|\/)\{\{\s*([^{}/]+?)\s*\}\}(?=\/|$)/g, (whole, slash: string, name: string) =>
+      isSecretName(name) ? slash + mark(name, resolve(vars[name] ?? "", vars)) || whole : whole,
+    );
+  const inUrl = (text: string) => {
+    const [, host = "", path = "", rest = ""] = /^((?:[a-z][\w+.-]*:\/\/)?[^/?#]*)([^?#]*)(.*)$/is.exec(text)!;
+    return host + inPath(path) + rest;
+  };
+  let next: typeof url = url;
+  if (typeof url === "string") next = inUrl(url);
+  else if (url)
+    next = {
+      ...url,
+      ...(url.path
+        ? { path: Array.isArray(url.path) ? url.path.map((s) => inPath(String(s))) : inPath(url.path) }
+        : typeof url.raw === "string" && { raw: inUrl(url.raw) }),
+      ...(url.variable && {
+        variable: url.variable.map((v) =>
+          v?.key && isSecretName(v.key) ? { ...v, value: mark(v.key, resolve(String(v.value ?? ""), vars)) } : v,
+        ),
+      }),
+    };
+  return { request: typeof request === "string" ? (next as string) : { ...request, url: next }, parts };
+}
+
 const eventsOf = (item: { event?: PostmanEvent[] }): PostmanEvent[] =>
   Array.isArray(item.event) ? item.event.filter(Boolean) : [];
 
@@ -482,11 +531,18 @@ function extractItems(items: PostmanItem[], scope: Scope, out: ImportedRequest[]
         return !isDynamic(name) && !scope.captured.has(name);
       });
       const { design: known, checks } = readDesign(item, scope);
-      const secrets = [...scope.secrets, ...secretsIn(item.variable)].flatMap((name) => {
-        const value = resolve(vars[name] ?? "", vars);
-        return value && converted.curl.includes(value) ? [{ name, value }] : [];
-      });
-      const design = secrets.length ? { ...known, secrets } : known;
+      const typed = new Set([...scope.secrets, ...secretsIn(item.variable)]);
+      const { request, parts } = markedParts(item.request, vars);
+      const named = secretMarks(typed, vars);
+      const secrets = [...named, ...parts];
+      let design = known;
+      if (secrets.length) {
+        // The same request with a mark at every {{name}}: a value like "test" can stand in other places of its own.
+        const marks = Object.fromEntries(named.map((s) => [s.name, s.mark]));
+        const marked = convertRequest(request, { ...vars, ...marks }, ownAuth(item.auth) ?? scope.auth).curl;
+        const used = secrets.filter((s) => marked.includes(s.mark));
+        if (used.length) design = { ...known, secrets: used, marked: { curl: marked, of: converted.curl } };
+      }
       design?.stored?.forEach(({ name }) => scope.captured.add(name));
       out.push({
         // Postman ids repeat across copies of a request, and the dialog selects by id.

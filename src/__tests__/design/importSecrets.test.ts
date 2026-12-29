@@ -3,6 +3,7 @@ import { parseCurl } from "@/lib/curl/parser";
 import { proposeChecks, readAnswer } from "@/lib/design/answer";
 import { emptySuite } from "@/lib/design/defaults";
 import { flowFromStored, withImportedDesign } from "@/lib/design/importDesign";
+import { readCommands } from "@/lib/design/incoming";
 import { readyList } from "@/lib/design/ready";
 import { environmentColumn, convertImport } from "@/lib/parsers/importRequests";
 import { redactScript } from "@/lib/parsers/scriptSecrets";
@@ -93,7 +94,9 @@ describe("what Postman marks as secret", () => {
       ),
       env
     );
-    const parsed = withImportedDesign(parseCurl(requests[0]!.curlCommand), requests[0]!.design);
+    const parsed = readCommands([
+      { curl: requests[0]!.curlCommand, from: requests[0]! },
+    ]).items[0]!.parsed;
     expect(parsed.path_template).toBe("/refs/{partnerRef}/x");
     expect(parsed.test_design?.sources).toEqual({
       "path partnerRef": { kind: "secret", name: "PARTNER_REF" },

@@ -80,10 +80,25 @@ export function setValue(parsed: ParsedCurl, place: Place, json: string): Parsed
       if (!spot?.inner) return parsed;
       return withBody(parsed, splice(body, spot.inner.start, spot.inner.end, xmlEscape(text)));
     }
+    case "auth":
+      return { ...parsed, auth_config: { ...parsed.auth_config, [key]: text } };
     default:
       return parsed;
   }
 }
+
+/** The values of a request by place; the user name of a sign-in can be a secret too, though it is no field. */
+const valuesOf = (parsed: ParsedCurl): Array<{ place: Place; text: string; byName: boolean }> => [
+  ...listPlaces(parsed).map((p) => ({
+    place: p.place,
+    text: plainText(p.json),
+    // A part of the address that is a secret by its name is known only by its place.
+    byName: p.kind === "path" && p.secret,
+  })),
+  ...(typeof parsed.auth_config?.user === "string"
+    ? [{ place: "auth user", text: parsed.auth_config.user, byName: false }]
+    : []),
+];
 
 /** The body as text, or as the object the editor shows when it was one and nothing in it would be lost. */
 function withBody(parsed: ParsedCurl, body: string): ParsedCurl {
@@ -106,13 +121,10 @@ export const chosenSecrets = (parsed: ParsedCurl): Array<{ place: Place; name: s
 export function chosenSecretValues(parsed: ParsedCurl): string[] {
   const chosen = new Set(chosenSecrets(parsed).map((c) => c.place));
   if (!chosen.size && !parsed.path_parameters?.length) return [];
-  return (
-    listPlaces(parsed)
-      // A part of the address that is a secret by its name is known only by its place, too.
-      .filter((p) => chosen.has(p.place) || (p.kind === "path" && p.secret))
-      .map((p) => plainText(p.json))
-      .filter((v) => v !== "" && v !== REDACTED_PLACEHOLDER)
-  );
+  return valuesOf(parsed)
+    .filter((p) => chosen.has(p.place) || p.byName)
+    .map((p) => p.text)
+    .filter((v) => v !== "" && v !== REDACTED_PLACEHOLDER);
 }
 
 const NAMED: Record<string, string> = {
@@ -133,34 +145,27 @@ const utf8 = new TextEncoder();
  * or a form, or for XML. Only signs are ever escaped, so letters and digits stand for themselves.
  */
 const anySpelling = (value: string): string =>
-  [...value]
-    .map((sign) => {
-      if (/[A-Za-z0-9]/.test(sign)) return sign;
+  (value.match(/\\+|\^+|`+|[^]/gu) ?? [])
+    .map((run) => {
+      if (/[A-Za-z0-9]/.test(run)) return run;
+      const sign = String.fromCodePoint(run.codePointAt(0)!);
+      const times = run.length / sign.length;
       const plain = sign.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
-      const bytes = [...utf8.encode(sign)]
-        .map(
-          (b) =>
-            "%" +
-            b
-              .toString(16)
-              .padStart(2, "0")
-              .replace(/[a-f]/g, (d) => `[${d}${d.toUpperCase()}]`)
-        )
-        .join("");
-      const units = [...Array(sign.length).keys()]
-        .map((i) =>
-          sign
-            .charCodeAt(i)
-            .toString(16)
-            .padStart(4, "0")
-            .replace(/[a-f]/g, (d) => `[${d}${d.toUpperCase()}]`)
-        )
-        .map((code) => `\\\\+u${code}`)
-        .join("");
-      const named = NAMED[sign];
-      return `(?:${named ? `${named}|` : ""}[\\\\^\`]*${plain}|${bytes}|${units})`;
+      const bytes = [...utf8.encode(sign)].map(
+        (b) => `%${anyCase(b.toString(16).padStart(2, "0"))}`
+      );
+      const units = [...sign.split("")].map(
+        (unit) => `\\\\+u${anyCase(unit.charCodeAt(0).toString(16).padStart(4, "0"))}`
+      );
+      // What escapes others is itself only doubled; a run of it is one step, however long.
+      const own = /[\\^`]/.test(sign)
+        ? `${plain}{${times},}`
+        : `${NAMED[sign] ? `${NAMED[sign]}|` : ""}[\\\\^\`]*${plain}`;
+      return `(?:${own}|(?:${bytes.join("")}){${times}}|(?:${units.join("")}){${times}})`;
     })
     .join("");
+
+const anyCase = (hex: string) => hex.replace(/[a-f]/g, (d) => `[${d}${d.toUpperCase()}]`);
 
 /**
  * A text (an address, a command) without these values, in every spelling. A short one is taken out only where it stands
@@ -172,14 +177,36 @@ export function maskValues(
   mark: string = REDACTED_PLACEHOLDER
 ): string {
   const all = [...new Set(values)].filter(Boolean).sort((a, b) => b.length - a.length);
-  return all.reduce((out, value) => out.replace(spelled(value), () => mark), text);
+  return all.reduce((out, value) => without(out, value, mark), text);
 }
 
-const spelled = (value: string): RegExp =>
-  new RegExp(
-    value.length < 6 ? `(?<![\\w-])${anySpelling(value)}(?![\\w-])` : anySpelling(value),
-    "g"
-  );
+/** A pattern has a longest length, and a file as text can be far longer, so it is matched in pieces. */
+const PIECE = 400;
+
+function without(text: string, value: string, mark: string): string {
+  if (value.length < 6)
+    return text.replace(new RegExp(`(?<![\\w-])${anySpelling(value)}(?![\\w-])`, "g"), () => mark);
+  if (value.length <= PIECE) return text.replace(new RegExp(anySpelling(value), "g"), () => mark);
+  const pieces = value.match(new RegExp(`[^]{1,${PIECE}}`, "gu"))!;
+  const first = new RegExp(anySpelling(pieces[0]!), "g");
+  const rest: RegExp[] = [];
+  let out = "";
+  let last = 0;
+  for (let m = first.exec(text); m; m = first.exec(text)) {
+    let end = first.lastIndex;
+    const whole = pieces.slice(1).every((piece, i) => {
+      const next = (rest[i] ??= new RegExp(anySpelling(piece), "y"));
+      next.lastIndex = end;
+      if (!next.test(text)) return false;
+      end = next.lastIndex;
+      return true;
+    });
+    if (!whole) continue;
+    out += text.slice(last, m.index) + mark;
+    first.lastIndex = last = end;
+  }
+  return last ? out + text.slice(last) : text;
+}
 
 /**
  * The command as it was pasted, without the secrets the user chose. They can have been edited or deleted since, so the
@@ -192,7 +219,7 @@ export function hideInOriginal(
   parsed: ParsedCurl,
   mark: string = REDACTED_PLACEHOLDER
 ): string | null {
-  const places = listPlaces(parsed).filter((p) => p.kind === "path" && p.secret);
+  const places = valuesOf(parsed).filter((p) => p.byName);
   const chosen = new Set([
     ...chosenSecrets(parsed).map((c) => c.place),
     ...places.map((p) => p.place),
@@ -204,9 +231,9 @@ export function hideInOriginal(
     const template = (parsed.path_template ?? "").split("/");
     const path = (pasted.endpoint ?? "").split("/");
     then = [
-      ...listPlaces(pasted)
+      ...valuesOf(pasted)
         .filter((p) => chosen.has(p.place))
-        .map((p) => plainText(p.json)),
+        .map((p) => p.text),
       ...template.flatMap((part, i) => {
         const name = /^\{(.+)\}$/.exec(part)?.[1];
         return name && chosen.has(`path ${name}`) ? [decodeURIComponentSafe(path[i] ?? "")] : [];
@@ -215,7 +242,7 @@ export function hideInOriginal(
   } catch {
     return null;
   }
-  if (then.some((value) => !spelled(value).test(original))) return null;
+  if (then.some((value) => without(original, value, "") === original)) return null;
   return maskValues(shown, [...then, ...chosenSecretValues(parsed)], mark);
 }
 
@@ -275,7 +302,7 @@ export function hideChosen(
       : parsed;
   const chosen = chosenSecrets(redacted);
   if (!chosen.length) return clean(redacted);
-  const values = new Map(listPlaces(redacted).map((p) => [p.place, plainText(p.json)]));
+  const values = new Map(valuesOf(redacted).map((p) => [p.place, p.text]));
   const hidden = chosen.reduce((out, { place, name }) => {
     const value = values.get(place);
     if (!value) return out;

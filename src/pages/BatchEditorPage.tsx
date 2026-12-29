@@ -70,7 +70,14 @@ export default function BatchEditorPage() {
       />
     ) : null;
 
-  if (workspace.items.length === 0) return <EmptySuite workspace={workspace} banner={banner} />;
+  // The prompt stays: an emptied suite is an unsaved change like any other.
+  if (workspace.items.length === 0)
+    return (
+      <>
+        <EmptySuite workspace={workspace} banner={banner} />
+        <UnsavedChangesDialog open={isBlocked} onStay={stay} onLeave={leave} />
+      </>
+    );
 
   return (
     <>

@@ -77,6 +77,8 @@ export function toRetype(parsed: ParsedCurl): number {
     ...model,
     // A body with variables in it is written from its pieces; its text and value are the request's own.
     body: body.kind === "text" && body.pieces ? body.pieces : body,
+    // The same goes for the parts of the address that come from a variable.
+    pathValues: Object.entries(model.pathValues).filter(([name]) => !model.pathVals[name]),
   };
   const literal = JSON.stringify(sent, (key, value: unknown) =>
     key === "value" && value === REDACTED_PLACEHOLDER ? "" : value

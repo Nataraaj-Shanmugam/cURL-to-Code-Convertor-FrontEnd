@@ -1303,6 +1303,11 @@ function redactDesign(value: unknown, opts: RedactOptions, sub: Sub): unknown {
       typeof node.place === "string" ? node.place : typeof node.path === "string" ? node.path : place;
     return Object.fromEntries(
       Object.entries(node).map(([k, v]) => {
+        // A rule of the API's spec: its samples of a secret can be the very value the request was filled with.
+        if ((k === "example" || k === "enum") && typeof node.place === "string") {
+          const samples = (Array.isArray(v) ? v : [v]).map(String);
+          return [k, samples.some((x) => scrub(x, here) !== x) ? undefined : clone(v)];
+        }
         if ((k === "json" || (k === "value" && node.kind === "equals")) && typeof v === "string")
           return [k, scrub(v, here)];
         if (k === "value" && node.kind === "header" && typeof v === "string")
