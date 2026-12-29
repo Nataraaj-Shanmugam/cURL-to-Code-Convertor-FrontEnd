@@ -448,7 +448,7 @@ function ImportDialog({
 
         {/* Error display */}
         {error && (
-          <div className="flex items-start gap-2 p-3 bg-destructive/10 text-destructive rounded-md text-sm border border-destructive/30 shrink-0">
+          <div role="alert" className="flex items-start gap-2 p-3 bg-destructive/10 text-destructive rounded-md text-sm border border-destructive/30 shrink-0">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
             <span>{error}</span>
           </div>
@@ -477,8 +477,10 @@ function ImportDialog({
               {checks.converted.toLocaleString("en-US")} converted
               {checks.kept > 0 &&
                 `, ${checks.kept.toLocaleString("en-US")} kept as comments above the test, because ${
-                  checks.kept === 1 ? "it has" : "they have"
-                } a condition or code of their own`}
+                  checks.kept === 1
+                    ? "it has a condition or code of its own"
+                    : "they have conditions or code of their own"
+                }`}
               .
             </span>
           </div>

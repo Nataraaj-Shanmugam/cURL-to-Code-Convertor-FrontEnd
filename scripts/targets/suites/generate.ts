@@ -10,6 +10,7 @@ import {
   accounts,
   certificates,
   framework,
+  options,
   orders,
   session,
   wide,
@@ -80,6 +81,7 @@ const SUITES: Array<[string, (target: TargetId) => SuiteDefinition]> = [
   ["framework", framework],
   ["session", session],
   ["certificates", certificates],
+  ["options", options],
 ];
 
 /** What a person would write in the file for their own code: a signature over the method, address and body. */

@@ -75,7 +75,8 @@ export const javaString = (text: string): string => JSON.stringify(text);
 export const javaEscape = (text: string): string => (text ? JSON.stringify(text).slice(1, -1) : "");
 
 /** Text for a // comment: no line breaks, so it cannot end the comment early. */
-export const commentSafe = (text: string): string => text.replace(/[\r\n\u2028\u2029]+/g, " ");
+export const commentSafe = (text: string): string =>
+  text.replace(/[\r\n\u2028\u2029]+/g, " ").replace(/\\+(?=u)/g, "$&$&");
 
 const isDigit = (ch: string | undefined) => !!ch && /\p{Nd}/u.test(ch);
 const isAlpha = (ch: string | undefined) => !!ch && /\p{L}/u.test(ch);

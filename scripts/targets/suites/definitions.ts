@@ -708,3 +708,293 @@ export const certificates = (): SuiteDefinition => ({
     ),
   ],
 });
+
+/**
+ * Options that need a proxy, another host or a sign-in no test API has: these projects are only compiled. One request
+ * for each option, and names, texts and values that mean something in the languages.
+ */
+export const options = (): SuiteDefinition => {
+  const at = "https://api.example.com/v1";
+  const none = { rules: [], deleted: [], pinned: [], combine: "each" as const };
+  const odd = 'a "quoted" \\ back\\u0041slash ${x} #{y} */ """ \'\'\' é 日本 \t%s %d';
+  const suite = emptySuite("Options");
+  suite.environments = [
+    { name: "qa", values: { API_EXAMPLE_COM: "https://qa.example.com", REGION: "it's" } },
+    { name: "prod", values: { REGION: "us" } },
+  ];
+  const one = (name: string, curl: string, design: TestDesign = {}, status = 200) =>
+    item(name, name, curl, status, design);
+  const all: Check[] = [
+    check({ kind: "there", path: "/a b/0/c.d" }),
+    check({ kind: "type", path: "/n", type: "number" }),
+    check({ kind: "type", path: "/n", type: "bool", optional: true }),
+    check({ kind: "equals", path: "/n", value: "10.10" }),
+    check({ kind: "equals", path: "/o", value: '{"a":[1.0,null,"x"]}' }),
+    check({ kind: "equals", path: "/t", value: JSON.stringify(odd) }),
+    check({ kind: "oneOf", path: "/s", values: ['"A"', "1", "null", "true"] }),
+    ...(["uuid", "date", "date-time", "email"] as const).map((format) =>
+      check({ kind: "format", path: "/f", format })
+    ),
+    check({ kind: "above", path: "/n", value: "0.5" }),
+    check({ kind: "below", path: "/n", value: "99999999999999999999" }),
+    check({ kind: "length", path: "/l", value: 0 }),
+    check({ kind: "every", path: "/l", item: "/id", type: "text" }),
+    check({ kind: "every", path: "", item: "", type: "object" }),
+    check({ kind: "absent", path: "/error" }),
+    check({ kind: "contains", text: odd }),
+    check({ kind: "header", name: "X-A", value: odd }),
+    check({ kind: "noErrors" }),
+    check({ kind: "time", ms: 2000 }),
+  ];
+  const items = [
+    one("everyCheck", `curl '${at}/checks'`, {
+      checks: all,
+      name: odd,
+      tags: ["smoke test", "class"],
+    }),
+    one("xmlChecks", `curl '${at}/xml' -H 'Accept: application/xml'`, {
+      checks: [
+        check({ kind: "xmlThere", path: "/o/i[2]" }),
+        check({ kind: "xmlEquals", path: "/o/@id", value: odd }),
+      ],
+      status: [200, 206],
+      notes: [{ title: "kept */ \\u000a", text: `${odd}\n*/ // --> \\uZZZZ\n"""` }],
+    }),
+    one("proxied", `curl -x 'http://asha:MADEUP-proxy@proxy.example.com:3128' '${at}/p'`),
+    one("proxiedPlain", `curl -x proxy.example.com:8080 '${at}/p2' --noproxy x.io`),
+    one("socks", `curl --socks5 127.0.0.1:1080 '${at}/s'`),
+    one("digest", `curl --digest -u 'asha:MADEUP-digest-pw' '${at}/d'`),
+    one("ntlm", `curl --ntlm -u 'asha:MADEUP-ntlm-pw' '${at}/n'`),
+    one("oauthBearer", `curl --oauth2-bearer MADEUP-oauth-1 '${at}/o'`, {
+      cases: {
+        ...none,
+        fields: [],
+        access: { none: { expected: [401] }, wrong: { expected: [401, 403] } },
+      },
+    }),
+    one("redirects", `curl -L --max-redirs 0 '${at}/r'`),
+    one("redirectsMany", `curl -L --post301 --retry 3 -X POST '${at}/r2' -d 'a=1'`),
+    one(
+      "agent",
+      `curl -A 'My "agent"' -e 'https://ref.io/?a=1' --compressed --http1.1 -m 0.5 '${at}/a'`
+    ),
+    one("listQuery", `curl '${at}/q?a=1&a=2&b=&c&d=x%20y%2B&e[]=1'`, {
+      cases: {
+        ...none,
+        fields: [
+          {
+            place: "query a#2",
+            good: [{ value: json("3") }],
+            bad: [{ value: { absent: true } }],
+          },
+          { place: "query d", good: [{ value: json(odd) }], bad: [{ value: json("") }] },
+        ],
+      },
+    }),
+    one("cookies", `curl '${at}/c' -b 'session=MADEUP-cookie-1; theme=da"rk'`, {
+      cases: {
+        ...none,
+        fields: [
+          {
+            place: "cookie theme",
+            good: [{ value: json("light") }],
+            bad: [{ value: { absent: true } }],
+          },
+        ],
+        access: {
+          none: { expected: [401] },
+          wrong: { expected: [401] },
+          other: { expected: [403], env: "OTHER_USER_SESSION" },
+        },
+      },
+    }),
+    one("formFields", `curl '${at}/f' -d 'a=1&b=two%20words&client_secret=MADEUP-form-1'`, {
+      cases: {
+        ...none,
+        combine: "all",
+        fields: [
+          {
+            place: "form a",
+            required: "user",
+            good: [{ value: json("2") }, { value: json(odd) }],
+            bad: [{ value: json("") }],
+          },
+          { place: "form b", good: [{ value: json("x") }], bad: [] },
+        ],
+        rules: [
+          {
+            id: "r1",
+            kind: "never",
+            when: { place: "form a", test: { op: "is", value: json("2") } },
+            then: { place: "form b", test: { op: "isNot", value: json("x") } },
+            breakIt: true,
+          },
+        ],
+        pinned: [
+          {
+            id: "p1",
+            group: "bad",
+            name: odd,
+            set: [{ place: "form a", value: { absent: true } }],
+            expected: [409],
+            contains: odd,
+          },
+        ],
+      },
+    }),
+    one(
+      "parts",
+      `curl '${at}/m' -F 'note="odd; name"' -F 'meta={"a":1};type=application/json' -F 'f=@fixture.txt;type=text/plain;filename=o"k.txt' -F 'g=<other.txt'`,
+      {
+        sources: { "part note": { kind: "unique", make: "text", prefix: "n-", length: 12 } },
+        cases: {
+          ...none,
+          fields: [
+            {
+              place: "part f",
+              required: "user",
+              good: [{ value: { file: "other.txt" } }],
+              bad: [{ value: { file: "" } }],
+            },
+            { place: "part meta", good: [{ value: json("{}") }], bad: [] },
+          ],
+        },
+      }
+    ),
+    one(
+      "jsonBody",
+      `curl -X PATCH '${at}/j/7' -H 'Content-Type: application/merge-patch+json' -d '{"a":{"b":[1,{"c":null}]},"class":true,"$ref":"x","pin":1234}'`,
+      {
+        pathValues: { id: "7" },
+        sources: {
+          "path id": { kind: "setting", name: "THING_ID" },
+          "/a/b/1/c": { kind: "setting", name: "C_VALUE" },
+          "/pin": { kind: "secret", name: "PIN" },
+          "/class": { kind: "fixed" },
+        },
+        secretRaw: ["/pin"],
+        cases: {
+          ...none,
+          combine: "pairs",
+          fields: [
+            {
+              place: "/a",
+              required: "user",
+              good: [{ value: json({}) }],
+              bad: [{ value: json("x") }, { value: json([]) }],
+            },
+            { place: "/class", good: [{ value: json(false) }], bad: [{ value: json("no") }] },
+            {
+              place: "/$ref",
+              good: [{ value: { repeat: "é", count: 300 } }],
+              bad: [{ value: { json: "1e400" } }],
+            },
+            { place: "header Content-Type", good: [], bad: [{ value: json("text/plain") }] },
+          ],
+          unknownIds: [{ place: "path id", value: "999", expected: [404] }],
+        },
+      }
+    ),
+    one(
+      "graphql",
+      `curl '${at}/graphql' -H 'Authorization: Bearer MADEUP-old-1' -H 'Content-Type: application/json' -d '{"query":"query Q($id: ID!) { a(id: $id) { b } }","variables":{"id":"5"}}'`,
+      {
+        checks: [check({ kind: "noErrors" })],
+      }
+    ),
+    one(
+      "graphqlRows",
+      `curl '${at}/graphql/rows' -H 'Content-Type: application/json' -d '{"query":"mutation { a }","variables":{"id":"5"}}'`,
+      {
+        cases: {
+          ...none,
+          fields: [
+            {
+              place: "/variables/id",
+              good: [{ value: json("6") }],
+              bad: [{ value: json(null) }],
+            },
+          ],
+        },
+      }
+    ),
+    one(
+      "xmlBody",
+      `curl '${at}/x' -H 'Content-Type: text/xml' -d '<o id="1" xmlns:n="u"><n:a>x &amp; y</n:a><b/></o>'`,
+      {
+        cases: {
+          ...none,
+          fields: [
+            { place: "xml /o/n:a", required: "user", good: [{ value: json('<&>"') }], bad: [] },
+            { place: "xml /o/@id", good: [{ value: json("2") }], bad: [] },
+          ],
+        },
+      }
+    ),
+    one("headOnly", `curl -I '${at}/h'`),
+    one("getWithBody", `curl -X GET '${at}/g' -H 'Content-Type: application/json' -d '[]'`),
+    one("noBody", `curl -X POST '${at}/e' -H 'X-Empty;' -H 'Content-Length: 0'`, {}, 204),
+    one("customVerb", `curl -X PURGE '${at}/v'`),
+    one("emptyAnswer", `curl -X DELETE '${at}/z'`, { checks: [check({ kind: "empty" })] }, 204),
+    one("privateCa", `curl --cacert certs/ca.pem '${at}/ca'`),
+    one("p12", `curl --cert certs/client.p12:MADEUP-p12 --cert-type P12 '${at}/p12'`),
+    one("resolved", `curl --resolve api.example.com:443:127.0.0.1 '${at}/res' -k`),
+  ];
+  // Values named like words of the languages, taken from each kind of place.
+  const id = (name: string) => items.find((i) => i.name === name)!.id;
+  suite.flows = [
+    {
+      id: "words",
+      name: "class */ flow",
+      tags: ["skip"],
+      steps: [
+        { id: "w1", item: id("noBody"), kind: "signIn" },
+        { id: "w2", item: id("graphql"), kind: "step" },
+        {
+          id: "w3",
+          item: id("jsonBody"),
+          kind: "wait",
+          wait: { path: "/x y", value: "null", everySeconds: 1, upToSeconds: 2 },
+        },
+        { id: "w4", item: id("cookies"), kind: "step" },
+        { id: "w5", item: id("emptyAnswer"), kind: "cleanUp" },
+      ],
+      links: [
+        {
+          id: "k1",
+          name: "class",
+          from: "w1",
+          secret: true,
+          source: { kind: "body", path: "/a", item: { field: "/t", value: "true", then: "/id" } },
+          uses: [{ step: "w2", place: "header Authorization", before: "Bearer " }],
+        },
+        {
+          id: "k2",
+          name: "from",
+          from: "w2",
+          source: { kind: "header", name: "Location" },
+          uses: [{ step: "w3", place: "path id" }],
+        },
+        {
+          id: "k3",
+          name: "response",
+          from: "w2",
+          source: { kind: "cookie", name: "se ssion" },
+          uses: [
+            { step: "w4", place: "cookie session" },
+            { step: "w3", place: "/a/b/0", after: "x" },
+          ],
+        },
+        {
+          id: "k4",
+          name: "new",
+          from: "w3",
+          source: { kind: "body", path: "/0/n" },
+          uses: [{ step: "w4", place: "cookie theme" }],
+        },
+      ],
+      alsoAlone: [id("graphql")],
+    },
+  ];
+  return { name: "Options", suite, items };
+};

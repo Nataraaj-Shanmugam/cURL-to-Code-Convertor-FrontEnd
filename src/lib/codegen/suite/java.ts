@@ -4,7 +4,7 @@
  */
 import type { CaseRow, CaseValue, Check } from "@/types/design";
 import { pointerParts } from "../bodyText";
-import { javaString, isJavaKeyword } from "../java";
+import { commentSafe, javaString, isJavaKeyword } from "../java";
 import type { SecretPart, Val } from "../model";
 import { plainName } from "../places";
 import { restAssuredPath } from "../emitters/restAssured";
@@ -35,7 +35,9 @@ const I = "    ";
 const pad = (lines: readonly string[], by: string): string[] =>
   lines.flatMap((l) => l.split("\n")).map((l) => (l ? by + l : l));
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ").replace(/\*\//g, "* /").trim();
+/** Text inside a comment: it can't end it, and \\u would be read as a character even there. */
+const inComment = (text: string) => commentSafe(text).replace(/\*\//g, "* /");
+const oneLine = (text: string) => inComment(text.replace(/\s+/g, " ")).trim();
 
 /** Longest text of one Java literal, well under the 65535 bytes a constant may have. */
 const CHUNK = 10_000;
@@ -77,7 +79,10 @@ export const testClass = (name: string): string => {
 
 /** Local names of one method: what the helpers and the language already use, then the test's own. */
 class Locals {
-  private readonly used = new Set(["c", "cleanUp", "answer", "response", "body", "env", "setting"]);
+  private readonly used: Set<string>;
+  constructor(taken: Iterable<string> = []) {
+    this.used = new Set(["c", "cleanUp", "answer", "response", "body", "env", "setting", ...taken]);
+  }
   take(name: string): string {
     const base = isJavaKeyword(name) ? `${name}_` : name;
     let out = base;
@@ -714,7 +719,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
   const doc = (r: PlannedRequest, about: string): string[] => {
     const notes = r.notes.flatMap((n) => [
       ` * ${oneLine(n.title)}`,
-      ...n.text.split("\n").map((l) => ` *     ${l.replace(/\*\//g, "* /").trimEnd()}`),
+      ...n.text.split("\n").map((l) => ` *     ${inComment(l).trimEnd()}`),
     ]);
     const title = oneLine(about);
     return notes.length ? ["/**", ` * ${title}`, " *", ...notes, " */"] : [`/** ${title} */`];
@@ -879,13 +884,15 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     captures = new Map();
     const members: string[][] = [];
     const fields = new Map<string, string>();
+    const names = new Locals();
     for (const step of flow.signIn)
       for (const c of step.captures) {
-        fields.set(c.name, c.name);
-        members.push([`private static ${c.secret || c.text ? "String" : "JsonNode"} ${c.name};`]);
+        const name = names.take(c.name);
+        fields.set(c.name, name);
+        members.push([`private static ${c.secret || c.text ? "String" : "JsonNode"} ${name};`]);
       }
     if (flow.signIn.length) {
-      const locals = new Locals();
+      const locals = new Locals(fields.values());
       const lines: string[] = [];
       for (const step of flow.signIn) {
         const variable = locals.take(step.name);
@@ -910,7 +917,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
     const cased = flow.cased?.request ?? null;
     const method = (name: string, tags: string[], rows: Rows | null, last?: PlannedStep) => {
       captures = new Map(signedIn);
-      const locals = new Locals();
+      const locals = new Locals(fields.values());
       const lines = flowSteps(flow, locals, new Map(), rows, last);
       const cleans = flow.steps.some(
         (s, i) => s.kind === "cleanUp" && (!last || i <= flow.steps.indexOf(last))

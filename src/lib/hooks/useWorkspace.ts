@@ -109,9 +109,8 @@ export function useWorkspace(initial: {
     (update: (doc: WorkspaceDoc) => WorkspaceDoc, options: { at?: string; select?: string } = {}) =>
       setState((prev) => {
         const next = update(prev.doc);
+        if (next === prev.doc) return prev;
         const selectedId = options.select ?? prev.selectedId;
-        if (next === prev.doc)
-          return selectedId === prev.selectedId ? prev : { ...prev, selectedId };
         const items = next.items.map(named);
         const doc = items.some((item, i) => item !== next.items[i]) ? { ...next, items } : next;
         return {

@@ -41,10 +41,10 @@ const oneLine = (text: string) => text.replace(/[\r\n\u2028\u2029]+/g, " ").trim
 /** Text for a docstring or a report's title: no quote or backslash can end it early. */
 const docText = (text: string) => oneLine(text).replace(/\\/g, "\\\\").replace(/"/g, "'");
 
-const RESERVED =
-  "body c send api clean_up test env setting setting_number basic unique_email unique_text unique_digits unique_uuid now epoch seconds day Checks take take_where take_text wait_until secret text_of at same parse Path Case NOT_SENT File answer print list object text type str int float bool set dict".split(
-    " "
-  );
+const RESERVED = (
+  "body c send api clean_up test env setting setting_number basic unique_email unique_text unique_digits unique_uuid now epoch seconds day Checks take take_where take_text wait_until secret text_of at same parse Path Case NOT_SENT File answer print list object text type str int float bool set dict " +
+  "signed_in session pytest load_cases mask_answer mask files parts sign credentials base form_text json_text xml_text len range"
+).split(" ");
 
 class Locals {
   private readonly used = new Set([...KEYWORDS, ...RESERVED]);
@@ -68,6 +68,10 @@ interface Written {
   /** What a check compares a value outside the body with, by place. */
   sent: Map<string, string>;
 }
+
+/** Python's own words, and markers that mean something to pytest: a request tagged "skip" is not to be skipped. */
+const NOT_A_MARKER =
+  /^(and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield|skip|skipif|xfail|parametrize|usefixtures|filterwarnings)$/;
 
 export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: string[] } {
   const { settings, suite } = plan;
@@ -384,7 +388,10 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
 
   // ── requests as tests ──
 
-  const marker = (tag: string) => (snakeCase(tag) || "tagged").replace(/^(\d)/, "_$1");
+  const marker = (tag: string) => {
+    const name = (snakeCase(tag) || "tagged").replace(/^(\d)/, "_$1");
+    return NOT_A_MARKER.test(name) ? `${name}_` : name;
+  };
   const marks = (tags: readonly string[]): string[] =>
     [...new Set(tags.filter(Boolean).map(marker))].map((t) => `@pytest.mark.${t}`);
 
@@ -407,7 +414,7 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
   const notes = (r: PlannedRequest): string[] =>
     r.notes.flatMap((n) => [
       `# ${oneLine(n.title)}`,
-      ...n.text.split("\n").map((l) => `#     ${oneLine(l)}`),
+      ...n.text.split("\n").map((l) => `#     ${l.replace(/[\r\u2028\u2029]/g, " ")}`.trimEnd()),
     ]);
 
   const doc = (title: string, name: string) =>
@@ -682,7 +689,11 @@ export function emitPython(plan: SuitePlan): { files: TargetFile[]; warnings: st
   add("schema", schemaPy, flags.has("schema"));
   add("send", sendPy);
   add("take", takePy, /\btake(_where|_text)?\(/.test(tests));
-  add("unique", uniquePy, /\b(unique_\w+|now|epoch|seconds|day)\(/.test(`${tests}${support[1]![1]}`));
+  add(
+    "unique",
+    uniquePy,
+    /\b(unique_\w+|now|epoch|seconds|day)\(/.test(`${tests}${support[1]![1]}`)
+  );
   add("wait", waitPy, /\bwait_until\(/.test(tests));
   files.push({
     tab: "conftest",

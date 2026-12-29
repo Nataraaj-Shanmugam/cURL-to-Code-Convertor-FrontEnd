@@ -55,7 +55,7 @@ describe('ImportDialog: selection and closing', () => {
       });
     paste(withChecks(["pm.test('ok', () => { pm.response.to.have.status(200); });", "pm.test('own', () => { doIt(); });"]));
     expect(await screen.findByTestId('postman-checks')).toHaveTextContent(
-      '1 request, 2 checks: 1 converted, 1 kept as comments above the test, because it has a condition or code of their own.',
+      '1 request, 2 checks: 1 converted, 1 kept as comments above the test, because it has a condition or code of its own.',
     );
     paste(withChecks(["pm.test('ok', () => { pm.response.to.have.status(200); });"]));
     await waitFor(() => expect(screen.getByTestId('postman-checks')).toHaveTextContent('1 request, 1 check: 1 converted.'));

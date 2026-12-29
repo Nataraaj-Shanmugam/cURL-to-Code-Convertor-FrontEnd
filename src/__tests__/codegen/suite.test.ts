@@ -13,6 +13,7 @@ import {
   accounts,
   certificates,
   framework,
+  options,
   orders,
   session,
   wide,
@@ -49,6 +50,7 @@ const SUITES: Record<string, (target: TargetId) => SuiteDefinition> = {
   session,
   certificates,
   framework,
+  options,
 };
 const generate = (
   { items, suite }: Pick<SuiteDefinition, "items" | "suite">,
@@ -271,5 +273,21 @@ describe("single choices", () => {
       const result = await generate({ items, suite: emptySuite("s") }, { target });
       expect(all(result.files)).not.toMatch(/a@b\.co/);
     }
+  });
+
+  it("words of a language as names, tags and comments still compile", async () => {
+    const { items, suite } = options();
+    const file = async (target: TargetId) =>
+      all((await generate({ items, suite }, { target })).files);
+    const python = await file("python-pytest");
+    expect(python).toContain("@pytest.mark.class_");
+    expect(python).toContain("@pytest.mark.skip_");
+    expect(python).not.toMatch(/@pytest\.mark\.(class|skip)\n/);
+    const java = await file("java-restassured");
+    expect(java).toContain("private static String class_;");
+    // \\u in a comment would be read as a character, and not every one is one.
+    for (const comment of java.match(/\/\*[\s\S]*?\*\/|\/\/.*/g) ?? [])
+      expect(comment.replace(/\\\\/g, "")).not.toMatch(/\\u/);
+    expect(await file("playwright-ts")).toContain("let class2: string;");
   });
 });

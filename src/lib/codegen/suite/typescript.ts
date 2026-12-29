@@ -51,12 +51,17 @@ const RESERVED = new Set(
     "break case catch class const continue debugger default delete do else enum export extends false finally for " +
     "function if import in instanceof new null return super switch this throw true try typeof var void while with " +
     "yield let static await async of c send cleanUp test expect env setting settingNumber unique answer body sent " +
-    "exact parseJson textOf at typeAt take row"
+    "exact parseJson textOf at typeAt take row secret takeText takeWhere waitUntil sameJson mask maskAnswer " +
+    "basic base credentials cookieCredentials queryCredentials files loadCases read parts jsonText formText xmlText " +
+    "xmlPart sign values request playwright browser context page"
   ).split(" ")
 );
 
 class Locals {
-  private readonly used = new Set(RESERVED);
+  private readonly used: Set<string>;
+  constructor(taken: Iterable<string> = []) {
+    this.used = new Set([...RESERVED, ...taken]);
+  }
   take(name: string): string {
     let out = name;
     for (let n = 2; this.used.has(out); n++) out = `${name}${n}`;
@@ -471,7 +476,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
   const notes = (r: PlannedRequest): string[] =>
     r.notes.flatMap((n) => [
       `// ${oneLine(n.title)}`,
-      ...n.text.split("\n").map((l) => `//     ${oneLine(l)}`),
+      ...n.text.split("\n").map((l) => `//     ${l.replace(/[\r\u2028\u2029]/g, " ")}`.trimEnd()),
     ]);
 
   const sender = "send";
@@ -566,9 +571,15 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
       : `take(${from}, ${tsString(s.path)})`;
   }
 
-  function flowSteps(flow: PlannedFlow, cased: Rows | null, last?: PlannedStep): string[] {
+  function flowSteps(
+    flow: PlannedFlow,
+    /** Variables of the sign-in, which the steps read. */
+    outer: ReadonlyMap<string, string>,
+    cased: Rows | null,
+    last?: PlannedStep
+  ): string[] {
     const out: string[] = [];
-    const locals = new Locals();
+    const locals = new Locals(outer.values());
     const until = last ? flow.steps.indexOf(last) : flow.steps.length;
     flow.steps.forEach((step, i) => {
       if (i > until) return;
@@ -616,14 +627,15 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
     const out: string[] = [];
     const inner: string[] = [];
     const held = new Map<string, string>();
+    const names = new Locals();
     for (const step of flow.signIn)
       for (const c of step.captures) {
-        held.set(c.name, c.name);
-        inner.push(`let ${c.name}: ${c.secret || c.text ? "string" : "Json"};`);
+        const name = names.take(c.name);
+        held.set(c.name, name);
+        inner.push(`let ${name}: ${c.secret || c.text ? "string" : "Json"};`);
       }
     if (flow.signIn.length) {
-      const locals = new Locals();
-      held.forEach((name) => locals.take(name));
+      const locals = new Locals(held.values());
       const lines: string[] = [];
       for (const step of flow.signIn) {
         const variable = locals.take(step.name);
@@ -656,7 +668,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
         : `{ ${sender} }`;
     const test = (rows: Rows | null, title: string, all: string[], last?: PlannedStep) => {
       captures = new Map(signedIn);
-      const lines = flowSteps(flow, rows, last);
+      const lines = flowSteps(flow, held, rows, last);
       const r = cased!;
       if (!rows) {
         inner.push(

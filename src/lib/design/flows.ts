@@ -54,8 +54,9 @@ export function flowIssues(flow: Flow, items: readonly FlowItem[]): FlowIssue[] 
         const target = byId.get(flow.steps.find((s) => s.id === use.step)!.item);
         if (
           target &&
-          !use.place.startsWith("auth ") &&
-          !listPlaces(target.parsed).some((p) => p.place === use.place)
+          use.place !== "auth token" &&
+          !listPlaces(target.parsed).some((p) => p.place === use.place) &&
+          !requestCredentials(target.parsed).places.some((p) => p.place === use.place)
         )
           out.push({
             id: link.id,
