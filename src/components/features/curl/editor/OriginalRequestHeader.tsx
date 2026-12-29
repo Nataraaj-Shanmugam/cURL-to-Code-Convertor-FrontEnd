@@ -18,6 +18,8 @@ interface OriginalRequestHeaderProps {
   originalHasSecret: boolean;
   maskedOriginal: string;
   persistence?: PersistenceNote;
+  /** The saved copy leaves secrets out, which a reload then asks for. */
+  savedWithoutSecrets: boolean;
   onCopy: () => void;
 }
 
@@ -32,6 +34,7 @@ export default function OriginalRequestHeader({
   originalHasSecret,
   maskedOriginal,
   persistence,
+  savedWithoutSecrets,
   onCopy,
 }: OriginalRequestHeaderProps) {
   const [open, setOpen] = useState(false);
@@ -96,7 +99,9 @@ export default function OriginalRequestHeader({
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1">
             {persistence.state === "saved"
-              ? "A copy of this request, with secrets redacted, is kept for this browser session so a reload can restore it (re-enter the secrets)."
+              ? savedWithoutSecrets
+                ? "A copy of this request, with secrets redacted, is kept for this browser session so a reload can restore it (re-enter the secrets)."
+                : "A copy of this request is kept for this browser session so a reload can restore it."
               : "Saved copy cleared. Reloading this page will not restore this request."}
           </span>
           {persistence.state === "saved" && (

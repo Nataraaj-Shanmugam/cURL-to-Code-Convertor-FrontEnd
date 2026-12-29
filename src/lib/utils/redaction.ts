@@ -1506,9 +1506,17 @@ export const INTERNAL_FIELDS: readonly string[] = ["data_raw", "data_type", "for
 /** Redactions in the fields the user can see and edit (internal copies of the body are not counted). */
 export function countVisibleRedactions(parsed: unknown): number {
   if (!isPlainObject(parsed)) return countRedactions(parsed);
-  return Object.entries(parsed).reduce<number>(
-    (n, [key, value]) => (INTERNAL_FIELDS.includes(key) ? n : n + countRedactions(value)),
-    0
+  return visibleFields(parsed).reduce<number>((n, [, value]) => n + countRedactions(value), 0);
+}
+
+/**
+ * The top-level fields the editor offers for editing. The parser's notes are read only, and the whole URL is not a
+ * row where its parts are there (it is rebuilt from them), so neither can be entered again.
+ */
+export function visibleFields(parsed: Record<string, unknown>): Array<[string, unknown]> {
+  const hasParts = !!parsed.base_url && !!parsed.endpoint;
+  return Object.entries(parsed).filter(
+    ([key]) => !INTERNAL_FIELDS.includes(key) && key !== "warnings" && !(key === "url" && hasParts)
   );
 }
 

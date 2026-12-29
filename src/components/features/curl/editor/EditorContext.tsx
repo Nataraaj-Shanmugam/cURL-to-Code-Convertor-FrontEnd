@@ -56,7 +56,10 @@ export interface EditorCallbacks {
   store: EditorStore;
   // Paths are escaped path ids or segment arrays (see fieldPath.ts); state records are keyed by id.
   toggleSelect: (path: FieldPath) => void;
+  /** Opens a value for editing, or saves it when it is open. */
   toggleEdit: (path: FieldPath, value: unknown) => void;
+  /** Closes an open value without saving what was typed. */
+  cancelEdit: (path: FieldPath) => void;
   handleEditChange: (path: FieldPath, value: unknown) => void;
   deleteSingle: (path: FieldPath) => void;
   toggleBodyCollapse: (path: FieldPath) => void;

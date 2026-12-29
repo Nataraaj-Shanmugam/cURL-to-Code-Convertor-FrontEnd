@@ -5,7 +5,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Edit2, Trash2, Save } from "lucide-react";
 import { useEditorContext, useFieldState } from "./EditorContext";
-import { ROW_ACTIONS_VISIBILITY } from "./rowActions";
+import { ROW_ACTION, ROW_DELETE } from "./rowActions";
+import { useEditKeys } from "./useEditKeys";
 import { MaskedString, RevealToggle } from "./SecretValue";
 import {
   MASK,
@@ -31,7 +32,8 @@ interface EditableFieldProps {
 }
 
 function EditableField({ label, name = label, value, path }: EditableFieldProps) {
-  const { toggleSelect, toggleEdit, handleEditChange, deleteSingle } = useEditorContext();
+  const { toggleSelect, toggleEdit, cancelEdit, handleEditChange, deleteSingle } =
+    useEditorContext();
   const { isEditing, editedValue, isSelected } = useFieldState(path);
 
   const currentValue = isEditing ? editedValue : value;
@@ -50,17 +52,29 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
   const displayValue = hidden ? redactFieldValue(keyPath, value, { placeholder: MASK }) : value;
   const reason = isSecret ? secretReason(keyPath, value) : "";
 
+  const { rowRef, buttonRef, onKeyDown } = useEditKeys({
+    isEditing,
+    onSave: () => toggleEdit(path, value),
+    onCancel: () => cancelEdit(path),
+  });
+
   return (
     // A grid so that below 640px the value box takes the full row under the label (checkbox, label and
     // actions share the first row), and from sm up it sits in the middle column beside the actions.
-    <div className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md p-1 transition-colors hover:bg-accent/30 sm:items-start sm:gap-x-3 sm:p-2">
-      <Checkbox
-        checked={isSelected}
-        onCheckedChange={() => toggleSelect(path)}
-        className="col-start-1 row-start-1 sm:mt-1"
-        disabled={isNonDeletable}
-        aria-label={`Select ${label} for deletion`}
-      />
+    <div
+      ref={rowRef}
+      onKeyDown={onKeyDown}
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md p-1 transition-colors hover:bg-accent/30 sm:items-start sm:gap-x-3 sm:p-2"
+    >
+      {/* A request can't do without its method or address, so those rows have nothing to tick. */}
+      {!isNonDeletable && (
+        <Checkbox
+          checked={isSelected}
+          onCheckedChange={() => toggleSelect(path)}
+          className="col-start-1 row-start-1 sm:mt-1"
+          aria-label={`Select ${label} for deletion`}
+        />
+      )}
 
       <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-semibold text-sm text-foreground break-words [overflow-wrap:anywhere]">
@@ -110,6 +124,7 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
                   handleEditChange(path, e.target.value);
                 }
               }}
+              aria-label={`Value of ${label}`}
               className="font-mono text-xs min-h-[100px] resize-y"
             />
           ) : (
@@ -136,17 +151,19 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
         )}
       </div>
 
-      <div className={`col-start-3 row-start-1 flex gap-1 sm:row-span-2 ${ROW_ACTIONS_VISIBILITY}`}>
+      <div className="col-start-3 row-start-1 flex gap-1 sm:row-span-2">
         <Button
+          ref={buttonRef}
           variant="ghost"
           size="icon"
-          className="h-8 w-8"
+          className={`h-8 w-8 ${ROW_ACTION}`}
           onClick={() => {
             // A multi-line editor can't be masked, so editing a secret object means seeing it.
             if (!isEditing && isSecret && isComplex) setRevealed(true);
             toggleEdit(path, value);
           }}
           aria-label={isEditing ? `Save ${label}` : `Edit ${label}`}
+          title={isEditing ? `Save (${isComplex ? "Ctrl+Enter" : "Enter"}). Esc cancels.` : "Edit"}
         >
           {isEditing ? <Save className="h-3 w-3" /> : <Edit2 className="h-3 w-3" />}
         </Button>
@@ -154,7 +171,7 @@ function EditableField({ label, name = label, value, path }: EditableFieldProps)
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+            className={`h-8 w-8 ${ROW_DELETE}`}
             onClick={() => deleteSingle(path)}
             aria-label={`Delete ${label}`}
           >

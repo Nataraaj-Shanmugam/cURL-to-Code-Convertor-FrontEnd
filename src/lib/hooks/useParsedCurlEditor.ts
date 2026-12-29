@@ -1,6 +1,7 @@
 import { useLayoutEffect, useCallback, useMemo } from "react";
 import type { ParsedCurl } from "@/types/curl";
-import { useEditorState } from "./useEditorState";
+import { jsonLosesDigits } from "@/lib/codegen/values";
+import { parseBodyData, useEditorState } from "./useEditorState";
 import { useSectionManager, VALID_SECTIONS, getParsedField } from "./useSectionManager";
 import { deepEqual } from "@/lib/utils/deepEqual";
 import {
@@ -77,6 +78,27 @@ const getActiveFlags = (flagsObj: unknown): string[] => {
     .map(([key]) => key);
 };
 
+/**
+ * The value a box's text stands for. The input always yields text. Only a field that held a JSON value (number,
+ * boolean, null, object, array) is parsed back; a string stays a string, so "123", "true" or a 20-digit id keep
+ * their type and precision. `invalid` is set when an object's or list's text is not JSON.
+ */
+const readEdit = (edited: unknown, stored: unknown): { value: unknown; invalid: boolean } => {
+  if (typeof edited !== "string" || typeof stored === "string") return { value: edited, invalid: false };
+  try {
+    return { value: JSON.parse(edited) as unknown, invalid: false };
+  } catch {
+    return { value: edited, invalid: typeof stored === "object" && stored !== null };
+  }
+};
+
+const bodyKind = (text: string): [NonNullable<ParsedCurl["data_type"]>, string] => {
+  if (/^[[{]/.test(text)) return ["json", "application/json"];
+  if (text.startsWith("<")) return ["raw", "application/xml"];
+  if (/^[^\s=&]+=/.test(text)) return ["form-urlencoded", "application/x-www-form-urlencoded"];
+  return ["raw", "text/plain"];
+};
+
 // ── hook ─────────────────────────────────────────────────────────────────────
 
 export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
@@ -86,6 +108,7 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
     parsed,
     isDirty: hasCommittedChanges,
     setParsed,
+    settle,
     resetParsed,
     undo,
     redo,
@@ -120,6 +143,28 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
   );
   const isDirty = hasCommittedChanges || hasPendingEdits;
 
+  // The request with those values in it. The code (live, generated, exported) is made from this one, so a value
+  // typed but not saved is never left out of it in silence. JSON that doesn't parse yet is left as it was.
+  const parsedWithEdits = useMemo(() => {
+    if (!hasPendingEdits) return parsed;
+    const draft = createDraft(parsed);
+    let changed = false;
+    Object.keys(editing)
+      .filter(id => editing[id] && id in editedValues)
+      .map(id => ({ id, segments: decodePath(id) }))
+      .sort((a, b) => a.segments.length - b.segments.length)
+      .forEach(({ id, segments }) => {
+        if (!hasPath(draft.root, segments)) return;
+        const stored = getAtPath(draft.root, segments);
+        const edited = editedValues[id];
+        const { value, invalid } = readEdit(edited, stored);
+        if (invalid || deepEqual(value, stored)) return;
+        if (typeof stored === "object" && typeof edited === "string" && jsonLosesDigits(edited)) return;
+        draft.prepare(segments);
+        if (setAtPath(draft.root, segments, value)) changed = true;
+      });
+    return changed ? settle(draft.root) : parsed;
+  }, [hasPendingEdits, parsed, editing, editedValues, settle]);
 
   const sectionManager = useSectionManager(parsed, setParsed, hasActiveFlags, hasValidData);
   const {
@@ -199,17 +244,7 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
         return;
       }
       const stored = getAtPath(parsed, segments);
-      let finalValue: unknown = id in editedValues ? editedValues[id] : currentValue;
-      // The input always yields text. Only a field that held a JSON value (number, boolean, null,
-      // object, array) is parsed back; a string stays a string, so "123", "true" or a 20-digit id
-      // keep their type and precision.
-      if (typeof finalValue === "string" && typeof stored !== "string") {
-        try {
-          finalValue = JSON.parse(finalValue) as unknown;
-        } catch {
-          // Keep as string
-        }
-      }
+      const finalValue = readEdit(id in editedValues ? editedValues[id] : currentValue, stored).value;
 
       if (deepEqual(finalValue, stored)) {
         closeEditor();
@@ -230,6 +265,21 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editing, editedValues, parsed, setParsed],
+  );
+
+  /** Closes an open value without saving what was typed. */
+  const cancelEdit = useCallback(
+    (path: FieldPath) => {
+      const id = toPathId(path);
+      const without = <T,>(record: Record<string, T>): Record<string, T> => {
+        const next = { ...record };
+        delete next[id];
+        return next;
+      };
+      setEditing(without);
+      setEditedValues(without);
+    },
+    [setEditing, setEditedValues],
   );
 
   const deleteSelected = useCallback(() => {
@@ -312,6 +362,27 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
     setAllExpanded(prev => !prev);
   }, [allExpanded, parsed.data, setBodyCollapsed, setBodyCollapsedDefault, setAllExpanded]);
 
+  /**
+   * Add Section > Request Body: a JSON body becomes the tree, anything else stays text. The Content-Type header
+   * the server needs to read it is added when the request has none, as the parser does for `-d`.
+   */
+  const addBody = useCallback(
+    (text: string) => {
+      if (!text.trim()) return;
+      const headers = parsed.headers ?? {};
+      const addType = !Object.keys(headers).some(name => name.toLowerCase() === "content-type");
+      const [dataType, contentType] = bodyKind(text.trim());
+      setParsed({
+        ...parsed,
+        data: parseBodyData({ ...parsed, data: text }).data,
+        data_type: dataType,
+        ...(addType ? { headers: { ...headers, "Content-Type": contentType } } : {}),
+      });
+      setOpenSections(prev => [...new Set([...prev, "data", ...(addType ? ["headers"] : [])])]);
+    },
+    [parsed, setParsed, setOpenSections],
+  );
+
   // Replace the whole body (the raw-JSON view of a very large body). Undoable like any edit.
   const replaceBody = useCallback(
     (value: unknown) => {
@@ -339,6 +410,7 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
     // State
     originalParsed,
     parsed,
+    parsedWithEdits,
     isDirty,
     selected,
     editing,
@@ -376,6 +448,8 @@ export const useParsedCurlEditor = (initialData: ParsedCurl | undefined) => {
     deleteSection,
     toggleSelect,
     toggleEdit,
+    cancelEdit,
+    addBody,
     deleteSelected,
     deleteSingle,
     handleEditChange,

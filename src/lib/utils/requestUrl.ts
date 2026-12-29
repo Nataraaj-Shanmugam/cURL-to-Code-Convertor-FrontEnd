@@ -105,7 +105,8 @@ export const normalizeParsedCurl = (raw: ParsedCurl): ParsedCurl => {
 
 /**
  * Called with the state before and after an edit. If the URL was edited, its parts are
- * re-derived; if a part was edited, the URL is rebuilt. A method edit is upper-cased.
+ * re-derived; if a part was edited, the URL is rebuilt. A method edit is upper-cased. The editor shows the parts
+ * only, so its Endpoint box takes a whole address too.
  */
 export const syncRequestUrl = (prev: ParsedCurl, next: ParsedCurl): ParsedCurl => {
   let out = next;
@@ -113,6 +114,12 @@ export const syncRequestUrl = (prev: ParsedCurl, next: ParsedCurl): ParsedCurl =
   if (typeof next.method === "string" && next.method !== prev.method) {
     const method = next.method.trim().toUpperCase();
     if (method !== next.method) out = { ...out, method };
+  }
+
+  // A whole address typed or pasted as the endpoint replaces the address: https://other.example.com/things?x=5.
+  if (next.endpoint !== prev.endpoint && /^\s*https?:\/\//i.test(String(next.endpoint ?? ""))) {
+    const parts = splitUrl(next.endpoint, prev.base_url);
+    if (parts) return { ...out, ...parts, url: next.endpoint.trim() };
   }
 
   const urlChanged = next.url !== prev.url;
