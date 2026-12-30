@@ -394,6 +394,45 @@ describe("a value that an imported file calls secret, in another command", () =>
     }
   });
 
+  it("is one under a name that is a secret too", () => {
+    const known = [
+      { name: "tenant", value: "acme-9f8e" },
+      { name: "partner", value: "zeta-44c1" },
+    ];
+    for (const [rest, place] of [
+      [`-d '{"acme-9f8e":{"p":"zeta-44c1"}}'`, "/{{tenant}}/p"],
+      ["-d 'acme-9f8e=zeta-44c1'", "form {{tenant}}"],
+      ["-H 'X-acme-9f8e: zeta-44c1'", "header X-{{tenant}}"],
+    ]) {
+      const { parsed } = readCommands([{ curl: `curl https://a.com/x ${rest}` }], known).items[0]!;
+      expect(parsed.test_design?.sources).toEqual({
+        [place!]: { kind: "secret", name: "PARTNER" },
+      });
+      expect(JSON.stringify(parsed)).not.toContain("acme-9f8e");
+    }
+  });
+
+  it("is a variable for each secret part of an address that is called, and nothing elsewhere", () => {
+    const hook =
+      "https://hooks.acme-chat.com/services/T0123ABCD/B0456EFGH/x8Kq2?api-version=2016-06-01";
+    const { parsed, originalCurl } = read(`curl -X POST '${hook}'`, hook, "hook");
+    const names = Object.values(parsed.test_design!.sources!).map(
+      (s) => (s as { name: string }).name
+    );
+    expect(names).toEqual(["HOOK_PART", "HOOK_PART2"]);
+    expect(originalCurl).toMatch(/\/services\/\{\{hookPart\}\}\/\{\{hookPart2\}\}\//);
+    const other = "curl 'https://a.com/T0123ABCD?api-version=2016-06-01'";
+    expect(read(other, hook).sources).toBeUndefined();
+  });
+
+  it("is one where it is encoded in a longer value", () => {
+    const curl = "curl https://a.com/x -H 'X-Link: https://b.com/?r=q9%2BZx%2F12Lm%3D%3D'";
+    expect(read(curl, "q9+Zx/12Lm==").sources).toEqual({
+      "header X-Link": { kind: "secret", name: "TENANT_X_LINK" },
+    });
+    expect(read(curl, "q9+Zx/12Lm==").originalCurl).toContain("?r={{tenant}}");
+  });
+
   it("does not show in a command that can't be read, or in a body that is only text", () => {
     expect(
       read("curl 'https://a.com -H 'X-A: acme-9f8e'", "acme-9f8e").failures[0]!.curl
