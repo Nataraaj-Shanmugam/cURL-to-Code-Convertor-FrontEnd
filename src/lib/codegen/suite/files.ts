@@ -4,7 +4,14 @@ import { redactText } from "@/lib/utils/redaction";
 import { canonicalJson, isNumber, isObject, parseJsonExact } from "../values";
 import type { TargetFile } from "../targets/info";
 import { suiteFileName } from "./fileName";
-import { allRequests, type PlannedRequest, type Rows, type SuitePlan, type XmlPiece } from "./plan";
+import {
+  allRequests,
+  readsJson,
+  type PlannedRequest,
+  type Rows,
+  type SuitePlan,
+  type XmlPiece,
+} from "./plan";
 
 // ── data files ───────────────────────────────────────────────────────────────
 
@@ -71,7 +78,7 @@ export function flagsOf(plan: SuitePlan): Flags {
   const add = (flag: string, on: unknown) => on && flags.add(flag);
   const hasParts = (pieces: readonly XmlPiece[]): boolean =>
     pieces.some((p) => typeof p !== "string" && "place" in p);
-  add("json", plan.settings.target !== "java-httpclient");
+  add("json", readsJson(plan));
   add(
     "data",
     requests.some((r) => r.dataFile)

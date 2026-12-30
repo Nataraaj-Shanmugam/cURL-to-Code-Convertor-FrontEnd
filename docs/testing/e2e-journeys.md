@@ -289,7 +289,7 @@ The suite workspace, one group per feature of the plan. None of it existed befor
 | SVF-03 | Swap personal values on saving; open a damaged file | SVF-03 in `e2e/journeys/` | no | yes |
 | HAR-01 | Import a browser's recording | HAR-01 in `e2e/journeys/` | no | yes |
 | PMT-01 | Import a Postman collection with its checks and passed values | PMT-01 in `e2e/journeys/` | no | yes |
-| PRJ-01 | Be told what HttpClient leaves out | PRJ-01 in `e2e/journeys/` | no | yes |
+| PRJ-01 | Get JSON cases in HttpClient too, with Jackson | PRJ-01 in `e2e/journeys/` | no | yes |
 | PRJ-02 | Generate for my own framework | PRJ-02 in `e2e/journeys/` | no | yes |
 | PRJ-03 | Get a README, a workflow file, and a cURL in failing tests | PRJ-03 in `e2e/journeys/` | no | yes |
 | PRJ-04 | Generate the project in each language, a file per request | PRJ-04 in `e2e/journeys/` | no | yes |

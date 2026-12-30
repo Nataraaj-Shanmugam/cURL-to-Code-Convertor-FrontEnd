@@ -515,8 +515,7 @@ export const wide = (): SuiteDefinition => {
 /** The wide suite and the orders flow, for a project that has its own base class, client or fixture. */
 export const framework = (target: TargetId): SuiteDefinition => {
   const { suite, items } = wide();
-  // Without a JSON library the orders flow has no way to read the order's number.
-  const flow = target === "java-httpclient" ? session() : orders();
+  const flow = orders();
   const used = [...items.slice(0, 5), ...flow.items];
   // The raw file goes to the second host.
   used[3]!.parsed.base_url = "http://127.0.0.1:8787";

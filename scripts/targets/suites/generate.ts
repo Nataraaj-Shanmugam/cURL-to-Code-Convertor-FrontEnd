@@ -149,7 +149,6 @@ for (const [name, make] of SUITES)
         expected: ["accounts", "wide"].includes(name)
           ? expectedRequests(make(target), VALUES)
           : null,
-        json: settings.target !== "java-httpclient",
         hosts: ["wide", "framework"].includes(name) ? { FILES_URL: "http://127.0.0.1" } : {},
         certificates: name === "certificates",
       })

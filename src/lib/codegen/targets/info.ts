@@ -29,7 +29,7 @@ export const TARGETS: readonly TargetInfo[] = [
   },
   {
     id: "java-httpclient",
-    label: "Java · HttpClient (no library)",
+    label: "Java · HttpClient (JDK's own HTTP)",
     description:
       "The JDK's own java.net.http client (Java 11+), with TestNG or JUnit 5 and a pom.xml.",
     language: "java",

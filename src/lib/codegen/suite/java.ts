@@ -125,7 +125,6 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
         ? "httpClient"
         : "playwright";
   const ra = flavour === "restAssured";
-  const json = flavour !== "httpClient";
   const junit = settings.framework === "junit5";
   const framework = settings.setup === "framework" ? suite.framework : null;
   const pkg = framework?.location.trim()
@@ -297,7 +296,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
       const model = models?.build(r, b);
       const text = model ? "" : pieces(b.pieces, row);
       const comparesBody = r.checks.some((c) => c.kind === "sent" && /^(\/|$)/.test(c.place));
-      if (json && (bodyRows || comparesBody)) {
+      if (bodyRows || comparesBody) {
         body = locals.take(prefix ? `${prefix}Body` : "requestBody");
         const parsed = model ? `Json.node(${model})` : `Json.parse(${text})`;
         before.push(`JsonNode ${body} = ${bodyRows ? `c.body(${parsed})` : parsed};`);

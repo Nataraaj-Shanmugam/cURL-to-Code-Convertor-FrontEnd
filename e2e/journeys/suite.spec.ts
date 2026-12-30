@@ -724,17 +724,20 @@ test.describe("Files", () => {
 });
 
 test.describe("Generated projects", () => {
-  test("PRJ-01 HttpClient says before and after what it leaves out", async ({ mockPage: page }) => {
+  test("PRJ-01 HttpClient tests the JSON body too, with Jackson for the tests alone", async ({
+    mockPage: page,
+  }) => {
     await openEditor(page, CREATE);
     await openCases(page);
     await page.getByRole("checkbox", { name: "Vary country" }).click();
     await page.getByRole("textbox", { name: "Value that should work for country" }).fill("US");
     await page.keyboard.press("Enter");
-    const { dialog, files } = await project(page, "java-httpclient", async (config) => {
-      await expect(config.getByText(/Java has no JSON reader of its own/)).toBeVisible();
+    const { files } = await project(page, "java-httpclient", async (config) => {
+      await expect(config.getByText(/Jackson, a JSON library, joins the tests/)).toBeVisible();
     });
-    await expect(dialog.getByText(/JSON/).first()).toBeVisible();
-    expect(codeOf(files)).not.toMatch(/jackson|gson/i);
+    expect(codeOf(files)).toMatch(/\.set\("\/country", "US"\)/);
+    expect(codeOf(files)).toContain("java.net.http.HttpClient");
+    expect([...files].find(([name]) => name.endsWith("pom.xml"))![1]).toContain("jackson-databind");
   });
 
   test("PRJ-02 My framework: the tests extend the user's class and are saved with the suite", async ({

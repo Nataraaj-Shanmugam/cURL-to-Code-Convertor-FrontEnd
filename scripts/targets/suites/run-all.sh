@@ -9,9 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 cd "$here/../../.."
 npx vite-node scripts/targets/suites/generate.ts "$out" "/$project"
 
-suites="accounts wide framework session certificates"
-# Without a JSON library the flow of these two has no value to pass on.
-[[ $project == java-httpclient* ]] || suites="$suites orders example"
+suites="accounts wide framework session certificates orders example"
 
 case $project in
   playwright-ts)

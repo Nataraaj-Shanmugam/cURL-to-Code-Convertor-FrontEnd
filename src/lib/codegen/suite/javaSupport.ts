@@ -182,7 +182,6 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
     const base = type.split(";")[0]!.trim().toLowerCase();
     if (base && !HAS_ENCODER.test(base)) types.add(base);
   }
-  const jsonOn = plan.settings.target !== "java-httpclient";
   const config = [
     "",
     ...(own
@@ -263,7 +262,7 @@ function specFile(plan: SuitePlan, o: JavaSupportOptions): string | null {
           `${I}}`,
         ];
       });
-  const body = [...connections, ...credentialMethods(plan, o.val), ...(jsonOn ? config : [])];
+  const body = [...connections, ...credentialMethods(plan, o.val), ...config];
   return javaClass(o.pkg, "ApiSpec", "The set-up every request shares.", body);
 }
 

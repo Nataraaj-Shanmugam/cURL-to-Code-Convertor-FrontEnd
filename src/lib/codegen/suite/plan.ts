@@ -255,12 +255,32 @@ export const camel = (text: string): string => {
   return /^[a-z]/.test(name) ? name : `step${name}`;
 };
 
-/** Every target but HttpClient reads and writes JSON in the test. */
-export const readsJson = (target: TargetId): boolean => target !== "java-httpclient";
+/**
+ * Whether the tests read or write JSON. The JDK has no parser of its own, so the HttpClient project gets one (Jackson)
+ * for this, and only then; the other languages have theirs with the library that sends the requests.
+ */
+export function readsJson(plan: SuitePlan): boolean {
+  if (plan.settings.target !== "java-httpclient") return true;
+  const body = (rows: Rows | null) =>
+    rows?.rows.some((row) => row.set.some(({ place }) => /^(\/|$)/.test(place)));
+  return (
+    allRequests(plan).some(
+      (r) =>
+        r.dataFile ||
+        body(r.accepted) ||
+        body(r.rejected) ||
+        r.checks.some(({ kind }) => !TEXT_CHECKS.has(kind) && !XML_CHECKS.has(kind))
+    ) ||
+    plan.flows.some((f) =>
+      [...f.signIn, ...f.steps].some(
+        (s) => s.kind === "wait" || s.captures.some((c) => c.link.source.kind === "body")
+      )
+    )
+  );
+}
 
 export function planSuite(job: SuiteJob): SuitePlan {
   const { settings, suite } = job;
-  const json = readsJson(settings.target);
   const registry: SecretPart[] = [];
   const hosts = hostSettings(
     job.items.map((item) => item.parsed.base_url || ""),
@@ -292,12 +312,11 @@ export function planSuite(job: SuiteJob): SuitePlan {
   );
   const nameOf = new Map(job.items.map((item, i) => [item.id, names[i]!]));
 
-  const flows = suite.flows.filter((flow) => {
-    const why = flowProblem(flow, items, json);
-    if (!why) return true;
-    plan.left.push(`The flow "${flow.name}": ${why} Its requests are tests of their own here.`);
-    return false;
-  });
+  const flows = suite.flows;
+  for (const flow of flows) {
+    const issue = flowIssues(flow, [...items.values()])[0];
+    if (issue) throw new SuitePlanError(flow.name, issue.text);
+  }
   const inFlow = new Set(
     flows.flatMap((f) => f.steps.map((s) => s.item).filter((id) => !f.alsoAlone?.includes(id)))
   );
@@ -336,7 +355,7 @@ export function planSuite(job: SuiteJob): SuitePlan {
           "--connect-timeout is not set: Playwright has one timeout for the whole request (taken from --max-time)."
         )
       );
-    const rows = rowsOf(item, suite, json, settings, plan, !step || step.kind === "step");
+    const rows = rowsOf(item, suite, settings, plan, !step || step.kind === "step");
     drafts.push({ item, model, captures, step, ...rows });
   };
   job.items.filter((item) => !inFlow.has(item.id)).forEach((item) => draft(item, new Map()));
@@ -456,7 +475,7 @@ export function planSuite(job: SuiteJob): SuitePlan {
       query: groupOf("query", plain(signIn.query)),
       cookies: groupOf("cookies", plain(signIn.cookies)),
     };
-    const checks = checksOf(design?.checks ?? [], json, settings.target);
+    const checks = checksOf(design?.checks ?? [], settings.target);
     if (checks.length < (design?.checks?.length ?? 0) && !d.step)
       plan.left.push(
         `${item.name}: ${count((design?.checks?.length ?? 0) - checks.length, "check")} that read${(design?.checks?.length ?? 0) - checks.length === 1 ? "s" : ""} the answer's ${settings.target === "playwright-ts" ? "XML" : "JSON"}.`
@@ -488,10 +507,9 @@ export function planSuite(job: SuiteJob): SuitePlan {
       tags: [...new Set([...settings.tags, ...(design?.tags ?? [])])],
       accepted: d.accepted,
       rejected: d.rejected,
-      dataFile:
-        json && [d.accepted, d.rejected].some((rows) => rows && rows.rows.length > INLINE_ROWS)
-          ? `${kebab(nameOf.get(item.id)!)}.json`
-          : null,
+      dataFile: [d.accepted, d.rejected].some((rows) => rows && rows.rows.length > INLINE_ROWS)
+        ? `${kebab(nameOf.get(item.id)!)}.json`
+        : null,
       checks,
       schemas: {},
       notes: d.step ? [] : (design?.notes ?? []),
@@ -777,7 +795,6 @@ const NO_ROWS = { varied: new Set<Place>(), accepted: null, rejected: null };
 function rowsOf(
   item: SuiteItem,
   suite: SuiteDesign,
-  json: boolean,
   settings: SuiteSettings,
   plan: SuitePlan,
   wanted: boolean
@@ -795,17 +812,6 @@ function rowsOf(
   });
   if (expanded.problem) throw new SuitePlanError(item.name, expanded.problem);
   let { accepted, rejected } = expanded;
-  if (!json) {
-    const outside = (row: CaseRow) => row.set.every(({ place }) => !/^(\/|$)/.test(place));
-    const before = accepted.length + rejected.length;
-    accepted = accepted.filter(outside);
-    rejected = rejected.filter(outside);
-    const lost = before - accepted.length - rejected.length;
-    if (lost)
-      plan.left.push(
-        `${item.name}: ${count(lost, "case")} that change${lost === 1 ? "s" : ""} the JSON body.`
-      );
-  }
   if (settings.setup === "framework" && suite.framework.addsCredentials) {
     const before = rejected.length;
     rejected = rejected.filter((row) => !row.id.startsWith("bad:access:"));
@@ -826,27 +832,10 @@ function rowsOf(
 const TEXT_CHECKS = new Set<Check["kind"]>(["contains", "header", "empty", "time"]);
 const XML_CHECKS = new Set<Check["kind"]>(["xmlThere", "xmlEquals"]);
 
-const checksOf = (checks: readonly Check[], json: boolean, target: TargetId): Check[] =>
-  checks.filter(({ kind }) =>
-    XML_CHECKS.has(kind) ? target !== "playwright-ts" : json || TEXT_CHECKS.has(kind)
-  );
+const checksOf = (checks: readonly Check[], target: TargetId): Check[] =>
+  checks.filter(({ kind }) => !XML_CHECKS.has(kind) || target !== "playwright-ts");
 
 // ── flows ────────────────────────────────────────────────────────────────────
-
-/** Why this language can't run the flow, or null when it can. Throws when the flow itself is broken. */
-function flowProblem(
-  flow: Flow,
-  items: ReadonlyMap<string, SuiteItem>,
-  json: boolean
-): string | null {
-  const issue = flowIssues(flow, [...items.values()])[0];
-  if (issue) throw new SuitePlanError(flow.name, issue.text);
-  if (json) return null;
-  if (flow.links.some((l) => l.source.kind === "body" && l.uses.length))
-    return "it takes values out of JSON answers.";
-  if (flow.steps.some((s) => s.kind === "wait")) return "it waits for a field of a JSON answer.";
-  return null;
-}
 
 /** The flow's name as a method: not a word of a language, nor a method its class already has. */
 const flowName = (title: string): string => {

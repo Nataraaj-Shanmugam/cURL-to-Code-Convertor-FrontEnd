@@ -133,8 +133,8 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
   tests that extend your own framework's base class, or everything in one file as before. Extra choices: tags, one
   file per request, log always or on failure, Allure (Java), a GitHub Actions file, client certificates. A failing test
   prints the request as a cURL command, with secrets as variables.
-- **Java HttpClient has no JSON library**, so for that target rows that change a JSON body, checks inside a JSON answer
-  and flows that read one are left out. The dialog and the project's README say which.
+- **Java HttpClient sends with the JDK alone.** The JDK has no JSON reader, so Jackson is added as a test dependency,
+  only when a case, a check or a flow needs it.
 
 **Other**
 - Follows the system theme until you switch; the header toggle swaps light and dark.

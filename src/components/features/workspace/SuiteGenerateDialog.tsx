@@ -102,14 +102,6 @@ export default function SuiteGenerateDialog({
     () => readyList(items, suite, null).filter((l) => l.kind === "stops").length,
     [items, suite]
   );
-  const design = items.map((i) => i.parsed.test_design);
-  const readsAnswers =
-    suite.flows.length > 0 ||
-    design.some(
-      (d) =>
-        d?.checks?.some((c) => !["header", "time", "contains", "empty"].includes(c.kind)) ||
-        d?.cases?.fields.some((f) => f.place.startsWith("/"))
-    );
   const hasBody = items.some((i) => i.parsed.data);
 
   const generate = async () => {
@@ -284,15 +276,10 @@ export default function SuiteGenerateDialog({
                 </select>
                 <p id="suite-target-description" className="mt-1 text-xs text-muted-foreground">
                   {description}
+                  {target === "java-httpclient" &&
+                    " Jackson, a JSON library, joins the tests only when a case, a check or a flow reads JSON."}
                 </p>
               </div>
-              {target === "java-httpclient" && readsAnswers && (
-                <Alert variant="warning">
-                  Java has no JSON reader of its own, so in this language body cases, checks inside
-                  the answer and flows are left out. Every request, its status, and its header,
-                  query and access cases are written.
-                </Alert>
-              )}
               {settings.setup === "framework" && (
                 <FrameworkFields
                   target={target}

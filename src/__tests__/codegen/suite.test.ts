@@ -58,6 +58,7 @@ const generate = (
   { items, suite }: Pick<SuiteDefinition, "items" | "suite">,
   settings: Partial<SuiteSettings> = {}
 ) => generateSuite({ items, suite, settings: { ...SETTINGS, ...settings } });
+const NO_CASES = { rules: [], deleted: [], pinned: [], combine: "each" as const };
 const all = (files: Array<{ content: string }>) => files.map((f) => f.content).join("\n");
 const item = (curl: string, design: TestDesign = {}, name = "Read it"): SuiteItem => ({
   id: name,
@@ -199,13 +200,81 @@ describe.each(TARGETS)("%s", (target) => {
   });
 });
 
-describe("the HttpClient tests without a JSON library", () => {
-  it("say plainly what they leave out, and add no library for it", async () => {
-    const result = await generate(accounts(), { target: "java-httpclient" });
-    expect(result.left.join("\n")).toMatch(/JSON/);
-    expect(all(result.files)).not.toMatch(/jackson|gson|org\.json/i);
-    expect((await generate(accounts(), { target: "java-restassured" })).left).toEqual([]);
+describe("the HttpClient tests", () => {
+  const jackson = (files: Array<{ name: string; content: string }>) =>
+    files.filter((f) => /jackson/i.test(f.content)).map((f) => f.name);
+
+  it("have the rows, checks and flows of the other languages, with Jackson for the tests alone", async () => {
+    for (const suite of [accounts(), wide(), orders()]) {
+      const result = await generate(suite, { target: "java-httpclient" });
+      const other = await generate(suite, { target: "playwright-java" });
+      expect(result.left).toEqual([]);
+      const rows = (r: typeof result) => all(r.files).match(/Case\.named\(/g)?.length ?? 0;
+      expect(rows(result)).toBe(rows(other));
+      const pom = result.files.find((f) => f.name === "pom.xml")!.content;
+      expect(pom).toMatch(
+        /jackson-databind<\/artifactId>\s*<version>[\d.]+<\/version>\s*<scope>test/
+      );
+      expect(pom).not.toMatch(/rest-assured|playwright/);
+      expect(result.files.some((f) => f.name === "Json.java")).toBe(true);
+    }
+    const flow = all((await generate(orders(), { target: "java-httpclient" })).files);
+    expect(flow).toMatch(/Take\.body\(/);
+    expect(flow).toMatch(/Wait\.until\(/);
   });
+
+  it("add no library when nothing reads JSON", async () => {
+    const plain = [
+      { items: [item("curl https://a.io/v1/x -d '{\"a\":1}'")], suite: emptySuite("p") },
+      {
+        items: [
+          item("curl 'https://a.io/v1/x?a=1'", {
+            cases: {
+              ...NO_CASES,
+              fields: [{ place: "query a", good: [{ value: { json: "2" } }], bad: [] }],
+            },
+            checks: [
+              { id: "h", kind: "header", name: "Content-Type", value: "text/plain" },
+              { id: "c", kind: "contains", text: "ok" },
+              { id: "x", kind: "xmlThere", path: "/order/id" },
+            ],
+          }),
+        ],
+        suite: emptySuite("p"),
+      },
+      session(),
+    ];
+    for (const suite of plain) {
+      const result = await generate(suite, { target: "java-httpclient" });
+      expect(jackson(result.files)).toEqual([]);
+      expect(all(result.files)).not.toMatch(/\bJson(Node)?\b/);
+    }
+  });
+
+  it("add it for a single JSON row, check or waited field", async () => {
+    const url = "curl https://a.io/v1/x -d '{\"a\":1}'";
+    for (const design of [
+      {
+        cases: {
+          ...NO_CASES,
+          fields: [{ place: "/a", good: [{ value: { json: "2" } }], bad: [] }],
+        },
+      },
+      { checks: [{ id: "n", kind: "noErrors" as const }] },
+      { checks: [{ id: "t", kind: "there" as const, path: "/id" }] },
+    ])
+      expect(
+        jackson(
+          (
+            await generate(
+              { items: [item(url, design)], suite: emptySuite("j") },
+              { target: "java-httpclient" }
+            )
+          ).files
+        )
+      ).toContain("pom.xml");
+  });
+
   it("still have access rows and header checks", async () => {
     const code = all((await generate(accounts(), { target: "java-httpclient" })).files);
     expect(code).toMatch(/HttpClient/);

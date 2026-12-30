@@ -72,23 +72,26 @@ describe("generating a suite", () => {
     await waitFor(() => expect(world.state().selectedId).toBe("read"));
   });
 
-  it("says before generating what HttpClient has to leave out", async () => {
+  it("HttpClient writes the JSON cases too, and says that Jackson joins the tests", async () => {
     await openWorkspace([{ ...CREATE, design: CASES }, READ]);
     const dialog = await openGenerate();
     choose(field(/^Language/, dialog), "java-restassured");
     choose(field("Java version", dialog), "8");
     choose(field("Test framework", dialog), "junit5");
     tick("Request bodies as classes", dialog);
-    expect(within(dialog).queryByText(/Java has no JSON reader/)).toBeNull();
+    expect(within(dialog).queryByText(/Jackson, a JSON library/)).toBeNull();
     choose(field(/^Language/, dialog), "java-httpclient");
-    expect(within(dialog).getByText(/Java has no JSON reader of its own/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Jackson, a JSON library, joins the tests/)
+    ).toBeInTheDocument();
     expect(field("Java version", dialog)).toHaveValue("11");
     fill(field("Group", dialog), "1bad");
     expect(within(dialog).getByRole("button", { name: "Generate Code" })).toBeDisabled();
     fill(field("Group", dialog), "io.bank");
     press("Generate Code", dialog);
     await within(dialog).findByText("Generated project", {}, { timeout: 15_000 });
-    expect(within(dialog).getAllByText(/JSON/).length).toBeGreaterThan(0);
+    expect(within(dialog).queryByRole("region", { name: /left out/i })).toBeNull();
+    expect(within(dialog).queryByText(/that change the JSON body/)).toBeNull();
   });
 
   it("everything in one file is the batch dialog as before, until something is designed", async () => {

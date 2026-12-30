@@ -329,9 +329,9 @@ export default function Docs() {
               </li>
               <li>
                 When a request gets no answer, the generated test says why and leaves out the
-                headers, so tokens stay out of the output and the reports. For Playwright TypeScript,
-                add reporters in <code>playwright.config.ts</code>: <code>--reporter</code> on the
-                command line replaces the one that hides them.
+                headers, so tokens stay out of the output and the reports. For Playwright
+                TypeScript, add reporters in <code>playwright.config.ts</code>:{" "}
+                <code>--reporter</code> on the command line replaces the one that hides them.
               </li>
             </ul>
           </Section>
@@ -365,9 +365,9 @@ export default function Docs() {
               later or for a colleague. The app itself forgets the suite when you close the tab.
             </p>
             <p className="text-muted-foreground">
-              Java has no JSON reader of its own, so the HttpClient target leaves out rows that
-              change a JSON body, checks inside a JSON answer and flows that read one. The dialog
-              and the project's README say which.
+              Java has no JSON reader of its own. The HttpClient project adds Jackson for that, as a
+              test dependency, only when a case, a check or a flow needs it. The requests are still
+              sent with the JDK's own client.
             </p>
           </Section>
 

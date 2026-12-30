@@ -23,7 +23,7 @@ if (!dir || sep !== "--" || !command) {
 }
 const port = Number(process.env.PORT ?? 8787);
 const project = resolve(dir);
-const { env, values, expected, json, hosts, certificates } = JSON.parse(
+const { env, values, expected, hosts, certificates } = JSON.parse(
   readFileSync(join(project, "harness.json"), "utf8")
 );
 const api = certificates
@@ -89,11 +89,10 @@ if (certificates) {
   if (api.received.join() !== "asha") failures.push(`the certificate of ${api.received}`);
 } else if (expected) {
   const left = api.received.map(normal);
-  // Without a JSON library the rows that change a JSON body are not generated.
   for (const line of expected) {
     const at = left.indexOf(line);
     if (at >= 0) left.splice(at, 1);
-    else if (json || !/^[{[]/.test(JSON.parse(line).body)) failures.push(`not received: ${line}`);
+    else failures.push(`not received: ${line}`);
   }
   left.forEach((line) => failures.push(`not expected: ${line}`));
 } else if (api.openOrders()) failures.push(`${api.openOrders()} orders were not cleaned up`);
