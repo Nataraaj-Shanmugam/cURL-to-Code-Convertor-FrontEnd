@@ -115,7 +115,10 @@ export function redactBatchSnapshot(snapshot: BatchSnapshot): BatchSnapshot {
 }
 
 function sameBatch(a: BatchSnapshot, b: BatchSnapshot): boolean {
-  return JSON.stringify(redactBatchSnapshot(a)) === JSON.stringify(redactBatchSnapshot(b));
+  // `b` comes from the history, where it was redacted once already, and a second time can take a little more.
+  const once = redactBatchSnapshot(a);
+  const stored = JSON.stringify(redactBatchSnapshot(b));
+  return JSON.stringify(once) === stored || JSON.stringify(redactBatchSnapshot(once)) === stored;
 }
 
 /**

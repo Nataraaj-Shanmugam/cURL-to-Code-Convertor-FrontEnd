@@ -3,6 +3,7 @@ import type { ParsedCurl } from "@/types/curl";
 import { buildRequestModel } from "@/lib/codegen/model";
 import { numbered } from "@/lib/codegen/places";
 import {
+  REDACTED_PLACEHOLDER,
   isSecretCookie,
   isSecretHeaderName,
   isSecretName,
@@ -17,7 +18,9 @@ const base64 = (text: string): string =>
 
 /** "Bearer " of "Bearer abc"; "" when the header is the token alone. */
 function scheme(value: string): string {
-  const masked = redactAuthorizationValue(value, { placeholder: MARK });
+  // In a saved suite the key is gone and its scheme is there.
+  const whole = value.split(REDACTED_PLACEHOLDER).join("a-key");
+  const masked = redactAuthorizationValue(whole, { placeholder: MARK });
   return masked.endsWith(MARK) && masked !== MARK ? masked.slice(0, -1) : "";
 }
 

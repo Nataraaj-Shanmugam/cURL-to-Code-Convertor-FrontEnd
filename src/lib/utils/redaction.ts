@@ -504,7 +504,32 @@ function redactBodyStringAt(body: string, given: RedactOptions, depth: number): 
     }
   }
   if (/^&*[^=\s&]+=/.test(trimmed)) return scrubTokens(redactFormEncoded(body, opts), sub);
-  return redactText(body, opts);
+  return redactText(depth ? body : redactYamlLines(body, sub), opts);
+}
+
+/** `password: x` in a YAML body, with the lines that belong to it. */
+const YAML_LINE = /^([ \t-]*)(["']?)([\w.-]+)\2[ \t]*:[ \t]+(\S.*)$/;
+function redactYamlLines(body: string, sub: (value: string) => unknown): string {
+  let under = -1;
+  return body
+    .split("\n")
+    .map((line) => {
+      const own = line.trimEnd();
+      const deep = own.length - own.trimStart().length;
+      if (under >= 0 && own && deep > under)
+        return line.slice(0, deep) + String(sub(own.slice(deep))) + line.slice(own.length);
+      under = -1;
+      const [, indent = "", , name = "", value = ""] = YAML_LINE.exec(own) ?? [];
+      if (!name || !isSecretName(name) || /^[[{&*#]/.test(value)) return line;
+      if (/^[|>][-+\d]*$/.test(value)) {
+        under = indent.length;
+        return line;
+      }
+      const [, quote = "", text = value] = /^(["'])(.*)\1$/.exec(value) ?? [];
+      const at = own.length - value.length;
+      return own.slice(0, at) + quote + String(sub(text)) + quote + line.slice(own.length);
+    })
+    .join("\n");
 }
 
 // ── free text (raw cURL, generated code) ─────────────────────────────────────

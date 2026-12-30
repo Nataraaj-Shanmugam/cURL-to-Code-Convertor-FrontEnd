@@ -298,7 +298,10 @@ export interface EditorRestore {
 }
 
 function sameRequest(a: EditorSnapshot, b: EditorSnapshot): boolean {
-  return JSON.stringify(redactSnapshot(a)) === JSON.stringify(redactSnapshot(b));
+  // See sameBatch: `b` was redacted once already.
+  const once = redactSnapshot(a);
+  const stored = JSON.stringify(redactSnapshot(b));
+  return JSON.stringify(once) === stored || JSON.stringify(redactSnapshot(once)) === stored;
 }
 
 /** A redacted copy, swapped for the in-memory live copy when that is the same request. */

@@ -1,6 +1,13 @@
 /** What a saved suite and its cURLs say once a secret was changed, moved or written another way. */
 import { describe, expect, it } from "vitest";
 import { parseCurl } from "@/lib/curl/parser";
+import { requestCredentials } from "@/lib/design/credentials";
+import { itemFromEntry } from "@/lib/hooks/useWorkspace";
+import {
+  redactBatchSnapshot,
+  rememberBatchRequest,
+  resolveBatchRestore,
+} from "@/lib/utils/batchStorage";
 import { applyComparison, compareSuites } from "@/lib/design/compare";
 import { EMPTY_TABLE, expandCases } from "@/lib/design/cases";
 import { generateSuite } from "@/lib/codegen/suite";
@@ -677,4 +684,31 @@ describe("the same value elsewhere", () => {
     expect(sameValues(items, from, '"2"')).toEqual([]);
     expect(sameValues(items, from, '"2"', true)).toHaveLength(1);
   });
+});
+
+it("a reopened request keeps the word before its token for the access rows", () => {
+  for (const scheme of ["Bearer", "Token"]) {
+    const curl = `curl https://a.io/v1/x -H 'Authorization: ${scheme} live-77x1-key9'`;
+    const item = itemFromEntry({ id: "a", originalCurl: curl, parsed: parseCurl(curl) }, 0);
+    const file = readSuiteFile(writeSuiteFile([item], emptySuite("s"), null));
+    if (!("content" in file)) throw new Error("not a suite");
+    const [before] = requestCredentials(item.parsed).places;
+    expect(before).toMatchObject({ before: `${scheme} ` });
+    expect(requestCredentials(file.content.items[0]!.parsed).places).toEqual([before]);
+  }
+});
+
+it("a page finds its live values again when an environment holds one of its secrets", () => {
+  const curl = `curl -X POST https://a.io/v1/x -d '{"password":"ab12x"}'`;
+  const live = {
+    items: [{ id: "a", originalCurl: curl, parsed: parseCurl(curl) }],
+    failures: [],
+    suite: {
+      ...emptySuite("s"),
+      environments: [{ name: "qa", values: { DEFAULT_CODE: "ab12x" } }],
+    },
+  };
+  rememberBatchRequest(live);
+  const restored = resolveBatchRestore({ ...redactBatchSnapshot(live), redacted: true });
+  expect(restored.source).toBe("live");
 });

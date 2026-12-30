@@ -263,6 +263,21 @@ describe("what never happens", () => {
     await waitFor(() => expect(names()).toEqual(["Later"]));
   });
 
+  it("undo and redo across two openings of the same suite making a copy", async () => {
+    keptBefore("B");
+    openApp("/batch-editor", two("A"));
+    await editor();
+    await keep();
+    await openFromList("B");
+    await openFromList("A");
+    for (const step of ["Undo", "Undo", "Redo", "Redo"]) {
+      press(`${step} in the suite`);
+      await wait(650);
+    }
+    rename("A1");
+    await waitFor(() => expect(names().sort()).toEqual(["A1", "B"]));
+  });
+
   it("two copies from two clicks", async () => {
     openApp("/batch-editor", two());
     await editor();

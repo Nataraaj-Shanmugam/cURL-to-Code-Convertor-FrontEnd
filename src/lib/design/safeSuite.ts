@@ -21,13 +21,39 @@ const decoded = (base64: string): string => {
   }
 };
 
-/** "Bearer key" is also the key alone, and "Basic dXNlcjpwYXNz" the password in it. */
-function withoutScheme(text: string): string[] {
+const encoded = (text: string): string =>
+  btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+
+/** The ways one secret can be typed again: the whole header, the key in it, "Basic dXNlcjpwYXNz" or its password. */
+function shapesOf(text: string): string[] {
   const [, scheme = "", key = ""] = /^\s*([A-Za-z][\w.-]*)\s+(\S+)\s*$/.exec(text) ?? [];
-  if (!key) return [text];
   const pair = scheme.toLowerCase() === "basic" ? decoded(key) : "";
-  return [text, key, ...(pair.includes(":") ? [pair, pair.slice(pair.indexOf(":") + 1)] : [])];
+  const at = pair.indexOf(":");
+  const password = pair.slice(at + 1);
+  let plain = text;
+  try {
+    plain = decodeURIComponent(text);
+  } catch {
+    // Not encoded.
+  }
+  return [
+    text,
+    plain,
+    text.replace(/^"(.*)"$/s, "$1"),
+    ...(key ? [key] : []),
+    // "KEY:" and "KEY:x" are a key and no password.
+    ...(at >= 0 ? [pair, password.length < 2 ? pair.slice(0, at) : password] : []),
+    ...[...text.matchAll(/\b(?:token|signature|response|[\w-]*key)="?([^",\s&]+)/gi)].map(
+      (m) => m[1]!
+    ),
+  ];
 }
+
+/** What -u user:password is in the header. */
+const basicPair = ({ auth_config: auth }: ParsedCurl): string[] =>
+  typeof auth?.user === "string" && typeof auth.password === "string" && auth.password
+    ? [encoded(`${auth.user}:${auth.password}`)]
+    : [];
 
 /**
  * "staging", "Password", "1" or "true" stands in many a name, and a short number is just as well a port: they say
@@ -54,12 +80,12 @@ const secretsOf = (parsed: ParsedCurl) => {
   if (!known) {
     const plain = plainCookies(parsed);
     known = {
-      sent: secretTexts(parsed)
+      sent: [...secretTexts(parsed), ...basicPair(parsed)]
         .filter((text) => !plain.has(text))
-        .flatMap(withoutScheme)
+        .flatMap(shapesOf)
         .filter((text) => !saysNothing(text)),
       chosen: chosenSecretValues(parsed)
-        .flatMap(withoutScheme)
+        .flatMap(shapesOf)
         .filter((text) => text.length > 3 && !(saysNothing(text) && !/^\d+$/.test(text))),
     };
     perRequest.set(parsed, known);
@@ -79,9 +105,10 @@ function hider(suite: SuiteDesign, items: ReadonlyArray<{ parsed: ParsedCurl }>)
   // Most suites repeat none of them, and one look at the whole text tells.
   const text = JSON.stringify(suite);
   const values = all.filter((v) =>
-    /^\w+$/.test(v) ? text.includes(v) : maskValues(text, [v]) !== text
+    /^\w+$/.test(v) ? text.includes(v) : maskValues(text, [v], REDACTED_PLACEHOLDER, true) !== text
   );
-  return (words: string) => (values.length ? maskValues(words, values) : words);
+  return (words: string) =>
+    values.length ? maskValues(words, values, REDACTED_PLACEHOLDER, true) : words;
 }
 
 /** The same for an address of the API: which host it is, the requests show anyway. */

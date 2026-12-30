@@ -288,6 +288,49 @@ describe("secrets in what the user typed", () => {
     ).toMatch(/F: a value in it was left out/);
   });
 
+  it("in a YAML body, or typed again in another shape, are hidden", () => {
+    const yaml = `user: asha\npassword: Zq7-kP29wx\napi_key: "k-998-aa1"\ntoken: |\n  line-one-7a\n  line-two-7b\nnote: plain\n`;
+    const body = written(
+      entry(
+        "a",
+        `curl -X POST https://api.bank.io/x -H 'Content-Type: application/yaml' --data-binary '${yaml}'`
+      ),
+      { name: "Zq7-kP29wx" }
+    );
+    for (const secret of ["Zq7-kP29wx", "k-998-aa1", "line-one-7a", "line-two-7b"])
+      expect(body).not.toContain(secret);
+    expect(body).toContain("user: asha");
+    expect(body).toContain("note: plain");
+    const shapes: Array<[string, string]> = [
+      [`-H 'Authorization: Basic ${btoa("live-KEY-77x1:")}'`, "live-KEY-77x1"],
+      ["-H 'Authorization: Token token=live-KEY-77x2'", "live-KEY-77x2"],
+      ["-u 'asha:Zq7-basic-pw'", btoa("asha:Zq7-basic-pw")],
+      ["-b 'sid=a%2Fb-77x3-live'", "a/b-77x3-live"],
+    ];
+    for (const [option, again] of shapes)
+      expect(
+        written(entry("a", `curl https://api.bank.io/x ${option}`), { name: `my ${again}` })
+      ).not.toContain(again);
+  });
+
+  it("don't bite into longer values that aren't secret", () => {
+    const curl = `curl -X POST https://api.bank.io/x -d '{"password":"123456","otp":"test123"}'`;
+    const values = {
+      ACCOUNT_ID: "1234567890",
+      MOBILE: "9123456789",
+      USERNAME: "test1234@bank.io",
+      NOTE: "x%20123456, test123",
+    };
+    const file = readSuiteFile(
+      written(entry("a", curl), { environments: [{ name: "qa", values }] })
+    );
+    if (!("content" in file)) throw new Error("not a suite");
+    expect(file.content.suite.environments[0]!.values).toEqual({
+      ...values,
+      NOTE: "x%20[REDACTED], [REDACTED]",
+    });
+  });
+
   it("leave the API's own addresses and plain settings alone", () => {
     const curl = `curl -u acme-corp:Pa55word!9 https://acme-corp.zend.com/x -b 'region=ap-south-1; sid=k9f-22-x81'`;
     const more = {

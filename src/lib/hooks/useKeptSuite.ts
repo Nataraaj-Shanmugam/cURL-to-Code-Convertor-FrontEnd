@@ -133,7 +133,12 @@ export function useKeptSuite(
         return false;
       }
       // Another state of the same suite on this page is no longer what the browser has.
-      for (const copy of known.current.values()) if (copy.handle.id === next.id) copy.text = "";
+      const wrote = known.current.get(of.book ?? "")?.handle.stamp;
+      for (const copy of known.current.values())
+        if (copy.handle.id === next.id) {
+          copy.text = "";
+          if (copy.handle.stamp === wrote) copy.handle = next;
+        }
       known.current.set(of.book ?? "", { handle: next, text, target: chosenTarget() });
       lastOf.set(visit, next.stamp);
       setFull(false);
@@ -222,7 +227,7 @@ export function useKeptSuite(
     const given = withTarget(chosen, target);
     // Taking the opened one back to what this page had of the same suite is a change like any other.
     for (const copy of known.current.values()) {
-      if (copy.handle.id === from?.id) copy.text = "";
+      if (copy.waits || copy.handle.id === from?.id) copy.text = "";
       copy.waits = false;
     }
     setBehind(false);

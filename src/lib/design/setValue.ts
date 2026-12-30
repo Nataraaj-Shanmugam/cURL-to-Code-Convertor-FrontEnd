@@ -175,18 +175,28 @@ const anyCase = (hex: string) => hex.replace(/[a-f]/g, (d) => `[${d}${d.toUpperC
 export function maskValues(
   text: string,
   values: readonly string[],
-  mark: string = REDACTED_PLACEHOLDER
+  mark: string = REDACTED_PLACEHOLDER,
+  /** For texts of the user's own: the password 123456 is no part of the number 1234567890. */
+  whole = false
 ): string {
   const all = [...new Set(values)].filter(Boolean).sort((a, b) => b.length - a.length);
-  return all.reduce((out, value) => without(out, value, mark), text);
+  return all.reduce((out, value) => without(out, value, mark, whole), text);
 }
 
 /** A pattern has a longest length, and a file as text can be far longer, so it is matched in pieces. */
 const PIECE = 400;
 
-function without(text: string, value: string, mark: string): string {
+/** Where a word starts, also after an escaped sign: %20, \\u0020 or \\n. */
+const STARTS = "(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2}|\\\\u[0-9A-Fa-f]{4}|\\\\[nrt]))";
+
+function without(text: string, value: string, mark: string, whole = false): string {
   if (value.length < 6)
     return text.replace(new RegExp(`(?<![\\w-])${anySpelling(value)}(?![\\w-])`, "g"), () => mark);
+  if (whole && (value.length < 10 || (value.length < 20 && /^\d+$/.test(value))))
+    return text.replace(
+      new RegExp(`${STARTS}${anySpelling(value)}(?![A-Za-z0-9])`, "g"),
+      () => mark
+    );
   if (value.length <= PIECE) return text.replace(new RegExp(anySpelling(value), "g"), () => mark);
   const pieces = value.match(new RegExp(`[^]{1,${PIECE}}`, "gu"))!;
   const first = new RegExp(anySpelling(pieces[0]!), "g");
@@ -364,7 +374,8 @@ function hideInDesign(node: unknown, values: readonly string[], placeholder: str
     return maskValues(
       node,
       values.filter((v) => v.length >= 4),
-      placeholder
+      placeholder,
+      true
     );
   }
   if (Array.isArray(node)) return node.map((item) => hideInDesign(item, values, placeholder));
@@ -390,7 +401,8 @@ function hideInJson(value: BodyValue, values: readonly string[], placeholder: st
     ? maskValues(
         value,
         values.filter((v) => v.length >= 4),
-        placeholder
+        placeholder,
+        true
       )
     : value;
 }
