@@ -9,7 +9,7 @@ import { REDACTED_PLACEHOLDER, holdsSecret, redactParsedCurl } from "@/lib/utils
 import { emptySuite } from "./defaults";
 import { badLine } from "@/lib/utils/jsonLine";
 import { newId } from "./importDesign";
-import { hideChosen, safeName } from "./setValue";
+import { hideChosen, safeName, withoutAddresses } from "./setValue";
 import { safeSuite } from "./safeSuite";
 import { readRequest, readSuite } from "./shape";
 import { nameSecrets } from "./secretNames";
@@ -35,7 +35,7 @@ function saved(parsed: ParsedCurl): Record<string, unknown> {
   const hidden = new Map<Place, string>(Object.entries(names));
   for (const [place, source] of Object.entries(sources))
     if (source.kind === "secret") hidden.set(place, source.name);
-  const redacted = redactParsedCurl(parsed);
+  const redacted = redactParsedCurl(withoutAddresses(parsed));
   keepUsers(parsed, redacted, hidden);
   const chosen = hideChosen(redacted, parsed, (name) => mark(name));
   const out = withNames(chosen, hidden) as unknown as Record<string, unknown>;

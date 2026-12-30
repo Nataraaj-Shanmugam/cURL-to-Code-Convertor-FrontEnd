@@ -462,6 +462,14 @@ describe("a value that an imported file calls secret, in another command", () =>
     }
   });
 
+  it("leaves plain query values and longer numbers alone", () => {
+    const hook =
+      "https://h.example.com/in/112233445566?rsct=application/json&v=2024-10-01-preview&s=Zx81aBcDe";
+    const more = `-H 'Accept: application/json' -H 'X-V: 2024-10-01-preview' -d '{"n":112233445566.5}'`;
+    const { sources } = read(`curl '${hook}' ${more}`, hook, "hook");
+    expect(Object.keys(sources!)).toEqual(["path hookPart", "query s"]);
+  });
+
   it("has one name for each part, wherever the address is called and the part is repeated", () => {
     const hook = "https://discord.example.com/api/webhooks/112233445566/Zx81aBcDeFgHiJ";
     const [id, token] = ["112233445566", "Zx81aBcDeFgHiJ"];
@@ -478,6 +486,32 @@ describe("a value that an imported file calls secret, in another command", () =>
     });
     const other = read(`curl '${hook.replace("/api/", "/api/v10/")}'`, hook, "hook");
     expect(Object.values(other.sources!)).toEqual([{ kind: "secret", name: "HOOK_PART2" }]);
+  });
+
+  it.each([
+    [
+      "/cb",
+      "application/json",
+      '{"cb":"https://h.example.com/in/abc123def456?u=77\\u0026t=AbCxyz98765","n":1}',
+      '"n\\":1}',
+    ],
+    ["", "application/json", '"https://h.example.com/in/abc123def456?u=77&t=AbCxyz98765"', ""],
+    [
+      "xml /r/cb",
+      "application/xml",
+      "<r><cb>https://h.example.com/in/abc123def456?u=7&amp;sig=AbCxyz98765</cb><n>1</n></r>",
+      "</cb><n>1</n></r>",
+    ],
+  ])("goes whole from the stored copy, however its & is written: %s", (place, type, body, rest) => {
+    const curl = `curl https://a.com/x -H 'Content-Type: ${type}' -d '${body}'`;
+    const { items } = readCommands([{ curl }]);
+    items[0]!.parsed.test_design = { sources: { [place]: { kind: "secret", name: "CB" } } };
+    const [entry] = redactBatchSnapshot({ items, failures: [] } as never).items;
+    for (const text of [entry!.originalCurl, JSON.stringify(entry!.parsed)]) {
+      expect(text).not.toMatch(/abc123def456|AbCxyz98765/);
+      expect(JSON.stringify(text)).toContain(rest.slice(-4));
+    }
+    expect(String(entry!.parsed.data)).toContain("[REDACTED]");
   });
 
   it("goes from the stored command without the fields after it", () => {

@@ -9,9 +9,9 @@
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
 import { safeSuite } from "@/lib/design/safeSuite";
-import { hideChosen, hideInOriginal, safeName } from "@/lib/design/setValue";
+import { hideChosen, hideInOriginal, safeName, withoutAddresses } from "@/lib/design/setValue";
 import { nameSecrets } from "@/lib/design/secretNames";
-import { redactCurlString, redactParsedCurlWithSecrets, redactText } from "@/lib/utils/redaction";
+import { redactCurlString, redactParsedCurl, redactParsedCurlWithSecrets, redactText } from "@/lib/utils/redaction";
 import { recallLiveRequest, rememberLiveRequest } from "@/lib/utils/liveRequestStore";
 
 export const BATCH_LIVE_SLOT = "batch";
@@ -78,14 +78,15 @@ export function redactEntries<T extends ParsedCurlEntry>(entries: readonly T[]):
   return nameSecrets(entries).map((entry) => {
     // The raw command is also scrubbed by the secret values of its parsed request (see editorStorage).
     const { redacted, secrets } = redactParsedCurlWithSecrets(entry.parsed);
+    const rest = withoutAddresses(entry.parsed);
     return {
       ...entry,
       ...("name" in entry && typeof entry.name === "string" && { name: safeName(entry as T & { name: string }) }),
-      parsed: hideChosen(redacted, entry.parsed),
+      parsed: hideChosen(rest === entry.parsed ? redacted : redactParsedCurl(rest), entry.parsed),
       originalCurl:
         typeof entry.originalCurl === "string"
           ? (hideInOriginal(
-              redactCurlString(entry.originalCurl, { knownSecrets: secrets }),
+              (command) => redactCurlString(command, { knownSecrets: secrets }),
               entry.originalCurl,
               entry.parsed
             ) ?? "")

@@ -9,7 +9,7 @@ import { splitNext } from "@/lib/curl/next";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import { forLinks, readAnswer } from "./answer";
 import { rememberAnswer } from "./answers";
-import { withKnownSecrets, withNames, type KnownSecret } from "./knownSecrets";
+import { withKnownSecrets, withNames, withoutKnown, type KnownSecret } from "./knownSecrets";
 import {
   flowFromStored,
   newId,
@@ -190,7 +190,7 @@ export function readCommands(
         failures.push({
           index,
           ...(commands.length > 1 && { part }),
-          curl: withNames(shown(command), put),
+          curl: withoutKnown(shown(command), put),
           message: outcome.message,
         });
         return;

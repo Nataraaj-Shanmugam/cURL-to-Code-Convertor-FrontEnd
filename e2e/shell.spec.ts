@@ -222,7 +222,10 @@ test.describe("Scroll on navigation (T40)", () => {
 
     await page.getByRole("banner").getByRole("link", { name: "Feedback" }).click();
     await expect(page).toHaveURL(/\/feedback$/);
-    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(900); // the offset would survive
+    // The page is a chunk of its own; once it is there, the offset would survive.
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
+      .toBeGreaterThan(900);
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   });
 });
@@ -285,7 +288,10 @@ test.describe("Titles, toolbar and small details (T68)", () => {
     // Measure both positions from the top of the page, so only a layout change can move the button.
     await page.evaluate(() => window.scrollTo(0, 0));
     const before = await generate.boundingBox();
-    await page.getByRole("checkbox", { name: /^Select /, disabled: false }).first().click();
+    await page
+      .getByRole("checkbox", { name: /^Select /, disabled: false })
+      .first()
+      .click();
     // Clear/Delete appear only once something is selected (D-12), so the toolbar may grow sideways.
     await expect(page.getByRole("button", { name: "Delete (1)" })).toBeEnabled();
     await page.evaluate(() => window.scrollTo(0, 0)); // the click scrolled the checkbox into view

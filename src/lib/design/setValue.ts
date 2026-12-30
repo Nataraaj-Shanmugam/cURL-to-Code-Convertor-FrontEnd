@@ -31,6 +31,7 @@ const xmlEscape = (text: string) =>
 /** The request with `json` (a JSON text) at a place. Everything outside a JSON body takes it as plain text. */
 export function setValue(parsed: ParsedCurl, place: Place, json: string): ParsedCurl {
   const text = plainText(json);
+  if (place === "") return withBody(parsed, json);
   if (place.startsWith("/")) {
     const body = bodyText(parsed.data);
     const span = locateJson(body).get(place);
@@ -213,8 +214,8 @@ function without(text: string, value: string, mark: string): string {
  * values the command itself holds at those places go too. Null when one of them can't be found in the text to hide it.
  */
 export function hideInOriginal(
-  /** The command with the usual secrets already hidden. */
-  shown: string,
+  /** Hides the usual secrets. */
+  hide: (command: string) => string,
   original: string,
   parsed: ParsedCurl,
   mark: string = REDACTED_PLACEHOLDER
@@ -224,7 +225,7 @@ export function hideInOriginal(
     ...chosenSecrets(parsed).map((c) => c.place),
     ...places.map((p) => p.place),
   ]);
-  if (!chosen.size) return shown;
+  if (!chosen.size) return hide(original);
   let then: string[];
   try {
     const pasted = parseCurl(original);
@@ -244,7 +245,8 @@ export function hideInOriginal(
   }
   if (then.some((value) => without(original, value, "") === original)) return null;
   const values = [...then, ...chosenSecretValues(parsed)];
-  return maskValues(withoutAddresses(shown, values, mark), values, mark);
+  const addresses = values.filter((v) => v.includes("://"));
+  return maskValues(hide(maskValues(original, addresses, mark)), values, mark);
 }
 
 /** The request's name without its secrets: one made from the address repeats a part that is kept in a variable. */
@@ -268,39 +270,29 @@ export function safeName(item: { name: string; parsed: ParsedCurl }): string {
     .join("");
 }
 
-/** The text without these addresses, also where their ?sig= is hidden already and they no longer look the same. */
-function withoutAddresses(text: string, values: readonly string[], mark: string): string {
-  const plain = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  let out = text;
-  for (const value of values) {
-    const address = /^\w+:\/\/[^/?#]+\/[^?#]+(?=[?#])/.exec(value)?.[0];
-    if (!address) continue;
-    // Each ?name= with whatever stands after it now.
-    const pairs = value.slice(address.length).match(/[?&#][^&#=]*(=[^&#]*)?/g) ?? [];
-    const names = pairs.map((pair) => pair.split("=")[0]!);
-    const tail = (write: (name: string) => string, rest: string) =>
-      names.map((name) => `(?:${plain(write(name))}${rest})?`).join("");
-    const spelled: Array<[start: string, tail: string]> = [
-      [address, tail((n) => n, "(?:=[^&#\\s'\"\\\\]*)?")],
-      [address.replace(/\//g, "\\/"), tail((n) => n, "(?:=[^&#\\s'\"]*)?")],
-      [
-        encodeURIComponentSafe(address),
-        tail(encodeURIComponentSafe, "(?:%3D(?:(?!%26|%23)[^&\\s'\"])*)?"),
-      ],
-    ];
-    for (const [start, rest] of spelled)
-      if (out.includes(start)) out = out.replace(new RegExp(plain(start) + rest, "gi"), () => mark);
-  }
-  return out;
+/**
+ * The request without the addresses that are secret as a whole. Before the usual rules run: they take the ?sig= out of
+ * one, and what is left of it can no longer be told.
+ */
+export function withoutAddresses(parsed: ParsedCurl): ParsedCurl {
+  const chosen = new Set(chosenSecrets(parsed).map((c) => c.place));
+  if (!chosen.size) return parsed;
+  const found = valuesOf(parsed).filter((p) => chosen.has(p.place) && p.text.includes("://"));
+  if (!found.length) return parsed;
+  const out = found.reduce(
+    (now, { place }) => setValue(now, place, JSON.stringify(REDACTED_PLACEHOLDER)),
+    parsed
+  );
+  return {
+    ...out,
+    ...(out.url && {
+      url: maskValues(
+        out.url,
+        found.filter((p) => p.place.startsWith("query ")).map((p) => p.text)
+      ),
+    }),
+  };
 }
-
-const encodeURIComponentSafe = (text: string): string => {
-  try {
-    return encodeURIComponent(text);
-  } catch {
-    return text;
-  }
-};
 
 const decodeURIComponentSafe = (text: string): string => {
   try {

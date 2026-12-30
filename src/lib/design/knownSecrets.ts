@@ -16,7 +16,7 @@ export interface KnownSecret {
 
 /** /services/v2/chat-hooks/2016-06-01: parts of an address that say what it is, not who may use it. */
 const PLAIN_PART =
-  /^([a-z]{0,15}([-_.][a-z]{1,15})*\d{0,2}|\d{4}-\d{2}(-\d{2})?|v?\d{1,3}(\.\d{1,3})*)$/i;
+  /^([a-z]{0,15}([-_.][a-z]{1,15})*\d{0,2}|\d{4}-\d{2}(-\d{2})?(-[a-z]+)?|v?\d{1,3}(\.\d{1,3})*)$/i;
 
 /** Too short, a plain word or a plain address: found in another command, it is most likely not the secret. */
 const saysNothing = (value: string): boolean => {
@@ -75,7 +75,10 @@ function partsOf({ name, value }: KnownSecret, called: Address | null): AddressP
   while (own.path.length > 1 && !own.path[own.path.length - 1]) own.path.pop();
   const same = own.path.every((part, i) => decoded(part) === decoded(called!.path[i] ?? ""));
   const at = own.path.flatMap((part, index) => (PLAIN_PART.test(part) ? [] : [index]));
-  const given = own.query.map(([, text]) => text).filter((text) => !PLAIN_PART.test(text));
+  // Not application/json, a version or a date.
+  const given = own.query
+    .map(([, text]) => text)
+    .filter((text) => !text.split("/").every((piece) => PLAIN_PART.test(piece)));
   // Numbered before any is left out: a part has one name in every command.
   const names = [...new Set([...at.map((index) => decoded(own.path[index]!)), ...given])];
   const named = (text: string): KnownSecret => {
@@ -121,7 +124,7 @@ const plain = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A number is not found in a longer one. */
 const pattern = (value: string): string =>
-  /^\d+$/.test(value) ? `(?<!\\d)${value}(?!\\d)` : plain(value);
+  /^\d+$/.test(value) ? `(?<![\\d.])${value}(?!\\d|\\.\\d)` : plain(value);
 
 interface Told {
   secret: KnownSecret;
@@ -291,6 +294,13 @@ export function withNames(
       ? whole
       : `{{${name}}}`;
   });
+}
+
+/** A command that can't be read, without them: also the parts of an address that it seems to call. */
+export function withoutKnown(command: string, known: readonly KnownSecret[]): string {
+  const called = addressOf(/\w+:\/\/[^\s'"^]+/.exec(command)?.[0] ?? "");
+  const parts = known.flatMap((s) => partsOf(s, called));
+  return withNames(command, [...known, ...parts]);
 }
 
 /** api.acme.com around the "acme" from `start` to `end`. */

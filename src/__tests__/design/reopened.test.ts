@@ -24,6 +24,8 @@ import type { TestDesign } from "@/types/design";
 import type { ParsedCurl } from "@/types/curl";
 import type { PostmanCollection } from "@/types/import";
 
+const same = (text: string) => text;
+
 const JSON_TYPE = `-H 'Content-Type: application/json'`;
 const secret = (name: string) => ({ kind: "secret" as const, name });
 const keep = (parsed: ParsedCurl, sources: TestDesign["sources"], more: TestDesign = {}) => ({
@@ -51,21 +53,21 @@ describe("a chosen secret in the command as it was pasted", () => {
     ["ate+me", "acme-ninety", "mine", "77123"].filter((v) => (text ?? "").includes(v));
 
   it("is hidden in every spelling", () => {
-    const shown = hideInOriginal(curl, curl, parsed, "*");
+    const shown = hideInOriginal(same, curl, parsed, "*");
     expect(left(shown)).toEqual([]);
     expect(shown).toContain("X-Tenant: *");
   });
 
   it("is hidden after it was edited or deleted", () => {
     const edited = setValue(parsed, "header X-Tenant", '"other-one"');
-    expect(left(hideInOriginal(curl, curl, edited, "*"))).toEqual([]);
+    expect(left(hideInOriginal(same, curl, edited, "*"))).toEqual([]);
     const { headers: _gone, ...rest } = parsed;
-    expect(left(hideInOriginal(curl, curl, rest as ParsedCurl, "*"))).toEqual([]);
+    expect(left(hideInOriginal(same, curl, rest as ParsedCurl, "*"))).toEqual([]);
   });
 
   it("is left alone when nothing was chosen, and dropped when the command can't be read", () => {
-    expect(hideInOriginal(curl, curl, parseCurl(curl))).toBe(curl);
-    expect(hideInOriginal("nonsense", "nonsense", parsed)).toBeNull();
+    expect(hideInOriginal(same, curl, parseCurl(curl))).toBe(curl);
+    expect(hideInOriginal(same, "nonsense", parsed)).toBeNull();
   });
 
   it("is hidden however JSON, XML, a shell or an address writes it", () => {
@@ -537,7 +539,7 @@ describe("a very long secret", () => {
     );
     expect(JSON.stringify(safeRequest(parsed)).length).toBeLessThan(1000);
     const command = `curl https://a.example.com/x ${JSON_TYPE} -d '{"blob":"${long}"}'`;
-    expect(hideInOriginal(command, command, parsed, "*")).toContain('"blob":"*"');
+    expect(hideInOriginal(same, command, parsed, "*")).toContain('"blob":"*"');
     expect(maskValues(`${"\\".repeat(60)}x`, [`a${"\\".repeat(9)}b`], "*")).toContain("x");
   });
 });

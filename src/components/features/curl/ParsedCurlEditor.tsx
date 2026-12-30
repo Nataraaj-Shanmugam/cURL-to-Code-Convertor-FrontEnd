@@ -553,7 +553,7 @@ function ParsedCurlEditor({
     () =>
       originalCurl
         ? (hideInOriginal(
-            redactCurlForRequest(originalCurl, initialData, { placeholder: MASK }),
+            (command) => redactCurlForRequest(command, initialData, { placeholder: MASK }),
             originalCurl,
             parsed ?? initialData,
             MASK
