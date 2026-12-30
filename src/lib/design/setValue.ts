@@ -193,7 +193,7 @@ function without(text: string, value: string, mark: string, whole = false): stri
   if (value.length < 6)
     return text.replace(new RegExp(`(?<![\\w-])${anySpelling(value)}(?![\\w-])`, "g"), () => mark);
   // Zq7-kP2 is found inside a word too: nothing ordinary holds it.
-  if (whole && /^(?:\d{1,19}|(?=.{1,9}$)(?:[a-z]+|[A-Z]+|[A-Z][a-z]+)\d*)$/.test(value))
+  if (whole && /^(?:[\d\W_]{1,19}|(?=.{1,9}$)(?:[a-z]+|[A-Z]+|[A-Z][a-z]+)\d*)$/.test(value))
     return text.replace(
       new RegExp(`${STARTS}${anySpelling(value)}(?![A-Za-z0-9])`, "g"),
       () => mark

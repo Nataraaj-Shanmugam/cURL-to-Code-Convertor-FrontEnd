@@ -46,7 +46,7 @@ function shapesOf(text: string, encodedOnly?: ReadonlySet<string>): string[] {
     // "KEY:" and "KEY:x" are a key and no password.
     ...(at >= 0 ? [pair, password.length < 2 ? pair.slice(0, at) : password] : []),
     ...[
-      ...text.matchAll(/(?<![\w-])(?:token|signature|response|[\w-]{0,40}key)="?([^",\s&]+)/gi),
+      ...text.matchAll(/(?<![\w-])(?:signature|response|[\w-]{0,40}(?:key|token))="?([^",\s&]+)/gi),
     ].map((m) => m[1]!),
   ];
 }

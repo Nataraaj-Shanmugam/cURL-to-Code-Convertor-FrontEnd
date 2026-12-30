@@ -467,7 +467,7 @@ export function redactBodyString(body: string, opts: RedactOptions = {}): string
 /** Whether a body, or one value of it, holds a secret; also as YAML lines (`password: x`). */
 export function holdsSecret(text: string): boolean {
   if (redactBodyString(text) !== text) return true;
-  return [...text.matchAll(/^[ \t-]*["']?(\w[\w.-]*)["']?[ \t]*:[ \t]+\S/gm)].some((m) => isSecretName(m[1]!));
+  return [...text.matchAll(/^[ \t-]*["']?([\w.][\w.-]*)["']?[ \t]*:[ \t]+\S/gm)].some((m) => isSecretName(m[1]!));
 }
 
 const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
@@ -500,7 +500,8 @@ function redactBodyStringAt(body: string, given: RedactOptions, depth: number): 
       if (JSON.stringify(redacted) === JSON.stringify(parsed)) return body;
       return released(JSON.stringify(redacted, null, body.includes("\n") ? 2 : 0));
     } catch {
-      return redactText(body, opts);
+      // {user: a, password: x} is YAML; what JSON would quote, redactText finds.
+      return redactText(redactYamlPairs(body, sub, (quote, held) => !quote && !held.startsWith("$")), opts);
     }
   }
   if (/^&*[^=\s&]+=/.test(trimmed)) return scrubTokens(redactFormEncoded(body, opts), sub);
@@ -508,48 +509,70 @@ function redactBodyStringAt(body: string, given: RedactOptions, depth: number): 
 }
 
 /** GraphQL sent as text: `token: $token) {` is no YAML line. */
-const GRAPHQL = /^(?:[ \t]*#.*\n|\s)*(?:query|mutation|subscription|fragment)\b(?![ \t]*:)/;
-const YAML_LINE = /^([ \t-]*)(["']?)(\w[\w.-]*)\2[ \t]*:(?:[ \t]+(.*))?$/;
+const GRAPHQL =
+  /^(?:\s|#.*\n)*(?:query|mutation|subscription|fragment)(?=\s*[{(@]|\s+\w+(?:\s+on\s+\w+)?\s*[{(@])/;
+const YAML_LINE = /^([ \t-]*)(["']?)([\w.][\w.-]*)\2[ \t]*:(?:[ \t]+(.*))?$/;
 /** `password: x` inside `{…}` on one line. */
-const YAML_PAIR = /([{,][ \t]*(["']?)(\w[\w.-]*)\2[ \t]*:[ \t]+)("(?:[^"\\]|\\.)*"|'[^']*'|[^,{}[\]"'\s][^,{}[\]]*)/g;
+const YAML_PAIR =
+  /([{,][ \t]*(["']?)(\w[\w.-]*)\2[ \t]*:[ \t]+)("(?:[^"\\]|\\.)*"|'[^']*'|\[[^[\]]*\]|[^,{}[\]"'\s][^,{}[\]]*)/g;
+
+/** One YAML value, between its quotes when it has them. */
+const hideValue = (text: string, sub: Sub): string => {
+  const [, quote = "", inner = text] = /^(["'])(.*)\1$/.exec(text) ?? [];
+  return inner ? quote + sub(inner) + quote : text;
+};
+
+const redactYamlPairs = (text: string, sub: Sub, only: (quote: string, held: string) => boolean = () => true): string =>
+  text.replace(YAML_PAIR, (pair, before: string, quote: string, name: string, held: string) =>
+    isSecretName(name) && only(quote, held) ? before + hideValue(held.trimEnd(), sub) : pair
+  );
 
 /** `password: x` in a YAML body, with the lines that belong to it. */
-function redactYamlLines(body: string, sub: (value: string) => unknown): string {
-  if (GRAPHQL.test(body)) return body;
-  const hide = (text: string): string => {
-    const [, quote = "", inner = text] = /^(["'])(.*)\1$/.exec(text) ?? [];
-    return inner ? quote + String(sub(inner)) + quote : text;
-  };
-  /** The secret name the next lines belong to: how deep it stands, and whether its value is text or a list. */
-  let open: { deep: number; text: boolean; list: boolean } | null = null;
-  const line = (own: string): string => {
-    if (!own.trim()) return own;
-    const deep = own.length - own.trimStart().length;
-    if (open && (deep > open.deep || (open.list && deep === open.deep && /^-( |$)/.test(own.trimStart())))) {
-      if (open.text) return own.slice(0, deep) + String(sub(own.slice(deep)));
+function redactYamlLines(body: string, sub: Sub): string {
+  if (GRAPHQL.test(body))
+    return body.replace(/(\w{1,80})([ \t]{0,9}:[ \t]{0,9})"""([^"]+)"""/g, (all, name: string, colon: string, held: string) =>
+      isSecretName(name) ? `${name}${colon}"""${sub(held)}"""` : all
+    );
+  /** The secret name the next lines belong to: how deep it stands, and whether its value is text, a list or `{…}`. */
+  let open: { deep: number; text: boolean; list: boolean; flow: boolean } | null = null;
+  /** How deep `name: DB_PASSWORD` stood: the secret is the `value:` beside it. */
+  let named = -1;
+  const line = (own: string, next: string): string => {
+    const words = own.trimStart();
+    if (!words) return own;
+    const deep = own.length - words.length;
+    if (open && !open.text && words.startsWith("#")) return own;
+    if (open && (deep > open.deep || (open.list && deep === open.deep && /^-( |$)/.test(words)))) {
+      if (open.text) return own.slice(0, deep) + sub(words);
       const [, before = "", value = ""] =
         /^([ \t]*(?:-[ \t]+)*(?:(?:"[^"]*"|'[^']*'|\w[\w.-]*)[ \t]*:(?:[ \t]+|$))?)(.*)$/.exec(own) ?? [];
-      return /^(?:-|[|>][-+\d]*|[\]}],?)?$/.test(value) ? own : before + hide(value);
+      if (/^(?:-|[|>][-+\d]*|[[\]{}]+,?)?$/.test(value)) return own;
+      return open.flow && value.endsWith(",")
+        ? `${before + hideValue(value.slice(0, -1), sub)},`
+        : before + hideValue(value, sub);
     }
     open = null;
     const [, indent = "", , name = "", value = ""] = YAML_LINE.exec(own) ?? [];
-    if (!name || !isSecretName(name))
-      return own.replace(YAML_PAIR, (pair, before: string, _quote, key: string, held: string) =>
-        isSecretName(key) ? before + hide(held.trimEnd()) : pair
-      );
+    if (deep < named) named = -1;
+    const beside = name === "value" && indent.length === named && !indent.includes("-");
+    if (name === "name" || name === "key")
+      named = isSecretHeaderName(value.replace(/^(["'])(.*)\1$/, "$2")) ? indent.length : -1;
+    if (!name || !(beside || isSecretName(name))) return redactYamlPairs(own, sub);
     // &name and !!str stand before the value, *name says it is elsewhere.
-    const said = value.replace(/^(?:[&!]\S*(?:[ \t]+|$))+/, "");
+    const nested = next.length - next.trimStart().length > indent.length;
+    const said = value.replace(/^(?:[&!]\S*[ \t]+)+/, "").replace(/^(?:&[\w-]+|!!?\w+)$/, (mark) => (nested ? "" : mark));
     if (said.startsWith("*")) return own;
     const none = !said || said.startsWith("#");
     const text = /^[|>][-+\d]*(?:[ \t]+#.*)?$/.test(said);
-    open = { deep: indent.length, text, list: none };
-    return none || text ? own : own.slice(0, own.length - said.length) + hide(said);
+    const flow = said === "{" || said === "[";
+    open = { deep: indent.length, text, list: none, flow };
+    return none || text || flow ? own : own.slice(0, own.length - said.length) + hideValue(said, sub);
   };
   return body
     .split("\n")
-    .map((whole) => {
+    .map((whole, i, all) => {
       const own = whole.trimEnd();
-      return line(own) + whole.slice(own.length);
+      return line(own, all[i + 1] ?? "") + whole.slice(own.length);
     })
     .join("\n");
 }

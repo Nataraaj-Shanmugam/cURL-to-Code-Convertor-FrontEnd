@@ -341,13 +341,30 @@ describe("secrets in what the user typed", () => {
       `tokens:\n- S3CR-et77`,
       `password: "x-771\n  S3CR-et77"`,
       `password: &p S3CR-et77`,
+      `password: !S3CR-et77`,
+      `.password: S3CR-et77`,
+      `credentials: {\n  user: S3CR-et77,\n  z: 1\n}`,
+      `env:\n  - name: DB_PASSWORD\n    value: S3CR-et77\n  - name: REGION\n    value: ap`,
+      `b: {name: x, tokens: [S3CR-et77, y]}`,
+      `tokens:\n# c\n- S3CR-et77`,
     ];
     for (const yaml of bodies) {
       const curl = `curl -X POST https://a.io/x -H 'Content-Type: application/yaml' --data-binary 'a: b\n${yaml}\nnote: plain'`;
       const text = written(entry("a", curl), {});
       expect(text).not.toContain("S3CR-et77");
       expect(text).toContain("note: plain");
+      const once = redactBodyString(`a: b\n${yaml}`);
+      expect(redactBodyString(once)).toBe(once);
     }
+    for (const body of [
+      "{user: a, password: S3CR-et77}",
+      "subscription-id: 4\npassword: S3CR-et77",
+    ])
+      expect(redactBodyString(body)).not.toContain("S3CR-et77");
+    const long = "    # retry settings\n".repeat(5000) + "retries: 3";
+    const start = performance.now();
+    expect(redactBodyString(long)).toBe(long);
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 
   it("leave plain cookies, GraphQL and other words as they are", () => {
