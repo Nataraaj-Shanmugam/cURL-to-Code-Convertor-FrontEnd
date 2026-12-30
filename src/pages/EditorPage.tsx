@@ -90,6 +90,7 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
 
   // Persistence: a redacted copy lives in sessionStorage so a reload can restore the request.
   const [savedCopy, setSavedCopy] = useState<"none" | "saved" | "cleared">("none");
+  const clearOnLeaveRef = useRef(false);
   const savedCopyRef = useRef(savedCopy);
   savedCopyRef.current = savedCopy;
 
@@ -106,7 +107,9 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
 
   const save = useCallback(({ items, suite, selectedId, settings, kept: copy }: WorkingCopy) => {
     // Once the user has cleared the saved copy, keep it cleared for the rest of this visit.
-    if (savedCopyRef.current === "cleared" || !items.length) return;
+    // Turning the browser's copy on is a new yes.
+    if ((savedCopyRef.current === "cleared" && !copy) || clearOnLeaveRef.current || !items.length)
+      return;
     const [first, ...more] = items.map(({ id, originalCurl, parsed }) => ({
       id,
       originalCurl,
@@ -170,10 +173,10 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
   };
 
   // Back clears the persisted editor state, but only once the user has actually left.
-  const clearOnLeaveRef = useRef(false);
   const handleBack = () => {
-    if (dirty && !settle()) clearOnLeaveRef.current = true;
-    else clearEditorRestore();
+    const safe = !dirty || settle();
+    clearOnLeaveRef.current = true;
+    if (safe) clearEditorRestore();
     navigate("/playground");
   };
   const handleStay = useCallback(() => {

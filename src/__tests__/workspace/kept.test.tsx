@@ -1,5 +1,5 @@
 /** Suites kept in the browser: only after a yes, never with a secret, and never one over another. */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RouterProvider, createBrowserRouter } from "react-router-dom";
 import { Toaster, toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,9 @@ import {
   readKept,
   writeKept,
 } from "@/lib/design/keptSuites";
-import { readSuiteFile } from "@/lib/design/suiteFile";
+import { readSuiteFile, writeSuiteFile } from "@/lib/design/suiteFile";
+import { setTargetChoice } from "@/lib/codegen/targetChoice";
+import { itemFromEntry } from "@/lib/hooks/useWorkspace";
 import { forgetAllLiveRequests } from "@/lib/utils/liveRequestStore";
 import BatchEditorPage from "@/pages/BatchEditorPage";
 import EditorPage from "@/pages/EditorPage";
@@ -68,8 +70,9 @@ async function reload() {
   window.dispatchEvent(new Event("pagehide"));
   view!.unmount();
   forgetAllLiveRequests();
-  openApp(window.location.pathname);
+  const router = openApp(window.location.pathname);
   await screen.findByRole("toolbar", { name: "Suite" }, { timeout: 15_000 });
+  return router;
 }
 const stored = () =>
   Object.keys(localStorage)
@@ -89,6 +92,41 @@ async function keep() {
 }
 const toastUndo = async (text: RegExp) =>
   within((await screen.findByText(text)).closest("li")!).getByRole("button", { name: "Undo" });
+const wait = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+/** No room for a suite, and for all else there is. */
+const noRoom = () => {
+  const set = Storage.prototype.setItem;
+  return vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k, v) {
+    if (k.startsWith(PREFIX)) throw new DOMException("full", "QuotaExceededError");
+    set.call(this, k, v);
+  });
+};
+const FULL = { name: "Not kept: no room left" };
+const settings = (target: string, className: string) => ({
+  target,
+  className,
+  project: { groupId: `com.${className.toLowerCase()}`, artifactId: "a", version: "1" },
+});
+/** A suite kept on an earlier visit. */
+const keptBefore = (name: string, given: object | null = null) =>
+  writeKept(null, {
+    name,
+    requests: 2,
+    text: writeSuiteFile(two().items.map(itemFromEntry), emptySuite(name), given),
+  })!;
+const textOf = (name: string) => readKept(keptSuites().find((s) => s.name === name)!.id)!.text;
+const openFromList = async (name: string) => {
+  fireEvent.click(await keptChip());
+  press(`Open ${name}`, await screen.findByRole("dialog", undefined, { timeout: 15_000 }));
+  await waitFor(() => expect(field("Suite name")).toHaveValue(name));
+};
+const leave = async (router: ReturnType<typeof openApp>) => {
+  await act(async () => {
+    void router.navigate("/playground");
+  });
+  await wait(100);
+  return window.location.pathname;
+};
 const rename = (name: string) => fill(field("Suite name"), name);
 const names = () => keptSuites().map((s) => s.name);
 
@@ -232,6 +270,30 @@ describe("keeping the suite on screen", () => {
   });
 });
 
+it("a secret in a name, a tag, an environment or the form of the user's framework is hidden", () => {
+  const item = itemFromEntry(
+    entry("a", CREATE, { sources: { "/room": { kind: "secret", name: "ROOM" } } }),
+    0
+  );
+  const base = emptySuite(`Room 4417 with ${TOKEN}`);
+  const text = writeSuiteFile(
+    [item],
+    {
+      ...base,
+      flows: [{ id: "f", name: TOKEN, tags: [TOKEN], steps: [], links: [] }],
+      environments: [{ name: `qa ${TOKEN}`, values: {} }],
+      collections: { c: { [`qa ${TOKEN}`]: { STAGE: "blue" } } },
+      framework: { ...base.framework, client: `client("${TOKEN}")` },
+    },
+    null
+  );
+  expect(text).not.toContain(TOKEN);
+  expect(text).not.toContain("4417");
+  expect(text).toContain('"name": "Room [REDACTED] with [REDACTED]"');
+  // Words that hold none stay as they are.
+  expect(writeSuiteFile([item], emptySuite("Rooms 44170"), null)).toContain("Rooms 44170");
+});
+
 describe("the question", () => {
   const addCase = async () => {
     fireEvent.mouseDown(screen.getAllByRole("tab", { name: /Data cases/ })[0]!, { button: 0 });
@@ -336,20 +398,142 @@ describe("what never happens", () => {
     await waitFor(() => expect(names()).toEqual(["Accounts 2"]));
   });
 
-  it("a full browser going unnoticed", async () => {
-    const router = openApp("/batch-editor", two());
+  it("a full browser going unnoticed, also after a reload", async () => {
+    openApp("/batch-editor", two());
     await editor();
     await keep();
-    const set = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k, v) {
-      if (k.startsWith(PREFIX)) throw new DOMException("full", "QuotaExceededError");
-      set.call(this, k, v);
-    });
+    const room = noRoom();
     rename("Too much");
-    expect(await screen.findByRole("button", { name: "Not kept: no room left" })).toBeVisible();
+    expect(await screen.findByRole("button", FULL)).toBeVisible();
     expect(await screen.findByText(/has no room left/)).toBeInTheDocument();
-    void router.navigate("/playground");
-    expect(await screen.findByRole("dialog")).toHaveTextContent(/unsaved|leave/i);
+    // Back to what is kept: nothing is missing.
+    press("Undo in the suite");
+    await keptChip();
+    rename("Too much");
+    await screen.findByRole("button", FULL);
+    const router = await reload();
+    expect(field("Suite name")).toHaveValue("Too much");
+    await screen.findByRole("button", FULL);
+    expect(await leave(router)).toBe("/batch-editor");
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    room.mockRestore();
+    await reload();
+    await waitFor(() => expect(names()).toEqual(["Too much"]));
+  });
+
+  it("the last click before leaving getting lost: an undo, a language", async () => {
+    const router = openApp("/batch-editor", {
+      ...two(),
+      settings: settings("java-restassured", "Mine"),
+    });
+    await editor();
+    await keep();
+    rename("Wrong");
+    await waitFor(() => expect(names()).toEqual(["Wrong"]));
+    press("Undo in the suite");
+    act(() => setTargetChoice("python-pytest"));
+    expect(await leave(router)).toBe("/playground");
+    expect(names()).toEqual(["Accounts"]);
+    expect(textOf("Accounts")).toContain("python-pytest");
+    // The way back finds the page as it was left, with the command and its values.
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await editor();
+    expect(field("Suite name")).toHaveValue("Accounts");
+    expect(screen.queryByText(/Re-enter/)).toBeNull();
+  });
+
+  it("the settings of an opened suite staying after it is taken back", async () => {
+    keptBefore("Other", settings("python-pytest", "Other"));
+    act(() => setTargetChoice("java-restassured"));
+    openApp("/batch-editor", { ...two("First"), settings: settings("java-restassured", "First") });
+    await editor();
+    await keep();
+    await openFromList("Other");
+    await wait(700);
+    fireEvent.click(await toastUndo(/^Opened Other/));
+    await waitFor(() => expect(field("Suite name")).toHaveValue("First"));
+    await wait(700);
+    expect(textOf("First")).toMatch(/java-restassured[^]*com\.first/);
+    press("Redo in the suite");
+    await wait(700);
+    expect(textOf("Other")).toMatch(/python-pytest[^]*com\.other/);
+    expect(textOf("First")).toMatch(/java-restassured[^]*com\.first/);
+    act(() => setTargetChoice("java-restassured"));
+  });
+
+  it("two copies from two clicks", async () => {
+    openApp("/batch-editor", two());
+    await editor();
+    fireEvent.click(await keepButton());
+    const dialog = await screen.findByRole("dialog", undefined, { timeout: 15_000 });
+    press("Keep it", dialog);
+    press("Keep it", dialog);
+    await keptChip();
+    await wait(200);
+    expect(stored()).toHaveLength(1);
+  });
+
+  it("an untouched suite forking because another tab chose another language", async () => {
+    const handle = keptBefore("Set", settings("java-restassured", "Set"));
+    openApp("/batch-editor", {
+      ...two("Set"),
+      settings: settings("java-restassured", "Set"),
+      kept: handle,
+    });
+    await editor();
+    await keptChip();
+    await wait(600);
+    writeKept(handle.id, { name: "Set", requests: 2, text: "from the other tab" });
+    act(() => setTargetChoice("playwright-ts"));
+    await wait(700);
+    expect(names()).toEqual(["Set"]);
+    expect(textOf("Set")).toBe("from the other tab");
+    act(() => setTargetChoice("java-restassured"));
+  });
+
+  it("a suite left without a word when its only copy was just deleted, here or in another tab", async () => {
+    keptBefore("Only");
+    const router = openApp("/playground", null);
+    press("Open Only", await screen.findByRole("region", { name: "Kept in this browser" }));
+    fireEvent.click(await keptChip());
+    press("Stop and delete the copy", await screen.findByRole("dialog"));
+    await keepButton();
+    expect(await leave(router)).toBe("/batch-editor");
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    fireEvent.click(await toastUndo(/copy in this browser is deleted/));
+    await keptChip();
+    await wait(600);
+    act(() => {
+      localStorage.removeItem(PREFIX + keptSuites()[0]!.id);
+      window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    });
+    await keepButton();
+    expect(await leave(router)).toBe("/batch-editor");
+  });
+
+  it("an Undo that finds no room any more saying nothing", async () => {
+    keptBefore("Gone");
+    openApp("/playground", null);
+    press(
+      "Delete Gone from this browser",
+      await screen.findByRole("region", { name: "Kept in this browser" })
+    );
+    noRoom();
+    fireEvent.click(await toastUndo(/^Deleted Gone/));
+    expect(await screen.findByText(/could not be brought back/)).toBeInTheDocument();
+  });
+
+  it("a cleared request staying cleared once the suite is kept", async () => {
+    openApp("/editor", single());
+    await editor();
+    press("Clear saved request");
+    rename("After clear");
+    await keep();
+    await reload();
+    await keptChip();
+    expect(field("Suite name")).toHaveValue("After clear");
   });
 
   it("a suite that can't be read opening in part", async () => {

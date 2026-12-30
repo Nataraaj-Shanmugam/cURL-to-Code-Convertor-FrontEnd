@@ -261,14 +261,20 @@ export const camel = (text: string): string => {
  */
 export function readsJson(plan: SuitePlan): boolean {
   if (plan.settings.target !== "java-httpclient") return true;
-  const body = (rows: Rows | null) =>
-    rows?.rows.some((row) => row.set.some(({ place }) => /^(\/|$)/.test(place)));
+  // An object or a list is written with the parser also where no JSON body takes it.
+  const reads = (json: boolean, rows: Rows | null) =>
+    rows?.rows.some((row) =>
+      row.set.some(
+        ({ place, value }) =>
+          /^(\/|$)/.test(place) && (json || ("json" in value && /^\s*[[{]/.test(value.json)))
+      )
+    );
   return (
     allRequests(plan).some(
       (r) =>
         r.dataFile ||
-        body(r.accepted) ||
-        body(r.rejected) ||
+        reads(r.body.kind === "json", r.accepted) ||
+        reads(r.body.kind === "json", r.rejected) ||
         r.checks.some(({ kind }) => !TEXT_CHECKS.has(kind) && !XML_CHECKS.has(kind))
     ) ||
     plan.flows.some((f) =>
@@ -478,7 +484,7 @@ export function planSuite(job: SuiteJob): SuitePlan {
     const checks = checksOf(design?.checks ?? [], settings.target);
     if (checks.length < (design?.checks?.length ?? 0) && !d.step)
       plan.left.push(
-        `${item.name}: ${count((design?.checks?.length ?? 0) - checks.length, "check")} that read${(design?.checks?.length ?? 0) - checks.length === 1 ? "s" : ""} the answer's ${settings.target === "playwright-ts" ? "XML" : "JSON"}.`
+        `${item.name}: ${count((design?.checks?.length ?? 0) - checks.length, "check")} that read${(design?.checks?.length ?? 0) - checks.length === 1 ? "s" : ""} the answer's XML.`
       );
     const request: PlannedRequest = {
       id: item.id,
@@ -501,7 +507,16 @@ export function planSuite(job: SuiteJob): SuitePlan {
       credentials,
       auth: model.auth && model.auth.type !== "basic" ? model.auth : null,
       connection: connectionOf(model),
-      body: planBody(model, d.varied),
+      // A form value that a check compares with is written apart, as one that a row changes.
+      body: planBody(
+        model,
+        new Set([
+          ...d.varied,
+          ...checks.flatMap((c) =>
+            c.kind === "sent" && c.place.startsWith("form ") ? [c.place] : []
+          ),
+        ])
+      ),
       signed: model.signed,
       status: design?.status?.length ? design.status : [Number(item.statusCode) || 200],
       tags: [...new Set([...settings.tags, ...(design?.tags ?? [])])],
@@ -520,7 +535,16 @@ export function planSuite(job: SuiteJob): SuitePlan {
         request.schemas[check.status] = file;
         plan.schemas[file] = design.spec.responses[check.status];
       }
-    request.checks = checks.filter((c) => c.kind !== "schema" || request.schemas[c.status]);
+    request.checks = checks.filter(
+      (c) =>
+        (c.kind !== "schema" || request.schemas[c.status]) &&
+        (c.kind !== "sent" || sendsApart(request, c.place))
+    );
+    const lost = checks.filter((c) => c.kind === "sent" && !request.checks.includes(c)).length;
+    if (lost && !d.step)
+      plan.left.push(
+        `${item.name}: ${count(lost, "check")} that compare${lost === 1 ? "s" : ""} the answer with a value the test doesn't hold on its own.`
+      );
     for (const name of model.signedHeaders)
       if (!plan.signedHeaders.includes(name)) plan.signedHeaders.push(name);
     if (request.body.kind === "file")
@@ -711,6 +735,20 @@ const withFileTypes = (set: CaseRow["set"], guessed: ReadonlyMap<Place, string>)
       ? change
       : { ...change, value: { file: `${change.value.file};type=${own}` } };
   });
+
+/** Whether the test has the value at this place in a variable, for a check that compares the answer with it. */
+function sendsApart(r: PlannedRequest, place: Place): boolean {
+  if (/^(\/|$)/.test(place)) return r.body.kind === "json";
+  const has = (kind: string, list: readonly Entry[]) =>
+    list.some((e) => place === `${kind} ${e.key}`);
+  return (
+    has("path", r.pathValues) ||
+    has("query", r.query) ||
+    has("header", r.headers) ||
+    has("cookie", r.cookies) ||
+    (r.body.kind === "form" && has("form", r.body.entries))
+  );
+}
 
 const APART = /^(form|xml|part) /;
 

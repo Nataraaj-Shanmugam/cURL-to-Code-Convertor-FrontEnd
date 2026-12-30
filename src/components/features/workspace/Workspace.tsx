@@ -65,7 +65,8 @@ export interface WorkspaceProps {
   workspace: WorkspaceState;
   /** The Generate settings, as a file or the last run left them. */
   settings: Record<string, unknown> | null;
-  onSettings: (settings: Record<string, unknown> | null) => void;
+  /** `book`: of the suite that is being opened, which isn't on screen yet. */
+  onSettings: (settings: Record<string, unknown> | null, book?: string) => void;
   persistence?: PersistenceNote;
   /** Above the list: commands that could not be read. */
   banner?: ReactNode;
@@ -235,7 +236,7 @@ export default function Workspace({
     const book = newId("b");
     const doc = { items: next, suite: nextSuite, book };
     workspace.open(doc, book);
-    setSettings(nextSettings);
+    setSettings(nextSettings, book);
     if (isTargetId(nextSettings?.target)) setTargetChoice(nextSettings.target);
     // The Generate dialog keeps what it was last given, so it starts again with the file's settings.
     setFiles((n) => n + 1);
@@ -517,7 +518,7 @@ export default function Workspace({
           )}
           {generateUsed && many && (
             <GenerateDialog
-              key={files}
+              key={`${files} ${doc.book ?? ""}`}
               open={shown("generate")}
               onOpenChange={close}
               settings={settings}

@@ -3,13 +3,16 @@ import type { ParsedCurl } from "@/types/curl";
 import type { ParsedCurlEntry } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
 import { deepEqual } from "@/lib/utils/deepEqual";
-import { useTargetChoice } from "@/lib/codegen/targetChoice";
+import { setTargetChoice, useTargetChoice } from "@/lib/codegen/targetChoice";
+import type { TargetId } from "@/lib/codegen/targets/info";
 import type { KeptHandle } from "@/lib/design/keptSuites";
 import { useKeptSuite } from "./useKeptSuite";
 import { named, useWorkspace, type WorkspaceDoc } from "./useWorkspace";
 
 /** The working copy is written this long after the last change. */
 export const SAVE_DELAY_MS = 500;
+
+type Settings = Record<string, unknown> | null;
 
 export interface WorkingCopy extends WorkspaceDoc {
   selectedId: string | null;
@@ -79,10 +82,27 @@ export function useWorkspacePage(
 ) {
   const workspace = useWorkspace(initial);
   const { doc, selectedId } = workspace;
-  const [settings, setSettings] = useState<Record<string, unknown> | null>(
-    initial.settings ?? null
+  // Each suite opened on the page has its own, so taking an opened file back brings back the settings before it.
+  const book = doc.book ?? "";
+  const [chosen, setChosen] = useState<ReadonlyMap<string, Settings>>(
+    () => new Map([[book, initial.settings ?? null]])
   );
-  const [saved, setSaved] = useState(doc);
+  const settings = chosen.get(book) ?? null;
+  const setSettings = useCallback(
+    (next: Settings, of: string = book) => setChosen((prev) => new Map(prev).set(of, next)),
+    [book]
+  );
+  const target = useTargetChoice();
+  const targets = useRef({ book, of: new Map<string, TargetId>() });
+  useEffect(() => {
+    const known = targets.current;
+    const back = known.book !== book && known.of.get(book);
+    known.book = book;
+    if (back && back !== target) setTargetChoice(back);
+    else known.of.set(book, target);
+  }, [book, target]);
+  // One that came from the browser's copies is only as safe as its copy.
+  const [saved, setSaved] = useState<WorkspaceDoc | null>(initial.kept ? null : doc);
   /** The requests with a field that holds typed text which is not in them yet. */
   const [pending, setPendingIds] = useState<ReadonlySet<string>>(new Set());
   const setPending = useCallback(
@@ -97,7 +117,6 @@ export function useWorkspacePage(
     []
   );
   const { drafted, setDraft } = useDrafts(doc);
-  const target = useTargetChoice();
   const { setSuite } = workspace;
   const onRename = useCallback(
     (name: string) => setSuite((suite) => ({ ...suite, name })),
@@ -105,7 +124,7 @@ export function useWorkspacePage(
   );
   const kept = useKeptSuite(drafted, settings, initial.kept, onRename);
   const { isKept, write: writeKept, current: keptNow, on: keeps } = kept;
-  const dirty = pending.size > 0 || !(sameDoc(doc, saved) || isKept(drafted));
+  const dirty = pending.size > 0 || !((saved && sameDoc(doc, saved)) || isKept(drafted));
 
   const latest = useRef({ save, copy: { ...drafted, selectedId, settings } });
   latest.current = { save, copy: { ...drafted, selectedId, settings } };
@@ -133,9 +152,21 @@ export function useWorkspacePage(
     };
   }, [drafted, selectedId, settings, target, keeps, writeKept, keptNow]);
 
-  /** Before the page is left: true when nothing would be lost, because this browser keeps it. */
+  /**
+   * Before the page is left: true when nothing would be lost, because this browser keeps it. With `here` the page is
+   * still the one in the history, so a way back finds it as it is now.
+   */
   const untyped = pending.size === 0;
-  const settle = useCallback(() => untyped && writeKept(), [untyped, writeKept]);
+  const settle = useCallback(
+    (here = false) => {
+      const safe = writeKept();
+      const copy = keptNow();
+      if (safe && here && copy && timer.current)
+        latest.current.save({ ...latest.current.copy, kept: copy });
+      return untyped && safe;
+    },
+    [untyped, writeKept, keptNow]
+  );
 
   const markSaved = useCallback((next: WorkspaceDoc) => setSaved(next), []);
   return {

@@ -9,11 +9,20 @@ const when = (at: number): string =>
 
 const requests = (n: number) => `${n} ${n === 1 ? "request" : "requests"}`;
 
-/** Deletes copies, with a way back for a moment. */
-function remove(ids: readonly string[], done: string): void {
-  const undo = deleteKept(ids);
-  toast(done, { duration: 8000, action: { label: "Undo", onClick: undo } });
+/** Says that a copy is deleted, with a way back for a moment. */
+export function deleted(what: string, undo: () => boolean): void {
+  toast(what, {
+    duration: 8000,
+    action: {
+      label: "Undo",
+      onClick: () => {
+        if (!undo()) toast.error("This browser has no room left, so it could not be brought back.");
+      },
+    },
+  });
 }
+
+const remove = (ids: readonly string[], what: string) => deleted(what, deleteKept(ids));
 
 /** The suites kept in this browser: open one, or delete it. Nothing where none is kept. */
 export default function KeptSuites({
@@ -24,7 +33,8 @@ export default function KeptSuites({
   title: string;
   /** The one on screen. */
   current?: string;
-  onOpen: (file: SuiteFileContent, handle: KeptHandle) => void;
+  /** Without a handle a suite of a newer version of the app, whose copy must not be written over. */
+  onOpen: (file: SuiteFileContent, handle?: KeptHandle) => void;
 }) {
   const list = useKeptSuites();
   if (!list.length) return null;
@@ -37,7 +47,7 @@ export default function KeptSuites({
       return;
     }
     const file = readSuiteFile(kept.text);
-    if ("content" in file) onOpen(file.content, kept.handle);
+    if ("content" in file) onOpen(file.content, file.content.newer ? undefined : kept.handle);
     else toast.error(file.problem);
   };
 

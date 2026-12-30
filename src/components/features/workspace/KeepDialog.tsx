@@ -15,7 +15,7 @@ import { canKeep, type KeptHandle } from "@/lib/design/keptSuites";
 import type { SuiteFileContent } from "@/lib/design/suiteFile";
 import type { KeptSuiteApi } from "@/lib/hooks/useKeptSuite";
 import { useBeforeSaving } from "./BeforeSaving";
-import KeptSuites from "./KeptSuites";
+import KeptSuites, { deleted } from "./KeptSuites";
 import { useWorkspaceApi } from "./WorkspaceContext";
 
 /** Keep the suite on screen in this browser or stop doing so, and what else is kept there. */
@@ -26,7 +26,7 @@ export default function KeepDialog({
 }: {
   kept: KeptSuiteApi;
   onOpenChange: (open: boolean) => void;
-  onOpenSuite: (file: SuiteFileContent, handle: KeptHandle) => void;
+  onOpenSuite: (file: SuiteFileContent, handle?: KeptHandle) => void;
 }) {
   const { workspace, open } = useWorkspaceApi()!;
   const { decided, fields } = useBeforeSaving(workspace.doc);
@@ -41,11 +41,7 @@ export default function KeepDialog({
     onOpenChange(false);
   };
   const stop = () => {
-    const undo = kept.stop();
-    toast("The copy in this browser is deleted", {
-      duration: 8000,
-      action: { label: "Undo", onClick: undo },
-    });
+    deleted("The copy in this browser is deleted", kept.stop());
     onOpenChange(false);
   };
 

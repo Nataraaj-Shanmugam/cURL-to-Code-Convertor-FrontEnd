@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { loadCodegenChoices } from "@/lib/utils/codegenChoices";
+import type { TargetId } from "@/lib/codegen/targets/info";
 import {
   deleteKept,
   keptStamp,
@@ -9,6 +10,7 @@ import {
   writeKept,
   type KeptHandle,
 } from "@/lib/design/keptSuites";
+import { safeSuite } from "@/lib/design/safeSuite";
 import { safeName } from "@/lib/design/setValue";
 import { freeName, type WorkspaceDoc } from "./useWorkspace";
 
@@ -19,21 +21,25 @@ let writer: Writer | null = null;
 const loadWriter = async (): Promise<Writer> =>
   (writer ??= (await import("@/lib/design/suiteFile")).writeSuiteFile);
 
+const chosenTarget = () => loadCodegenChoices().target;
+
 /** The Generate settings as a file has them: with the language that is chosen now. */
-const withTarget = (settings: Settings): Settings =>
-  settings && { ...settings, target: loadCodegenChoices().target };
+const withTarget = (settings: Settings, target = chosenTarget()): Settings =>
+  settings && { ...settings, target };
 
 const textOf = (write: Writer, { items, suite }: WorkspaceDoc, settings: Settings): string =>
   write(items, suite, settings);
 
 const titleOf = ({ items, suite }: WorkspaceDoc): string =>
-  suite.name.trim() || (items[0] ? safeName(items[0]) : "");
+  safeSuite(suite, items).name.trim() || (items[0] ? safeName(items[0]) : "");
 
 /** What this page knows of the browser's copy of one suite. */
 interface Known {
   handle: KeptHandle;
   /** The suite as that copy has it: a click that changes nothing writes nothing. */
   text: string | (() => string);
+  /** The language in it: another tab can choose another one, which is no change of this suite. */
+  target: string;
 }
 
 export interface KeptSuiteApi {
@@ -48,7 +54,7 @@ export interface KeptSuiteApi {
   /** From now on this suite is kept. False when the browser has no room for it. */
   start: (doc: WorkspaceDoc) => Promise<boolean>;
   /** Deletes the copy; what comes back brings it back. */
-  stop: () => () => void;
+  stop: () => () => boolean;
   /** Another suite was opened in place of this one, from the browser's copies when it has a handle. */
   attach: (book: string, handle: KeptHandle | null, doc: WorkspaceDoc, settings: Settings) => void;
   /** Writes what changed since. True when all of the suite is in the browser. */
@@ -71,17 +77,22 @@ export function useKeptSuite(
   if (first.current) {
     first.current = false;
     if (initial) {
-      const given = withTarget(settings);
+      const target = chosenTarget();
+      const given = withTarget(settings, target);
       known.current.set(doc.book ?? "", {
         handle: initial,
-        text: () => textOf(writer!, doc, given),
+        // What was not written before the reload is still to be written.
+        text: initial.ahead ? "" : () => textOf(writer!, doc, given),
+        target,
       });
     }
   }
   const [, redraw] = useState(0);
   const [full, setFull] = useState(false);
   /** The suite as it was written last. */
-  const [written, setWritten] = useState<WorkspaceDoc | null>(null);
+  const [written, setWritten] = useState<WorkspaceDoc | null>(() =>
+    initial && !initial.ahead && keptStamp(initial.id) === initial.stamp ? doc : null
+  );
   const latest = useRef({ doc, settings, onRename, full });
   latest.current = { doc, settings, onRename, full };
 
@@ -90,7 +101,7 @@ export function useKeptSuite(
   const on = !!handle && list.some((s) => s.id === handle.id);
   const [behind] = useState(() => {
     const stamp = initial && keptStamp(initial.id);
-    return !!stamp && stamp !== initial.stamp;
+    return !!stamp && stamp !== initial.stamp && !initial.ahead;
   });
 
   const put = useCallback((of: WorkspaceDoc, id: string | null, text: string): boolean => {
@@ -103,14 +114,14 @@ export function useKeptSuite(
       setFull(true);
       return false;
     }
-    known.current.set(of.book ?? "", { handle: next, text });
+    known.current.set(of.book ?? "", { handle: next, text, target: chosenTarget() });
     setFull(false);
     setWritten(of);
     redraw((n) => n + 1);
     return true;
   }, []);
 
-  const write = useCallback((): boolean => {
+  const attempt = useCallback((): boolean => {
     const { doc: now, settings: chosen } = latest.current;
     const copy = known.current.get(now.book ?? "");
     if (!copy || !writer || !now.items.length) return false;
@@ -118,11 +129,17 @@ export function useKeptSuite(
     if (stamp === null) return false;
     const text = textOf(writer, now, withTarget(chosen));
     if (typeof copy.text === "function") copy.text = copy.text();
-    if (text === copy.text) {
+    const mine = stamp === copy.handle.stamp;
+    if (
+      text === copy.text ||
+      // Only the language differs, and the other tab wrote its own choice: nothing here is new.
+      (!mine && textOf(writer, now, withTarget(chosen, copy.target as TargetId)) === copy.text)
+    ) {
+      setFull(false);
       setWritten(now);
       return true;
     }
-    if (stamp === copy.handle.stamp) return put(now, copy.handle.id, text);
+    if (mine) return put(now, copy.handle.id, text);
     // The same suite is open in another tab and was changed there: neither writes over the other.
     const name = freeName(titleOf(now), new Set(keptSuites().map((s) => s.name)));
     const own = { ...now, suite: { ...now.suite, name } };
@@ -132,30 +149,55 @@ export function useKeptSuite(
     return true;
   }, [put]);
 
+  const write = useCallback((): boolean => {
+    const safe = attempt();
+    const copy = known.current.get(latest.current.doc.book ?? "");
+    if (copy)
+      copy.handle = { id: copy.handle.id, stamp: copy.handle.stamp, ...(!safe && { ahead: true }) };
+    return safe;
+  }, [attempt]);
+
   // Also after a deleted copy was brought back: what was changed meanwhile goes in.
   useEffect(() => {
-    if (on) void loadWriter().then(write);
+    // Without the writer nothing counts as kept, so leaving asks.
+    if (on) loadWriter().then(write, () => {});
   }, [on, write]);
 
+  const starting = useRef<Promise<boolean> | null>(null);
   const start = useCallback(
-    async (next: WorkspaceDoc) => {
-      const own = await loadWriter();
-      latest.current.full = false;
-      const { doc: shown, settings: chosen } = latest.current;
-      return put({ ...next, book: shown.book }, null, textOf(own, next, withTarget(chosen)));
-    },
+    (next: WorkspaceDoc) =>
+      // A second click is the same yes.
+      (starting.current ??= loadWriter()
+        .then((own) => {
+          latest.current.full = false;
+          const { doc: shown, settings: chosen } = latest.current;
+          return put({ ...next, book: shown.book }, null, textOf(own, next, withTarget(chosen)));
+        })
+        .catch(() => {
+          toast.error("The suite could not be kept. Check the connection and try again.");
+          return false;
+        })
+        .finally(() => {
+          starting.current = null;
+        })),
     [put]
   );
 
   const stop = useCallback(() => {
     const copy = known.current.get(latest.current.doc.book ?? "");
     setFull(false);
-    return copy ? deleteKept([copy.handle.id]) : () => {};
+    return copy ? deleteKept([copy.handle.id]) : () => true;
   }, []);
 
   const attach = useCallback<KeptSuiteApi["attach"]>((to, from, opened, chosen) => {
-    const given = withTarget(chosen);
-    if (from) known.current.set(to, { handle: from, text: () => textOf(writer!, opened, given) });
+    const target = chosenTarget();
+    const given = withTarget(chosen, target);
+    if (from)
+      known.current.set(to, {
+        handle: from,
+        text: () => textOf(writer!, opened, given),
+        target,
+      });
     setFull(false);
     redraw((n) => n + 1);
   }, []);

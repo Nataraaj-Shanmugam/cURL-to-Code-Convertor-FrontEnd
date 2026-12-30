@@ -8,6 +8,8 @@ import { useSyncExternalStore } from "react";
 export interface KeptHandle {
   id: string;
   stamp: string;
+  /** The page has changes that are not in the browser's copy: there was no room, or no time. */
+  ahead?: boolean;
 }
 
 export interface KeptSuite extends KeptHandle {
@@ -93,11 +95,15 @@ function subscribe(listener: () => void): () => void {
   if (!listeners.size) {
     list = null;
     window.addEventListener("storage", fromOtherTab);
+    // A page that was put aside by the browser heard nothing meanwhile.
+    window.addEventListener("pageshow", changed);
   }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (!listeners.size) window.removeEventListener("storage", fromOtherTab);
+    if (listeners.size) return;
+    window.removeEventListener("storage", fromOtherTab);
+    window.removeEventListener("pageshow", changed);
   };
 }
 
@@ -158,8 +164,8 @@ export function writeKept(
   return handle;
 }
 
-/** Deletes suites; what comes back puts them there again. */
-export function deleteKept(ids: readonly string[]): () => void {
+/** Deletes suites; what comes back puts them there again, and says whether there was room for all. */
+export function deleteKept(ids: readonly string[]): () => boolean {
   const before = ids.flatMap((id) => {
     const text = raw(id);
     return text === null ? [] : [[PREFIX + id, text] as const];
@@ -171,12 +177,14 @@ export function deleteKept(ids: readonly string[]): () => void {
   }
   changed();
   return () => {
+    let all = true;
     try {
       for (const [key, text] of before) store()?.setItem(key, text);
     } catch {
-      // The room was taken in the meantime.
+      all = false;
     }
     changed();
+    return all;
   };
 }
 

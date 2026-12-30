@@ -200,6 +200,35 @@ describe.each(TARGETS)("%s", (target) => {
   });
 });
 
+describe("a check that compares the answer with what was sent", () => {
+  const sent = (curl: string, place: string) => ({
+    items: [item(curl, { checks: [{ id: "s", kind: "sent", path: "/x", place }] })],
+    suite: emptySuite("s"),
+  });
+
+  it("holds a form value in a variable, also without cases", async () => {
+    for (const target of TARGETS) {
+      const result = await generate(sent("curl https://a.io/v1/x -d 'u=1&t=2'", "form u"), {
+        target,
+      });
+      expect(result.left).toEqual([]);
+      const [test] = result.files.filter((f) => /test/i.test(f.path ?? "") && f.tab === "test");
+      expect(test!.content).toMatch(/sentText\(|sent_text\(/);
+    }
+  });
+
+  it("says so when the test can't compare", async () => {
+    for (const target of TARGETS)
+      for (const suite of [
+        sent("curl https://a.io/v1/x -F 'u=1'", "part u"),
+        sent("curl https://a.io/v1/x", "header X-Gone"),
+      ])
+        expect((await generate(suite, { target })).left).toEqual([
+          "Read it: 1 check that compares the answer with a value the test doesn't hold on its own.",
+        ]);
+  });
+});
+
 describe("the HttpClient tests", () => {
   const jackson = (files: Array<{ name: string; content: string }>) =>
     files.filter((f) => /jackson/i.test(f.content)).map((f) => f.name);

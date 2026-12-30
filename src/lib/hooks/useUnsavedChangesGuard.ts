@@ -9,7 +9,7 @@ import { useBlocker } from "react-router-dom";
  * While clean, neither guard is active. Requires a data router (`RouterProvider`).
  * `settle` can save the edits at that moment; when it says they are safe, nobody is asked.
  */
-export function useUnsavedChangesGuard(isDirty: boolean, settle?: () => boolean) {
+export function useUnsavedChangesGuard(isDirty: boolean, settle?: (here?: boolean) => boolean) {
   useEffect(() => {
     if (!isDirty) return;
     const handler = (e: BeforeUnloadEvent) => {
@@ -26,10 +26,18 @@ export function useUnsavedChangesGuard(isDirty: boolean, settle?: () => boolean)
     ({
       currentLocation,
       nextLocation,
+      historyAction,
     }: {
       currentLocation: { pathname: string };
       nextLocation: { pathname: string };
-    }) => isDirty && currentLocation.pathname !== nextLocation.pathname && !settle?.(),
+      historyAction: string;
+    }) => {
+      if (currentLocation.pathname === nextLocation.pathname) return false;
+      // Also when nothing is unsaved: an undone change may still have to reach the copy. After Back or Forward the
+      // history is at the next page already.
+      const safe = settle?.(historyAction !== "POP");
+      return isDirty && !safe;
+    },
     [isDirty, settle],
   );
   const blocker = useBlocker(shouldBlock);

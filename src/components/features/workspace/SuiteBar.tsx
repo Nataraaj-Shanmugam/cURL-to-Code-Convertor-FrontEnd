@@ -128,7 +128,7 @@ const SuiteBar = forwardRef<HTMLDivElement, SuiteBarProps>(function SuiteBar(
               type="button"
               onClick={panel({ kind: "keep" })}
               title="Whether this browser keeps the suite between visits, and what else it keeps"
-              className={`-my-0.5 inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded px-1 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`-my-1 inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded px-1 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 kept.full
                   ? "text-amber-800 dark:text-amber-300"
                   : kept.on
