@@ -21,6 +21,46 @@ export const VALID_SECTIONS = {
   misc_flags: "Misc Flags",
 };
 
+/**
+ * What Add Section offers: the parts of a request that reach the generated code, each once. FTP, mail, output and
+ * protocol settings do not reach it, `auth` is the old name of `auth_config`, and the one flag the code uses
+ * (skip the certificate check) is in SSL/TLS. A pasted command that has them still shows them.
+ */
+export const ADDABLE_SECTIONS: ReadonlyArray<readonly [string, string]> = [
+  ["query_params", VALID_SECTIONS.query_params],
+  ["headers", VALID_SECTIONS.headers],
+  ["cookies", VALID_SECTIONS.cookies],
+  ["data", "Request Body"],
+  ["form_data", VALID_SECTIONS.form_data],
+  ["auth_config", VALID_SECTIONS.auth_config],
+  ["network_config", VALID_SECTIONS.network_config],
+  ["ssl_config", VALID_SECTIONS.ssl_config],
+  ["proxy_config", VALID_SECTIONS.proxy_config],
+  ["transfer_config", VALID_SECTIONS.transfer_config],
+];
+
+/** The settings of a section that the generated code uses, offered as the entry's key is typed. */
+export const SECTION_KEYS: Readonly<Record<string, readonly string[]>> = {
+  auth_config: ["user", "password", "type", "bearer_token"],
+  network_config: ["connect_timeout", "max_time"],
+  ssl_config: ["insecure"],
+  proxy_config: ["proxy", "proxy_user"],
+  transfer_config: ["follow_redirects", "max_redirs", "user_agent", "referer"],
+};
+
+/** Settings the parser keeps one level down (`proxy_config.basic.proxy`), where the generators read them. */
+const NESTED_SECTIONS = new Set(["proxy_config", "ssl_config"]);
+const NUMBER_KEYS = new Set(["connect_timeout", "max_time", "max_redirs"]);
+const SWITCH_KEYS = new Set(["follow_redirects", "compressed"]);
+
+/** What was typed for a setting, as the parser would have stored it: `5` seconds, `false`, not their text. */
+const settingValue = (key: string, text: string): unknown => {
+  const value = text.trim();
+  if (NUMBER_KEYS.has(key) && /^\d+(?:\.\d+)?$/.test(value)) return Number(value);
+  if (SWITCH_KEYS.has(key) && /^(?:true|false)$/i.test(value)) return value.toLowerCase() === "true";
+  return text;
+};
+
 // Typed helper — centralises the "no index signature on ParsedCurl" double-cast
 export const getParsedField = (parsed: ParsedCurl, key: string): unknown =>
   (parsed as unknown as Record<string, unknown>)[key];
@@ -64,7 +104,7 @@ export const useSectionManager = (
       const valid: string[] = [];
       const skipKeys = [
         "method", "url", "base_url", "endpoint", "path_template",
-        "raw_data", "data_raw", "data_type", "all_options", "meta", "user_agent", "referer", "proxy",
+        "raw_data", "data_raw", "data_type", "warnings", "form_data_literal", "data_binary_files", "all_options", "meta", "user_agent", "referer", "proxy",
       ];
 
       const record = data as unknown as Record<string, unknown>;
@@ -114,19 +154,14 @@ export const useSectionManager = (
   );
 
   const getMissingSections = useCallback((): [string, string][] => {
-    return Object.entries(VALID_SECTIONS).filter(([key]) => {
+    return ADDABLE_SECTIONS.map(([key, label]): [string, string] => [key, label]).filter(([key]) => {
       const sectionData = getParsedField(parsed, key);
-
-      if (key === "flags") return !hasActiveFlags(sectionData);
-
-      if (key === "ssl_config")
-        return !(
-          sectionData &&
-          typeof sectionData === "object" &&
-          Object.keys(sectionData as object).some(
-            k => (sectionData as Record<string, unknown>)[k] === true,
-          )
-        );
+      if (key === "data") {
+        // A form is the body already.
+        const hasForm = [parsed.form_data, parsed.form_files].some(f => f && Object.keys(f).length > 0);
+        const isEmpty = !sectionData || (typeof sectionData === "object" && Object.keys(sectionData).length === 0);
+        return isEmpty && !hasForm;
+      }
 
       if (!sectionData) return true;
 
@@ -137,7 +172,7 @@ export const useSectionManager = (
 
       return false;
     });
-  }, [parsed, hasActiveFlags]);
+  }, [parsed]);
 
   const deleteSection = useCallback(
     (sectionKey: string) => {
@@ -158,6 +193,16 @@ export const useSectionManager = (
     setShowAddDialog(true);
   }, [setNewKey]);
 
+  const finishNewEntry = useCallback((newParsed: ParsedCurl) => {
+    setParsed(newParsed);
+    setOpenSections(prev =>
+      prev.includes(addDialogSection) ? prev : [...prev, addDialogSection],
+    );
+    setShowAddDialog(false);
+    setNewKey("");
+    setNewValue("");
+  }, [setParsed, addDialogSection, setNewKey]);
+
   /** Adds the entry; with `overwrite`, an existing (for headers: same-name, any case) key is replaced. */
   const saveNewEntry = useCallback((options?: { overwrite?: boolean }) => {
     const key = newKey.trim();
@@ -172,6 +217,19 @@ export const useSectionManager = (
     const newParsed = { ...parsed };
     const record = newParsed as unknown as Record<string, unknown>;
     const existingSection = record[addDialogSection];
+    if (NESTED_SECTIONS.has(addDialogSection)) {
+      const outer = (existingSection ?? {}) as Record<string, unknown>;
+      const basic = (outer.basic ?? {}) as Record<string, unknown>;
+      if (!isFlag && (key in basic || key in outer) && !options?.overwrite) {
+        setDuplicateKey(key);
+        return;
+      }
+      const rest = { ...outer };
+      delete rest[key];
+      record[addDialogSection] = { ...rest, basic: { ...basic, [key]: isFlag ? true : newValue } };
+      finishNewEntry(newParsed);
+      return;
+    }
     const current = Array.isArray(existingSection)
       ? [...(existingSection as unknown[])]
       : existingSection && typeof existingSection === "object"
@@ -197,18 +255,11 @@ export const useSectionManager = (
           return;
         }
         if (existing !== undefined && existing !== key) delete section[existing];
-        section[key] = newValue;
+        section[key] = addDialogSection.endsWith("_config") ? settingValue(key, newValue) : newValue;
       }
     }
-
-    setParsed(newParsed);
-    setOpenSections(prev =>
-      prev.includes(addDialogSection) ? prev : [...prev, addDialogSection],
-    );
-    setShowAddDialog(false);
-    setNewKey("");
-    setNewValue("");
-  }, [parsed, setParsed, addDialogSection, newKey, newValue, setNewKey]);
+    finishNewEntry(newParsed);
+  }, [parsed, addDialogSection, newKey, newValue, finishNewEntry]);
 
   const handleAddSection = useCallback(() => {
     setShowNewSectionDialog(true);
@@ -220,14 +271,7 @@ export const useSectionManager = (
     if (isForbiddenSegment(newSectionName.trim())) return;
     const newParsed = { ...parsed };
     const record = newParsed as unknown as Record<string, unknown>;
-    if (newSectionName === "flags" || newSectionName === "ssl_config")
-      record[newSectionName] = {};
-    else if (newSectionName === "path_parameters")
-      record[newSectionName] = [];
-    else if (newSectionName === "auth")
-      record[newSectionName] = "";
-    else
-      record[newSectionName] = {};
+    record[newSectionName] = {};
 
     setParsed(newParsed);
     setOpenSections(prev =>

@@ -71,16 +71,24 @@ describe('useSectionManager: open sections', () => {
     const missing = result.current.getMissingSections().map(([k]) => k);
     expect(missing).not.toContain('headers');
     expect(missing).not.toContain('ssl_config');
-    expect(missing).not.toContain('flags');
-    expect(missing).not.toContain('auth');
     expect(missing).toEqual(expect.arrayContaining(['cookies', 'query_params', 'form_data', 'auth_config', 'proxy_config']));
   });
-  it('getMissingSections treats inactive flags / ssl without a true value as missing', () => {
-    const { result } = setup(pc({ flags: { k: false }, ssl_config: { a: 'x' } }));
-    const missing = result.current.getMissingSections().map(([k]) => k);
-    expect(missing).toEqual(expect.arrayContaining(['flags', 'ssl_config']));
-    const labels = Object.fromEntries(result.current.getMissingSections());
-    expect(labels.flags).toBe('Flags');
+  it('getMissingSections offers each part of a request once, and only what reaches the code', () => {
+    const { result } = setup(pc({}));
+    const offered = result.current.getMissingSections();
+    expect(offered.map(([k]) => k)).toEqual([
+      'query_params', 'headers', 'cookies', 'data', 'form_data', 'auth_config', 'network_config', 'ssl_config',
+      'proxy_config', 'transfer_config',
+    ]);
+    expect(Object.fromEntries(offered).data).toBe('Request Body');
+  });
+  it('getMissingSections does not offer a body beside a form or a body, or SSL settings that are there', () => {
+    const keys = (p: unknown) => setup(pc(p)).result.current.getMissingSections().map(([k]) => k);
+    expect(keys({ data: { a: 1 } })).not.toContain('data');
+    expect(keys({ data: {} })).toContain('data'); // the last field was deleted
+    expect(keys({ form_data: { a: '1' } })).not.toContain('data');
+    expect(keys({ form_files: { a: 'x.pdf' } })).not.toContain('data');
+    expect(keys({ ssl_config: { basic: { cert: 'client.pem' } } })).not.toContain('ssl_config');
   });
   it('deleteSection removes the key and closes the section; the input object is untouched', () => {
     const parsed = pc({ headers: { A: '1' }, cookies: { c: '1' } });
@@ -131,7 +139,34 @@ describe('useSectionManager: add entry', () => {
     const s = setup(pc({ ssl_config: { a: true } }));
     open(s, 'ssl_config', 'insecure');
     act(() => s.result.current.saveNewEntry());
-    expect(s.setParsed).toHaveBeenCalledWith({ ssl_config: { a: true, insecure: true } });
+    expect(s.setParsed).toHaveBeenCalledWith({ ssl_config: { a: true, basic: { insecure: true } } });
+  });
+  it('proxy settings go where the generators read them, and ask before replacing one', () => {
+    const r = setup(pc({ proxy_config: { basic: { noproxy: 'localhost' } } }));
+    open(r, 'proxy_config', 'proxy', 'proxy.example.com:8080');
+    act(() => r.result.current.saveNewEntry());
+    expect(r.setParsed).toHaveBeenCalledWith({
+      proxy_config: { basic: { noproxy: 'localhost', proxy: 'proxy.example.com:8080' } },
+    });
+    const s = setup(pc({ proxy_config: { basic: { proxy: 'old:1' } } }));
+    open(s, 'proxy_config', 'proxy', 'new:2');
+    act(() => s.result.current.saveNewEntry());
+    expect(s.setParsed).not.toHaveBeenCalled();
+    expect(s.result.current.duplicateKey).toBe('proxy');
+    act(() => s.result.current.saveNewEntry({ overwrite: true }));
+    expect(s.setParsed).toHaveBeenCalledWith({ proxy_config: { basic: { proxy: 'new:2' } } });
+  });
+  it.each([
+    ['network_config', 'connect_timeout', '5', 5],
+    ['transfer_config', 'max_redirs', '3', 3],
+    ['transfer_config', 'follow_redirects', 'false', false],
+    ['transfer_config', 'follow_redirects', 'maybe', 'maybe'],
+    ['auth_config', 'password', '0123', '0123'],
+  ])('%s %s is stored as the parser stores it: %j', (section, key, typed, stored) => {
+    const r = setup(pc({}));
+    open(r, section, key, typed);
+    act(() => r.result.current.saveNewEntry());
+    expect(r.setParsed).toHaveBeenCalledWith({ [section]: { [key]: stored } });
   });
   it('array sections get { name, value } items', () => {
     const r = setup(pc({ path_parameters: [{ name: 'a', value: '1' }] }));
@@ -214,12 +249,12 @@ describe('useSectionManager: new section', () => {
     expect(r.result.current).toMatchObject({ showNewSectionDialog: true, newSectionName: '' });
   });
   it.each([
-    ['flags', {}], ['ssl_config', {}], ['path_parameters', []], ['auth', ''], ['custom_section', {}],
+    ['headers', {}], ['ssl_config', {}], ['auth_config', {}], ['custom_section', {}],
   ])('saveNewSection(%s) creates the right empty container', (name, empty) => {
-    const r = setup(pc({ headers: { A: '1' } }));
+    const r = setup(pc({ cookies: { A: '1' } }));
     act(() => r.result.current.setNewSectionName(name));
     act(() => r.result.current.saveNewSection());
-    expect(r.setParsed).toHaveBeenCalledWith({ headers: { A: '1' }, [name]: empty });
+    expect(r.setParsed).toHaveBeenCalledWith({ cookies: { A: '1' }, [name]: empty });
     expect(r.result.current).toMatchObject({ showNewSectionDialog: false, newSectionName: '', openSections: [name] });
   });
   it('a blank name does nothing; an already-open section is not listed twice', () => {

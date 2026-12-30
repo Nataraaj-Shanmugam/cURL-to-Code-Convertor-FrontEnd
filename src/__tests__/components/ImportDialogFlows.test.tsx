@@ -46,6 +46,23 @@ describe('ImportDialog: selection and closing', () => {
     expect(onImportMultiple.mock.calls[0]![0]).toHaveLength(total - 1);
   });
 
+  it('says how many Postman checks are not imported, and nothing when there are none', async () => {
+    setup();
+    const withChecks = (exec: string[]) =>
+      JSON.stringify({
+        ...postmanNoId,
+        item: [{ name: 'r', request: 'https://a.io', event: [{ listen: 'test', script: { exec } }] }],
+      });
+    paste(withChecks(["pm.test('a', f);", "pm.test('b', f);"]));
+    expect(await screen.findByTestId('postman-checks')).toHaveTextContent(
+      'This collection has 2 checks in its test scripts that are not imported. The generated tests check the status code.',
+    );
+    paste(withChecks(["pm.test('a', f);"]));
+    await waitFor(() => expect(screen.getByTestId('postman-checks')).toHaveTextContent('has 1 check in its test scripts that is not'));
+    paste(withChecks([]));
+    await waitFor(() => expect(screen.queryByTestId('postman-checks')).not.toBeInTheDocument());
+  });
+
   it('a single selected request goes to onImportSingle as a string and closes the dialog', async () => {
     const { onImportSingle, onImportMultiple, onOpenChange } = setup();
     paste(JSON.stringify(postmanNoId));

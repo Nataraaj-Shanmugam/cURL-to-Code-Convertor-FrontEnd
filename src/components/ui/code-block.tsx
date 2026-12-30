@@ -2,6 +2,7 @@ import * as React from "react";
 import { Check, Copy } from "lucide-react";
 import { Highlight } from "prism-react-renderer";
 import { codeTheme } from "@/lib/codeTheme";
+import "@/lib/prismJava";
 import { cn } from "@/lib/utils";
 import { copyToClipboard } from "@/lib/utils/notify";
 

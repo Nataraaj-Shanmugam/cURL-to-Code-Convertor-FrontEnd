@@ -3,12 +3,13 @@
  * test, so each request keeps its own -k and proxy. No browser is started or downloaded.
  */
 import { commentSafe, javaString, sanitizeJavaName } from "../java";
-import { hasSecret, valText } from "../model";
 import {
   baseName,
   envFile,
   fileBodyWarning,
-  isSecretHeader,
+  loggedHeader,
+  loggedRequest,
+  mergeVal,
   modelWarnings,
   pathParamPlaceholder,
   requestHeaders,
@@ -40,6 +41,21 @@ const ENC_HELPER = [
   '            return URLEncoder.encode(value, "UTF-8").replace("+", "%20");',
   "        } catch (UnsupportedEncodingException e) {",
   "            throw new IllegalStateException(e);",
+  "        }",
+  "    }",
+];
+
+// Playwright's exception for a request that gets no answer ends with a "Call log" of every header sent.
+const SEND_HELPER = [
+  "    /**",
+  "     * Sends the request. When no answer comes (connection refused, unknown host, bad certificate, timeout), the",
+  "     * test fails with the reason only: Playwright's own error also lists the request's headers, secrets included.",
+  "     */",
+  "    private static APIResponse send(APIRequestContext request, String url, RequestOptions options) {",
+  "        try {",
+  "            return request.fetch(url, options);",
+  "        } catch (PlaywrightException e) {",
+  '            throw new AssertionError("Request failed: " + String.valueOf(e.getMessage()).split("Call log:")[0].trim());',
   "        }",
   "    }",
 ];
@@ -127,7 +143,7 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
     if (a.type === "basic") {
       imp("java.util.Base64", "java.nio.charset.StandardCharsets");
       options.push(
-        `.setHeader("Authorization", "Basic " + Base64.getEncoder().encodeToString((${javaString(`${a.user}:`)} + ${javaVal(a.password)}).getBytes(StandardCharsets.UTF_8)))`
+        `.setHeader("Authorization", "Basic " + Base64.getEncoder().encodeToString((${javaVal(mergeVal([...a.user, ":"]))} + ${javaVal(a.password)}).getBytes(StandardCharsets.UTF_8)))`
       );
     } else
       warnings.push(
@@ -191,19 +207,17 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
     const comment = comments.get(i);
     return `${CONT}${o}${i === last ? ");" : ""}${comment ? `  // ${comment}` : ""}`;
   });
-  add(`${J}APIResponse response = request.fetch(url, RequestOptions.create()`, ...optionLines);
+  add(`${J}APIResponse response = send(request, url, RequestOptions.create()`, ...optionLines);
   if (opts.assertResponseTime) add(`${J}long elapsedMs = (System.nanoTime() - start) / 1_000_000;`);
   add("");
 
   if (opts.logging) {
     add(
       `${J}// Log the request and the response (secret header values are not printed)`,
-      `${J}System.out.println(${javaString(`${m.method} ${m.baseUrl}${m.endpoint}`)});`
+      `${J}System.out.println(${javaString(loggedRequest(m))});`
     );
     for (const [name, value] of headers)
-      add(
-        `${J}System.out.println(${javaString(`${name}: ${isSecretHeader(name) || hasSecret(value) ? "****" : valText(value)}`)});`
-      );
+      add(`${J}System.out.println(${javaString(loggedHeader(name, value))});`);
     add(
       `${J}System.out.println("Status: " + response.status());`,
       `${J}System.out.println("Response: " + response.text());`,
@@ -235,6 +249,7 @@ export function emit(
       "com.microsoft.playwright.APIRequestContext",
       "com.microsoft.playwright.APIResponse",
       "com.microsoft.playwright.Playwright",
+      "com.microsoft.playwright.PlaywrightException",
       "com.microsoft.playwright.options.RequestOptions",
       "java.util.Collections",
     ]),
@@ -292,6 +307,8 @@ export function emit(
     "    }",
     "",
     body,
+    "",
+    ...SEND_HELPER,
     ...(needs.enc ? ["", ...ENC_HELPER] : []),
     ...(testSecrets(tests).length ? ["", ...JAVA_ENV_HELPER] : []),
     "}",

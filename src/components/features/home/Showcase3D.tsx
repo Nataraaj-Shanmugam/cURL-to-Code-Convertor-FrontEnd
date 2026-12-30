@@ -40,7 +40,7 @@ const POINTS = [
   },
   {
     title: "One-click download",
-    text: "Download All saves every file at once. A Java project comes as one .zip, ready for mvn test or gradle test.",
+    text: "Download All saves every file at once. A whole project comes as one .zip, ready for mvn test or gradle test, npx playwright test, or pytest.",
   },
 ] as const;
 

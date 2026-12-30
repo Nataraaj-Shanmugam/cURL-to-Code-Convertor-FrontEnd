@@ -78,7 +78,6 @@ describe("generate config contract (QR-3)", () => {
         "assertionRequired",
         "dataFormat",
         "generatePom",
-        "includeRetry",
         "loggingRequired",
         "maxResponseTimeMs",
         "methodName",

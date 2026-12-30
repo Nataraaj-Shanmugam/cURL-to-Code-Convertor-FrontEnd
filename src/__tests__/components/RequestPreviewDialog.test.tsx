@@ -15,6 +15,19 @@ async function openCurl(parsed: ParsedCurl) {
 }
 
 describe('RequestPreviewDialog: request matches the real request', () => {
+  it('shows the files of an upload in the body and in the reconstructed cURL', async () => {
+    await openCurl({
+      method: 'POST',
+      base_url: 'https://api.example.com',
+      endpoint: '/upload',
+      form_files: { file: 'document.pdf' },
+      form_file_types: { file: 'application/pdf' },
+    });
+    expect(pageText()).toContain("-F 'file=@document.pdf;type=application/pdf'");
+    await user.click(screen.getByRole('button', { name: 'Request Body' }));
+    expect(pageText()).toContain('"file": "@document.pdf"');
+  });
+
   it('shows the mask, not its percent-encoding, in the reconstructed cURL (QU-16)', async () => {
     await openCurl({
       method: 'GET',

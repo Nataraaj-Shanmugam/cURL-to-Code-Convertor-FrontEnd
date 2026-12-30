@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Suspense, lazy } from "react";
 import { Terminal, ArrowRight, Clock } from "lucide-react";
 import EditorShell from "@/components/layout/EditorShell";
+import { clearPlaygroundDraft } from "@/lib/utils/playgroundDraft";
 import { useUnsavedChangesGuard } from "@/lib/hooks/useUnsavedChangesGuard";
 import UnsavedChangesDialog from "@/components/features/curl/UnsavedChangesDialog";
 import { loadPreviewOpen, savePreviewOpen } from "@/lib/codegen/previewSettings";
@@ -109,6 +110,7 @@ export default function EditorPage() {
 
   const handleClearSaved = () => {
     clearEditorRestore();
+    clearPlaygroundDraft();
     setSavedCopy("cleared");
   };
 

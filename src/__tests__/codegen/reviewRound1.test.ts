@@ -17,7 +17,6 @@ const BASE: CodeGenerationConfig = {
   loggingRequired: true,
   needPojo: false,
   useFluentApi: false,
-  includeRetry: false,
   assertResponseTime: false,
   generatePom: false,
 };

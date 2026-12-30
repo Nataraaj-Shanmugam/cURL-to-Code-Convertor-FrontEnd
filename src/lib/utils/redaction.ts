@@ -21,6 +21,7 @@
  * The name test is a substring match, so it over-redacts on purpose (`author`, `monkey`, ...).
  * A masked harmless value costs the user one click; a leaked credential costs much more.
  */
+import { findCommands } from "@/lib/curl/commands";
 import type { ParsedCurl } from "@/types/curl";
 
 /** Stored in place of a secret. Persisted/attached data uses this, so restored fields can be detected. */
@@ -345,8 +346,10 @@ export function redactUrlString(text: string, opts: RedactOptions = {}): string 
     .replace(
       /([?&#])([^=&#\s'"]+)=((?:[^&#\s'"^]|\^(?![&"]))*)/g,
       (m, sep: string, name: string, val: string) => {
-        if (!val || !isSecretName(safeDecode(name))) return m;
-        return `${sep}${name}=${sub(val)}`;
+        if (!val) return m;
+        if (isSecretName(safeDecode(name))) return `${sep}${name}=${sub(val)}`;
+        // An address inside the address: ?next=https%3A%2F%2Fx.io%2F%3Ftoken%3D...
+        return /%3A%2F%2F/i.test(val) ? `${sep}${name}=${redactEncodedValue(val, opts)}` : m;
       }
     );
   return scrubTokens(out, sub);
@@ -388,6 +391,23 @@ export function redactHeaderValue(name: string, value: unknown, opts: RedactOpti
   return redactUrlString(value, opts);
 }
 
+/** A value of a harmless name that is a document or an address of its own: JSON, XML or a URL. */
+function redactNestedValue(text: string, opts: RedactOptions): string {
+  if (/^\s*[{[<]/.test(text)) return redactBodyString(text, opts);
+  return text.includes("://") ? redactUrlString(text, opts) : text;
+}
+
+/** redactNestedValue for a percent-encoded value; one without a secret is returned as it is. */
+function redactEncodedValue(value: string, opts: RedactOptions): string {
+  const text = safeDecode(value);
+  const next = redactNestedValue(text, opts);
+  if (next === text) return value;
+  // Keep a value typed without encoding (-d 'payload={"a":1}') readable, and the placeholder findable.
+  if (text === value) return next;
+  const placeholder = opts.placeholder ?? REDACTED_PLACEHOLDER;
+  return next.split(placeholder).map(encodeURIComponent).join(placeholder);
+}
+
 function redactFormEncoded(body: string, opts: RedactOptions): string {
   const sub = makeSub(opts);
   return body
@@ -397,8 +417,8 @@ function redactFormEncoded(body: string, opts: RedactOptions): string {
       if (eq < 0) return pair;
       const name = pair.slice(0, eq);
       const val = pair.slice(eq + 1);
-      if (!name.trim() || !val || val.startsWith("@") || !isSecretName(safeDecode(name.trim())))
-        return pair;
+      if (!name.trim() || !val || val.startsWith("@")) return pair;
+      if (!isSecretName(safeDecode(name.trim()))) return `${name}=${redactEncodedValue(val, opts)}`;
       return `${name}=${sub(val)}`;
     })
     .join("&");
@@ -442,6 +462,12 @@ function redactJsonValue(value: unknown, sub: Sub, opts: RedactOptions, depth = 
 /** A request body held as a string: JSON, url-encoded form, or anything else. */
 export function redactBodyString(body: string, opts: RedactOptions = {}): string {
   return redactBodyStringAt(body, opts, 0);
+}
+
+/** Whether a body, or one value of it, holds a secret; also as YAML lines (`password: x`). */
+export function holdsSecret(text: string): boolean {
+  if (redactBodyString(text) !== text) return true;
+  return [...text.matchAll(/^[ \t-]*["']?([\w.-]+)["']?[ \t]*:[ \t]+\S/gm)].some((m) => isSecretName(m[1]!));
 }
 
 function redactBodyStringAt(body: string, opts: RedactOptions, depth: number): string {
@@ -591,14 +617,16 @@ function redactSecretContainers(
 }
 
 const ARG_START = String.raw`(?:^|[\s;&|])`;
-const QUOTED_OR_BARE = String.raw`(?:'([^']*)'|"((?:[^"\\]|\\.)*)"|((?!\^)(?:[^\s'"\\]|\\.)+))`;
+/** The $ of $'...', bash's quotes with escapes, which goes with what stands before the value. */
+const ANSI_MARK = String.raw`(?:\$(?='))?`;
+const QUOTED_OR_BARE = String.raw`(?:'((?<=\$')(?:[^'\\]|\\.)*|(?<!\$')[^']*)'|"((?:[^"\\]|\\.)*)"|((?!\^)(?:[^\s'"\\]|\\.)+))`;
 /**
  * A text that runs into a line break or another flag (`-H 'A: b -H 'X-Api-Key: k'`) is a quote the user never
  * closed, not one argument: the "closing" quote is the next argument's opening one.
  */
 const ARG_RUN_ON = String.raw`\r?\n|\s-{1,2}[A-Za-z]`;
 const ARG_END = String.raw`(?=[ \t]|\r?\n|$)`;
-const QUOTED_HEADER = String.raw`(?:'((?:(?!${ARG_RUN_ON})[^'])*|[^'\r\n]*(?='${ARG_END}))'|"((?:(?!${ARG_RUN_ON})(?:[^"\\]|\\.))*|(?:[^"\\\r\n]|\\.)*(?="${ARG_END}))")`;
+const QUOTED_HEADER = String.raw`(?:'((?<=\$')(?:[^'\\\r\n]|\\.)*(?=')|(?:(?!${ARG_RUN_ON})[^'])*|[^'\r\n]*(?='${ARG_END}))'|"((?:(?!${ARG_RUN_ON})(?:[^"\\]|\\.))*|(?:[^"\\\r\n]|\\.)*(?="${ARG_END}))")`;
 
 /** Re-emits a matched shell argument with `inner` swapped in, keeping its original quoting. */
 function rebuildArg(
@@ -876,7 +904,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
 
   // curl -b / --cookie (short form may be attached: -bsid=x)
   out = out.replace(
-    new RegExp(`(${ARG_START}(?:-b(?:\\s+|=)?|--cookie(?:\\s+|=)))${QUOTED_OR_BARE}`, "g"),
+    new RegExp(`(${ARG_START}(?:-b(?:\\s+|=)?|--cookie(?:\\s+|=))${ANSI_MARK})${QUOTED_OR_BARE}`, "g"),
     (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
       const inner = single ?? double ?? bare ?? "";
       if (!inner.includes("=")) return m; // a cookie jar file name
@@ -886,7 +914,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
 
   // curl -x / --proxy `user:pass@host` (curl takes it with or without a scheme)
   out = out.replace(
-    new RegExp(`(${ARG_START}(?:-x(?:\\s+|=)?|--proxy(?:\\s+|=)))${QUOTED_OR_BARE}`, "g"),
+    new RegExp(`(${ARG_START}(?:-x(?:\\s+|=)?|--proxy(?:\\s+|=))${ANSI_MARK})${QUOTED_OR_BARE}`, "g"),
     (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
       const inner = single ?? double ?? bare ?? "";
       const next = redactProxyString(inner, opts);
@@ -897,7 +925,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // curl -u / --user / --proxy-user (short forms may be attached: -ubob:pw)
   out = out.replace(
     new RegExp(
-      `(${ARG_START}(?:-[uU](?:\\s+|=)?|--user(?:\\s+|=)|--proxy-user(?:\\s+|=)))${QUOTED_OR_BARE}`,
+      `(${ARG_START}(?:-[uU](?:\\s+|=)?|--user(?:\\s+|=)|--proxy-user(?:\\s+|=))${ANSI_MARK})${QUOTED_OR_BARE}`,
       "g"
     ),
     (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
@@ -915,7 +943,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // curl --oauth2-bearer / --pass / --proxy-pass
   out = out.replace(
     new RegExp(
-      `(${ARG_START}(?:--oauth2-bearer|--pass|--proxy-pass)(?:\\s+|=))${QUOTED_OR_BARE}`,
+      `(${ARG_START}(?:--oauth2-bearer|--pass|--proxy-pass)(?:\\s+|=)${ANSI_MARK})${QUOTED_OR_BARE}`,
       "g"
     ),
     (_m: string, prefix: string, single?: string, double?: string, bare?: string) =>
@@ -925,7 +953,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // curl -E / --cert / --proxy-cert `file:password` (-E may be attached; `-ErrorAction` has no colon)
   out = out.replace(
     new RegExp(
-      `(${ARG_START}(?:-E(?:\\s+|=)?|--cert(?:\\s+|=)|--proxy-cert(?:\\s+|=)))${QUOTED_OR_BARE}`,
+      `(${ARG_START}(?:-E(?:\\s+|=)?|--cert(?:\\s+|=)|--proxy-cert(?:\\s+|=))${ANSI_MARK})${QUOTED_OR_BARE}`,
       "g"
     ),
     (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
@@ -937,7 +965,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
 
   // curl --url-query `name=value` / --variable `name=value`
   out = out.replace(
-    new RegExp(`(${ARG_START}(--url-query|--variable)(?:\\s+|=))${QUOTED_OR_BARE}`, "g"),
+    new RegExp(`(${ARG_START}(--url-query|--variable)(?:\\s+|=)${ANSI_MARK})${QUOTED_OR_BARE}`, "g"),
     (m: string, prefix: string, flag: string, single?: string, double?: string, bare?: string) => {
       const inner = single ?? double ?? bare ?? "";
       const next =
@@ -950,7 +978,7 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   // literal pairs below)
   out = out.replace(
     new RegExp(
-      `(${ARG_START}(?:-d|--data|--data-raw|--data-binary|--data-ascii|--data-urlencode|--json|-F|--form|--form-string)(?:\\s+|=))${QUOTED_OR_BARE}`,
+      `(${ARG_START}(?:-d|--data|--data-raw|--data-binary|--data-ascii|--data-urlencode|--json|-F|--form|--form-string)(?:\\s+|=)${ANSI_MARK})${QUOTED_OR_BARE}`,
       "g"
     ),
     (m: string, prefix: string, single?: string, double?: string, bare?: string) => {
@@ -1059,9 +1087,79 @@ export function redactText(text: string, opts: RedactOptions = {}): string {
   return redactUrlString(out, opts);
 }
 
-/** Redacts a raw cURL command. */
+/** The value of an assignment: one quoted string, or a bare word with quoted pieces that hold no space (ab'cd'ef). */
+const PIECE = String.raw`(?:\\.|\^(?!["&])|[^\s"'\\;&|)^]|'[^'\s]*'|"[^"\s]*")`;
+const VALUE = String.raw`(?:\$'(?:\\.|[^'\\])*'|'[^']*'(?:\\''[^']*')*|"(?:\\.|[^"\\])*")${PIECE}*|${PIECE}+|["'][^\n]*`;
+/** TOKEN=abc, TOKEN+=abc, and PowerShell's $token = "abc". */
+const ASSIGNED = String.raw`(?:([A-Za-z_]\w*)\+?=|\$(?:\w+:)?([A-Za-z_]\w*)[ \t]*=[ \t]*(?=["']))(${VALUE})`;
+/** Before a command: anywhere outside quotes (docker run --env=TOKEN=abc). Quoted text is matched to be stepped over. */
+const LEAD_ASSIGNMENT = new RegExp(
+  String.raw`(?<=^|[\s;&|(=\]])${ASSIGNED}|((?<!\w)'[^'\n]*'|"(?:\\.|[^"\\\n])*")`,
+  "g"
+);
+/** The same in or after a command's arguments, whose quoted values can have several lines. */
+const LATER_ASSIGNMENT = new RegExp(
+  String.raw`(?<=^|[\s;&|\]])${ASSIGNED}|('[^']*'|"(?:\\.|[^"\\])*")`,
+  "g"
+);
+/** ${TOKEN:-abc}, and ConvertTo-SecureString "abc". */
+const DEFAULT_VALUE = /(\$\{([A-Za-z_]\w*):?[-=])([^}\n$]+)(?=\})/g;
+const SECURE_STRING = /(ConvertTo-SecureString\s+(?:-String\s+)?(["']))([^"'\n]+)(?=\2)/gi;
+/** A value taken from somewhere else: $TOKEN, "${TOKEN}", $(command), `command`, $env:TOKEN. */
+const VARIABLE = /^"?(?:`|\$(?:\w+(?::\w+)?"?$|\{[^}]*\}"?$|\())/;
+
+/** Secrets assigned to a name: in what stands before a command, or in the lines of a script after it. */
+function redactAssignments(text: string, opts: RedactOptions, later = false): string {
+  const sub = makeSub(opts);
+  const marks = [opts.placeholder ?? REDACTED_PLACEHOLDER, REDACTED_PLACEHOLDER];
+  /** The value redacted, in the quotes it has; as it is when it holds no secret of its own. */
+  const redact = (name: string, value: string): string => {
+    const bare = value.replace(/["']/g, "");
+    if (!isSecretName(name) || VARIABLE.test(value) || marks.includes(bare)) return value;
+    if (marks.some((mark) => value.includes(mark)) && /\s/.test(value)) return value;
+    const quoted = /^(\$?(["']))([\s\S]*)\2$/.exec(value);
+    return quoted && !quoted[3]!.includes(quoted[2]!)
+      ? `${quoted[1]}${sub(quoted[3]!)}${quoted[2]}`
+      : sub(bare);
+  };
+  const assignment = (m: string, name?: string, psName?: string, value?: string): string => {
+    // -F key=@cert.pem names a file.
+    if (value !== undefined && later && /^["']?[@<]/.test(value)) return m;
+    if (value !== undefined)
+      return m.slice(0, m.length - value.length) + redact((name ?? psName)!, value);
+    if (later) return m;
+    // sh -c 'TOKEN=abc curl ...' holds lines of a script, docker run -e 'TOKEN=abc' one assignment.
+    const inner = m.slice(1, -1);
+    if (/\bcurl\s/.test(inner)) return m[0] + redactAssignments(inner, opts) + m[0];
+    const own = /^([A-Za-z_]\w*)=([\s\S]+)$/.exec(inner);
+    return own ? `${m[0]}${own[1]}=${redact(own[1]!, own[2]!)}${m[0]}` : m;
+  };
+  return text
+    .replace(DEFAULT_VALUE, (_m, before: string, name: string, value: string) => before + redact(name, value))
+    .replace(SECURE_STRING, (_m, before: string, _quote, value: string) => before + sub(value))
+    .replace(later ? LATER_ASSIGNMENT : LEAD_ASSIGNMENT, assignment);
+}
+
+/** Redacts a raw cURL command, or a text with several and lines of a script between them. */
 export function redactCurlString(curl: string, opts: RedactOptions = {}): string {
-  return redactText(curl, opts);
+  // By pattern first: what follows only adds to it. Known values last: "Bearer $token" makes $token one, and
+  // without its name $token = "abc" would stay.
+  const { knownSecrets, ...patterns } = opts;
+  const redacted = redactAroundCommands(redactText(curl, patterns), patterns);
+  return knownSecrets?.length ? redactText(redacted, opts) : redacted;
+}
+
+function redactAroundCommands(text: string, opts: RedactOptions): string {
+  const pieces = findCommands(text);
+  if (!pieces.length) return /^\s*[-"'^]/.test(text) ? text : redactAssignments(text, opts);
+  let out = "";
+  let done = 0;
+  pieces.forEach(({ args, end }, i) => {
+    out += redactAssignments(text.slice(done, args), opts);
+    done = end ?? pieces[i + 1]?.start ?? text.length;
+    out += redactAssignments(text.slice(args, done), opts, true);
+  });
+  return out + redactAssignments(text.slice(done), opts);
 }
 
 // ── parsed requests ──────────────────────────────────────────────────────────
@@ -1078,11 +1176,13 @@ const CONFIG_SECTIONS = new Set([
   "mail_config",
 ]);
 
-function redactKeyedRecord(value: unknown, sub: Sub): unknown {
+function redactKeyedRecord(value: unknown, sub: Sub, opts: RedactOptions): unknown {
   if (!isPlainObject(value)) return clone(value);
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value))
-    out[k] = isSecretName(k) ? mapLeaves(v, sub) : clone(v);
+  for (const [k, v] of Object.entries(value)) {
+    if (isSecretName(k)) out[k] = mapLeaves(v, sub);
+    else out[k] = typeof v === "string" ? redactNestedValue(v, opts) : clone(v);
+  }
   return out;
 }
 
@@ -1223,7 +1323,7 @@ function redactSectionByName(key: string, value: unknown, opts: RedactOptions): 
       out[name] = isSecretCookie(name, v) ? mapLeaves(v, sub) : clone(v);
     return out;
   }
-  if (key === "query_params" || key === "form_data") return redactKeyedRecord(value, sub);
+  if (key === "query_params" || key === "form_data") return redactKeyedRecord(value, sub, opts);
   if (key === "data" || key === "raw_data" || key === "data_raw") {
     if (typeof value === "string") return redactBodyString(value, opts);
     return redactJsonValue(value, sub, opts);
@@ -1474,14 +1574,22 @@ export function countRedactions(value: unknown): number {
 }
 
 /** Backend bookkeeping fields: copies of the body, never shown or edited, so they never need re-entry. */
-export const INTERNAL_FIELDS: readonly string[] = ["data_raw", "data_type"];
+export const INTERNAL_FIELDS: readonly string[] = ["data_raw", "data_type", "form_data_literal", "data_binary_files"];
 
 /** Redactions in the fields the user can see and edit (internal copies of the body are not counted). */
 export function countVisibleRedactions(parsed: unknown): number {
   if (!isPlainObject(parsed)) return countRedactions(parsed);
-  return Object.entries(parsed).reduce<number>(
-    (n, [key, value]) => (INTERNAL_FIELDS.includes(key) ? n : n + countRedactions(value)),
-    0
+  return visibleFields(parsed).reduce<number>((n, [, value]) => n + countRedactions(value), 0);
+}
+
+/**
+ * The top-level fields the editor offers for editing. The parser's notes are read only, and the whole URL is not a
+ * row where its parts are there (it is rebuilt from them), so neither can be entered again.
+ */
+export function visibleFields(parsed: Record<string, unknown>): Array<[string, unknown]> {
+  const hasParts = !!parsed.base_url && !!parsed.endpoint;
+  return Object.entries(parsed).filter(
+    ([key]) => !INTERNAL_FIELDS.includes(key) && key !== "warnings" && !(key === "url" && hasParts)
   );
 }
 

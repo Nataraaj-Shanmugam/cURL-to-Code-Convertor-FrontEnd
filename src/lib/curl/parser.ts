@@ -7,16 +7,23 @@
  * - Blank query values are kept: `?a=&b` gives a: "" and b: "" (B6).
  * - Headers match case-insensitively. Repeated list headers such as Accept are combined; for other
  *   headers the last value wins (B7). `-H 'X:'` removes header X and `-H 'X;'` sends it empty, as curl does.
+ * - `--form-string f=v` is a text field, whatever its value starts with (3.0 dropped it).
  * - `-F 'f=v;type=...'` keeps the type for text fields, `-F 'f=<file'` and `-d @-` give placeholders (B8).
  * - A URL with no scheme defaults to http:// with a warning; a second URL and `-H @file` are warned about;
  *   unsupported-flag warnings keep their order.
  */
 import { powershellWebRequestArgs } from "@/lib/curl/powershell";
-import { tokenizeCurl } from "@/lib/curl/tokenizer";
+import { extractPathParameters } from "@/lib/curl/pathParams";
+import { commandText, firstWord } from "@/lib/curl/commands";
+import { describeUnclosedQuote } from "@/lib/curl/unclosedQuote";
+import { TokenizeError, tokenizeCurl } from "@/lib/curl/tokenizer";
+import { FORM_MODIFIERS, readFormWord } from "@/lib/curl/formField";
 import { parseQuery, putKey, quote, splitUrl, splitUserinfo, unquote } from "@/lib/curl/url";
 import type { ParsedCurl } from "@/types/curl";
 
-export type CurlParseErrorCode = "EMPTY_COMMAND" | "TOKENIZATION_ERROR" | "MISSING_URL" | "INVALID_URL" | "PARSER_ERROR";
+export { extractPathParameters };
+
+export type CurlParseErrorCode = "EMPTY_COMMAND" | "NOT_CURL" | "TOKENIZATION_ERROR" | "MISSING_URL" | "INVALID_URL" | "PARSER_ERROR";
 
 export class CurlParseError extends Error {
   readonly code: CurlParseErrorCode;
@@ -34,7 +41,6 @@ type Section = Record<string, unknown>;
 
 const SHORT_WITH_VALUE = new Set("AbcCdDeEFHKmoPQrtTuUwxXyYz");
 const SHORT_BOOLEAN = new Set("0123456aBfgGiIjJklLMnNOpqRsSvVZ#:");
-const FORM_MODIFIERS = /;(?=(?:type|filename|headers|encoder)=)/;
 const UNSUPPORTED_WITH_VALUE = new Set([
   "-C", "--continue-at", "-D", "--dump-header", "-K", "--config", "-P", "--ftp-port",
   "-Q", "--quote", "-r", "--range", "-t", "--telnet-option", "-T", "--upload-file",
@@ -44,7 +50,7 @@ const UNSUPPORTED_WITH_VALUE = new Set([
   "--retry-max-time", "--keepalive-time", "--expect100-timeout", "--request-target",
   "--ciphers", "--pinnedpubkey", "--output-dir", "--trace", "--trace-ascii", "--stderr",
   "--proxy-cacert", "--proxy-cert", "--proxy-key", "--hostpubmd5", "--pubkey", "--krb",
-  "--form-string", "--variable", "--url-query", "--happy-eyeballs-timeout-ms",
+  "--variable", "--url-query", "--happy-eyeballs-timeout-ms",
 ]);
 /** Headers whose repeated values combine into one comma-separated list (RFC 9110 5.3). */
 const LIST_HEADERS = new Set([
@@ -103,20 +109,6 @@ export function detectContentType(data: string, headers: Record<string, string>)
   if (stripped.startsWith("{") || stripped.startsWith("[")) return "application/json";
   if (data.includes("=") && data.includes("&")) return "application/x-www-form-urlencoded";
   return null;
-}
-
-// A :param fills a whole segment; a colon inside one (/models/gemini:generateContent, urn:li:person) is literal.
-const PATH_PARAM_PATTERNS = [/\{([^}]+)\}/g, /(?<=\/):([a-zA-Z_][a-zA-Z0-9_]*)(?=\/|$)/g, /<([^>]+)>/g];
-
-/** Finds {param}, :param and <param> path parameters; the template writes them all as {param}. */
-export function extractPathParameters(path: string): { template: string; params: string[] } {
-  const params = new Set<string>();
-  let template = path;
-  for (const pattern of PATH_PARAM_PATTERNS) {
-    for (const m of path.matchAll(pattern)) params.add(m[1]!);
-    template = template.replace(pattern, (_m, name: string) => `{${name}}`);
-  }
-  return { template, params: [...params] };
 }
 
 /** Case-insensitive header list that keeps the first spelling of each name. */
@@ -227,7 +219,9 @@ function tokenize(cmd: string): { args: string[]; ignored: string[] } {
     if (ps) return ps;
     return { args: tokenizeCurl(cmd), ignored: [] };
   } catch (error) {
-    throw new CurlParseError("TOKENIZATION_ERROR", "Failed to tokenize cURL command", [
+    const message =
+      error instanceof TokenizeError ? describeUnclosedQuote(cmd) : "The cURL command could not be read";
+    throw new CurlParseError("TOKENIZATION_ERROR", message, [
       `Error: ${error instanceof Error ? error.message : String(error)}`,
       "Check for unmatched quotes or invalid escape sequences",
     ]);
@@ -235,9 +229,20 @@ function tokenize(cmd: string): { args: string[]; ignored: string[] } {
 }
 
 function parse(command: string): ParsedCurl {
-  const cmd = command.trim();
-  if (!cmd) {
+  const text = command.trim();
+  if (!text) {
     throw new CurlParseError("EMPTY_COMMAND", "The cURL command is empty", ["Please provide a valid cURL command"]);
+  }
+  const cmd = commandText(text);
+  if (cmd === null) {
+    const word = firstWord(text);
+    throw new CurlParseError(
+      "NOT_CURL",
+      word && word.toLowerCase() !== "curl"
+        ? `This starts with "${word}", not curl. Paste a command that starts with curl.`
+        : "This is not a cURL command. Paste a command that starts with curl.",
+      ["Commands of other programs, such as wget or httpie, are not read"]
+    );
   }
   const { args, ignored } = tokenize(cmd);
 
@@ -245,6 +250,7 @@ function parse(command: string): ParsedCurl {
   const headers = new HeaderMap();
   const formData: Record<string, string> = {};
   const formDataTypes: Record<string, string> = {};
+  const formLiterals = new Set<string>();
   const formFiles: Record<string, string> = {};
   const formFileTypes: Record<string, string> = {};
   const cookies: Record<string, string> = {};
@@ -253,6 +259,8 @@ function parse(command: string): ParsedCurl {
   const ignoredFlags: string[] = [...ignored];
   const dataParts: string[] = [];
   const dataFiles: string[] = [];
+  /** Files sent byte for byte (--data-binary, --json); -d leaves out their line breaks. */
+  const binaryFiles: string[] = [];
   const urlEncodedParts: string[] = [];
   const positionals: string[] = [];
   const extraUrls: string[] = [];
@@ -323,6 +331,7 @@ function parse(command: string): ParsedCurl {
             }
             result.data_file = filename;
             dataFiles.push(filename);
+            if (arg === "--data-binary") binaryFiles.push(filename);
             dataParts.push(`[File contents: ${filename}]`);
           } else dataParts.push(data);
         });
@@ -333,6 +342,21 @@ function parse(command: string): ParsedCurl {
       case "-F":
       case "--form":
         valued((entry) => addFormEntry(entry));
+        continue;
+      case "--form-string":
+        // The value is sent as typed: a leading @ or < and a ;type= mean nothing here.
+        valued((entry) => {
+          const eq = entry.indexOf("=");
+          if (eq < 0) {
+            warnings.push(`Invalid form entry format: ${entry}`);
+            return;
+          }
+          const key = entry.slice(0, eq);
+          warnRepeated(formData, key);
+          putKey(formData, key, entry.slice(eq + 1));
+          delete formDataTypes[key];
+          formLiterals.add(key);
+        });
         continue;
       case "-b":
       case "--cookie":
@@ -350,6 +374,7 @@ function parse(command: string): ParsedCurl {
         valued((data) => {
           if (data.startsWith("@")) {
             result.data_file = data.slice(1);
+            binaryFiles.push(data.slice(1));
             dataParts.push(`[File contents: ${data.slice(1)}]`);
           } else dataParts.push(data);
           jsonFlag = true;
@@ -559,6 +584,13 @@ function parse(command: string): ParsedCurl {
     headers.set(key, value, lower === "cookie" || LIST_HEADERS.has(lower));
   }
 
+  /** One value is kept per name (a list of files under one name is not supported), so say what is lost. */
+  function warnRepeated(fields: object, key: string, several = false): void {
+    if (!several && !Object.prototype.hasOwnProperty.call(fields, key)) return;
+    const text = `The form field '${key}' is given more than once: only the last one is kept. Add the others to the test yourself.`;
+    if (!warnings.includes(text)) warnings.push(text);
+  }
+
   function addFormEntry(entry: string): void {
     const eq = entry.indexOf("=");
     if (eq < 0) {
@@ -568,22 +600,39 @@ function parse(command: string): ParsedCurl {
     const key = entry.slice(0, eq).trim();
     const val = entry.slice(eq + 1).trim();
     const isFile = val.startsWith("@");
-    const [first = "", ...modifiers] = (isFile ? val.slice(1) : val).split(FORM_MODIFIERS);
+    const fromFile = val.startsWith("<");
+    const { word, rest, quoted } = readFormWord(isFile || fromFile ? val.slice(1).trimStart() : val);
+    // `@a.png,b.png` is two files under one name; a name with a comma in it is quoted.
+    const files = isFile && !quoted ? word.split(",").map((f) => f.trim()) : [word];
+    const first = files[files.length - 1]!;
+    const [ignored = "", ...modifiers] = rest.split(FORM_MODIFIERS);
+    if (ignored.replace(/;/g, "").trim())
+      warnings.push(
+        `The form field '${key}' ends at its first ";", as in curl. Use --form-string to send the whole text.`
+      );
     let type: string | null = null;
     for (const mod of modifiers) {
       const at = mod.indexOf("=");
       const name = (at < 0 ? mod : mod.slice(0, at)).trim().toLowerCase();
       const modValue = at < 0 ? "" : mod.slice(at + 1).trim();
       if (name === "type" && modValue) type = modValue;
+      else if (modValue) warnings.push(`;${name}= on the form field '${key}' is not kept.`);
     }
     if (isFile) {
+      warnRepeated(formFiles, key, files.length > 1);
       putKey(formFiles, key, first);
       if (type) putKey(formFileTypes, key, type);
+      else delete formFileTypes[key];
       return;
     }
     // `-F 'f=<file'` sends the file's text as a plain field.
-    putKey(formData, key, first.startsWith("<") ? `[File contents: ${first.slice(1)}]` : first);
+    warnRepeated(formData, key);
+    putKey(formData, key, fromFile ? `[File contents: ${first}]` : first);
     if (type) putKey(formDataTypes, key, type);
+    else delete formDataTypes[key];
+    // -F 'f="@me"' is the text @me.
+    if (quoted && /^[@<]/.test(first) && !fromFile) formLiterals.add(key);
+    else formLiterals.delete(key);
   }
 
   // ============ URL ============
@@ -646,10 +695,12 @@ function parse(command: string): ParsedCurl {
   if (cookieHeader !== undefined && splitCookies(cookieHeader, cookies)) headers.delete("cookie");
 
   const headerRecord = headers.toRecord();
+  // The "[File contents: x]" that holds a file's place is not a JSON list.
+  const typedData = dataFiles.length ? (data ?? "").replace(/\[File contents: [^\]\n]+\]/g, "x") : (data ?? "");
   if (data) {
     let detected: string | null;
     if (fileOnlyBody) detected = fileBodyType === "json" && !hasContentType(headerRecord) ? "application/json" : null;
-    else detected = detectContentType(data, headerRecord);
+    else detected = detectContentType(typedData, headerRecord);
     if (detected) headers.set("Content-Type", detected, false);
   }
   if (hasForm && !headers.has("content-type")) headers.set("Content-Type", "multipart/form-data", false);
@@ -690,7 +741,7 @@ function parse(command: string): ParsedCurl {
 
   if (data && fileOnlyBody) result.data_type = fileBodyType;
   else if (data) {
-    const stripped = data.trim();
+    const stripped = typedData.trim();
     if (stripped.startsWith("{") || stripped.startsWith("[")) result.data_type = "json";
     else if (stripped.includes("&") || stripped.includes("=")) result.data_type = "form-urlencoded";
     else result.data_type = "raw";
@@ -704,8 +755,10 @@ function parse(command: string): ParsedCurl {
   if (data !== null) out.data = data;
   for (const [key, value] of [
     ["data_raw", result.data_raw],
+    ["data_binary_files", binaryFiles],
     ["form_data", formData],
     ["form_data_types", formDataTypes],
+    ["form_data_literal", [...formLiterals]],
     ["form_files", formFiles],
     ["form_file_types", formFileTypes],
     ["cookies", cookies],

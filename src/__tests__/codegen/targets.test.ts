@@ -183,6 +183,8 @@ describe("Java · HttpClient", () => {
   });
 
   it("warns about digest auth and reads bodies from files and multipart parts", async () => {
+    const odd = await emit("java-httpclient", "curl 'https://a.io/a|b/[c]/100%/%20?q=x|y'");
+    expect(odd.code).toContain('"https://a.io/a%7Cb/%5Bc%5D/100%25/%20?q=x%7Cy"');
     const digest = await emit("java-httpclient", "curl --digest -u a:b https://a.io");
     expect(digest.warnings.join(" ")).toMatch(/digest/);
     const file = await emit("java-httpclient", "curl https://a.io -d @body.json");
@@ -204,14 +206,21 @@ describe("Playwright · TypeScript", () => {
       "playwright-ts",
       `curl https://a.io/users/{userId} -H 'X-A: 1' -d '{"n":1,"ok":true,"tags":["a"]}'`
     );
-    expect(r.code).toContain('import { test, expect } from "@playwright/test";');
+    expect(r.code).toContain(
+      'import { test, expect, type APIRequestContext, type APIResponse } from "@playwright/test";'
+    );
     expect(r.code).toContain('test.describe("UserApiTest", () => {');
     expect(r.code).toContain("async ({ request }) =>");
     expect(r.code).toContain('const userId = "userIdValue";');
     expect(r.code).toContain("`https://a.io/users/${userId}`");
     expect(r.code).toContain("data: {");
     expect(r.code).toContain("maxRedirects: 0");
-    expect(r.files.map((f) => f.name)).toEqual(["user-api-test.spec.ts", "package.json"]);
+    expect(r.files.map((f) => f.name)).toEqual([
+      "user-api-test.spec.ts",
+      "package.json",
+      "playwright.config.ts",
+      "hide-secrets.ts",
+    ]);
     expect(JSON.parse(r.file("package.json")!).devDependencies["@playwright/test"]).toMatch(
       /^\^1\./
     );
@@ -238,7 +247,7 @@ describe("Playwright · TypeScript", () => {
     expect(r.code).toMatch(
       /newContext\(\{ proxy: [^\n]*\n\n {4}try \{\n[\s\S]*toBeLessThan\(2000\);\n {4}\} finally \{\n {6}await request\.dispose\(\);\n {4}\}\n {2}\}\);/
     );
-    expect(r.code).toContain("      const response = await request.fetch(");
+    expect(r.code).toContain("      const response = await send(request, ");
     expect(r.code).toContain("new URLSearchParams([");
     expect(r.code).toContain('readFileSync("x.bin")');
     expect(r.code).toContain("ignoreHTTPSErrors: true");
@@ -364,6 +373,48 @@ describe("Playwright · Java", () => {
   });
 });
 
+// What the reports hold is proved by running the projects against dead hosts (scripts/targets/leaks.ts, in CI).
+describe("a request that gets no answer", () => {
+  const curls = [`curl https://a.io/x -H 'Authorization: Bearer ${TOKEN}'`, "curl https://a.io/y"];
+
+  it("fails with the reason only in Playwright TypeScript, and its raw error is cut first", async () => {
+    const r = await emit("playwright-ts", curls);
+    expect(r.code.match(/request\.fetch\(/g)).toHaveLength(1);
+    expect(r.code.match(/await send\(request, /g)).toHaveLength(2);
+    expect(r.code).toContain('.split("Call log:")[0]');
+    // The reporter that cleans the errors has to run before any other.
+    expect(r.file("playwright.config.ts")).toMatch(/reporter: \[\["\.\/hide-secrets\.ts"\], /);
+    expect(r.file("hide-secrets.ts")).toContain("onStepEnd");
+  });
+
+  it.each(["testng", "junit5"] as const)(
+    "fails with the reason only in Playwright Java (%s)",
+    async (framework) => {
+      const r = await emit("playwright-java", curls, { framework });
+      expect(r.code.match(/request\.fetch\(/g)).toHaveLength(1);
+      expect(r.code.match(/APIResponse response = send\(request, url, /g)).toHaveLength(2);
+      expect(r.code).toContain("import com.microsoft.playwright.PlaywrightException;");
+      expect(r.code).not.toMatch(/AssertionError\([^;]*, e\)/); // no cause: it holds the headers
+    }
+  );
+
+  it("fails without a traceback in pytest", async () => {
+    const r = await emit("python-pytest", curls);
+    expect(r.code).toContain("import pytest\nimport requests\n");
+    expect(r.code.match(/response = send\(/g)).toHaveLength(2);
+    expect(r.code).toContain("pytrace=False");
+    expect(r.code).toContain("options.clear()");
+  });
+
+  it("keeps a path parameter named send from hiding the helper", async () => {
+    const url = "curl https://a.io/{send}/{pytest}";
+    expect((await emit("playwright-ts", url)).code).toContain("const send2 =");
+    const py = (await emit("python-pytest", url)).code;
+    expect(py).toContain("send_2 =");
+    expect(py).toContain("pytest_2 =");
+  });
+});
+
 describe("Python · pytest", () => {
   it("sends a text body as UTF-8 bytes, as curl does (a str goes out Latin-1)", async () => {
     const r = await emit(
@@ -413,7 +464,7 @@ describe("Python · pytest", () => {
     expect(r.code).toContain("urllib3.disable_warnings");
     expect(r.code).toContain('params=[\n            ("t", "1"),');
     expect(r.code).toContain("session.max_redirects = 5");
-    expect(r.code).toContain("response = session.request(");
+    expect(r.code).toContain("response = send(\n        session.request,\n        \"GET\",");
     expect(r.code).toContain("verify=False");
     expect(r.code).toContain("timeout=(1.5, 10)");
     expect(r.code).toContain('quote(env("PROXY_PASSWORD"), safe="")');

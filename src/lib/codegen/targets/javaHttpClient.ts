@@ -3,12 +3,14 @@
  * builds its own client, so each request keeps its own redirects, timeouts, proxy and -k.
  */
 import { commentSafe, javaString, sanitizeJavaName } from "../java";
-import { hasSecret, valText } from "../model";
+import { hasSecret } from "../model";
 import {
   baseName,
   envFile,
   fileBodyWarning,
-  isSecretHeader,
+  loggedHeader,
+  loggedRequest,
+  mergeVal,
   modelWarnings,
   pathParamPlaceholder,
   requestHeaders,
@@ -42,6 +44,7 @@ interface Needs {
   insecure: boolean;
   proxyAuth: boolean;
   enc: boolean;
+  headerValue: boolean;
   /** The redirect limit of each test that follows redirects (-L): --max-redirs, or curl's default. */
   redirectLimits: number[];
 }
@@ -49,6 +52,22 @@ interface Needs {
 /** curl's own limit when -L is given without --max-redirs; the JDK's default is 5. */
 const CURL_MAX_REDIRS = 50;
 const JDK_MAX_REDIRS = 5;
+
+/**
+ * The address as java.net.URI takes it: it refuses characters that curl sends as they are (a|b), and its error
+ * shows the whole address.
+ */
+function uriText(text: string, withHost: boolean): string {
+  const host = withHost ? (/^[a-z][\w+.-]*:\/\/[^/]*/i.exec(text)?.[0] ?? "") : "";
+  const path = text
+    .slice(host.length)
+    .replace(/%(?![0-9a-f]{2})/gi, "%25")
+    .replace(
+      /[^!-~\u0080-\uFFFF]|["<>[\\\]^`{|}]/g,
+      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`
+    );
+  return host + path;
+}
 
 function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: string[]): string[] {
   const m = test.model;
@@ -74,7 +93,7 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
   const pieces: Array<{ text: string } | { expr: string }> = [];
   const params: string[] = [];
   for (const piece of urlPieces(m)) {
-    if ("text" in piece) pieces.push({ text: piece.text });
+    if ("text" in piece) pieces.push({ text: uriText(piece.text, pieces.length === 0) });
     else {
       const local = javaParamLocal(piece.param, used);
       used.add(local);
@@ -214,7 +233,11 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
       continue;
     }
     if (multipartType && name.toLowerCase() === "content-type") continue;
-    req.push(`.header(${javaString(name)}, ${javaVal(value)})`);
+    // The JDK's error for a value it refuses shows the value, so a secret is checked first.
+    if (hasSecret(value)) needs.headerValue = true;
+    req.push(
+      `.header(${javaString(name)}, ${hasSecret(value) ? `headerValue(${javaVal(value)})` : javaVal(value)})`
+    );
   }
   if (multipartType)
     req.unshift('.header("Content-Type", "multipart/form-data; boundary=" + boundary)');
@@ -223,7 +246,7 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
     if (a.type === "basic") {
       imp("java.util.Base64", "java.nio.charset.StandardCharsets");
       req.push(
-        `.header("Authorization", "Basic " + Base64.getEncoder().encodeToString((${javaString(`${a.user}:`)} + ${javaVal(a.password)}).getBytes(StandardCharsets.UTF_8)))`
+        `.header("Authorization", "Basic " + Base64.getEncoder().encodeToString((${javaVal(mergeVal([...a.user, ":"]))} + ${javaVal(a.password)}).getBytes(StandardCharsets.UTF_8)))`
       );
     } else {
       warnings.push(
@@ -249,11 +272,9 @@ function emitTest(test: TestCase, opts: TargetOptions, needs: Needs, warnings: s
   if (opts.logging) {
     const shown = headers.filter(([n]) => !RESTRICTED.has(n.toLowerCase()));
     add(`${I}// Log the request and the response (secret header values are not printed)`);
-    add(`${I}System.out.println(${javaString(`${m.method} ${m.baseUrl}${m.endpoint}`)});`);
+    add(`${I}System.out.println(${javaString(loggedRequest(m))});`);
     for (const [name, value] of shown)
-      add(
-        `${I}System.out.println(${javaString(`${name}: ${isSecretHeader(name) || hasSecret(value) ? "****" : valText(value)}`)});`
-      );
+      add(`${I}System.out.println(${javaString(loggedHeader(name, value))});`);
     add(
       `${I}System.out.println("Status: " + response.statusCode());`,
       `${I}System.out.println("Response: " + response.body());`,
@@ -337,6 +358,17 @@ const ENC_HELPER = [
   "    }",
 ];
 
+const HEADER_VALUE_HELPER = [
+  "    /** Refuses a value that a header can't carry without showing it: the JDK's own error prints the secret. */",
+  "    private static String headerValue(String value) {",
+  '        if (!value.matches("[\\\\t\\\\x20-\\\\x7E\\\\x80-\\\\xFF]*")) {',
+  "            throw new IllegalArgumentException(",
+  '                    "A secret has a line break or a character that a header can\'t carry. Check the environment variables.");',
+  "        }",
+  "        return value;",
+  "    }",
+];
+
 export function emit(
   tests: readonly TestCase[],
   opts: TargetOptions
@@ -354,6 +386,7 @@ export function emit(
     insecure: false,
     proxyAuth: false,
     enc: false,
+    headerValue: false,
     redirectLimits: [],
   };
   const testWarnings: string[][] = [];
@@ -398,6 +431,7 @@ export function emit(
 
   const helpers: string[][] = [];
   if (testSecrets(tests).length) helpers.push(JAVA_ENV_HELPER);
+  if (needs.headerValue) helpers.push(HEADER_VALUE_HELPER);
   if (needs.enc) helpers.push(ENC_HELPER);
   if (needs.multipart) helpers.push(MULTIPART_HELPER);
   if (needs.proxyAuth) helpers.push(PROXY_AUTH_HELPER);

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEditorContext } from "./EditorContext";
 import EditableField from "./EditableField";
+import { ROW_DELETE } from "./rowActions";
 import { encodePath } from "@/lib/utils/fieldPath";
 import { fieldLabel, usesPlainLabels } from "@/lib/utils/fieldLabels";
 import { useSectionHeadingLevel } from "@/components/layout/PageHeading";
@@ -120,6 +121,13 @@ function SectionRenderer({
       : isFlagsSection
         ? Object.keys(data as object).length
         : sectionRows(sectionKey, data as Record<string, unknown>, isTopLevel).length;
+  const flagRows: Row[] = !isFlagType
+    ? []
+    : isFlagsSection
+      ? getActiveFlags(data).map((flag) => ({ key: flag, segments: [sectionKey, flag], value: true }))
+      : sectionRows(sectionKey, (data as Record<string, unknown>) || {}, false).filter((r) => r.value);
+  const switches = flagRows.filter((r) => r.value === true);
+  const settings = flagRows.filter((r) => r.value !== true);
   const method =
     sectionKey === "request" ? (data as { method?: unknown } | null)?.method : undefined;
 
@@ -143,12 +151,12 @@ function SectionRenderer({
               </button>
               <button
                 type="button"
-                className="h-7 px-3 inline-flex items-center justify-center rounded-md text-xs font-medium text-destructive hover:text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className={`h-7 w-7 inline-flex items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${ROW_DELETE}`}
                 onClick={() => requestConfirm({ type: "deleteSection", key: sectionKey })}
                 aria-label={`Delete Section ${title}`}
+                title="Delete section"
               >
-                <Trash2 className="h-3 w-3 mr-1" aria-hidden="true" />
-                Delete Section
+                <Trash2 className="h-3 w-3" aria-hidden="true" />
               </button>
             </>
           )
@@ -173,33 +181,41 @@ function SectionRenderer({
           hasNoFlags ? (
             <p className="text-sm text-muted-foreground italic">No flags set.</p>
           ) : (
-            <div className="flex flex-wrap gap-2">
-              {(isFlagsSection
-                ? getActiveFlags(data).map(
-                    (flag): Row => ({ key: flag, segments: [sectionKey, flag], value: true })
-                  )
-                : sectionRows(sectionKey, (data as Record<string, unknown>) || {}, false).filter(
-                    (r) => r.value
-                  )
-              ).map(({ key: flag, segments }) => (
-                <div
-                  key={segments.join(".")}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-accent text-accent-foreground rounded-full text-sm"
-                >
-                  <span className="w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
-                  <span className={isFlagsSection ? "font-mono" : undefined}>
-                    {isFlagsSection ? flag : fieldLabel(flag)}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-4 w-4 ml-1"
-                    onClick={() => deleteSingle(segments)}
-                    aria-label={`Delete flag ${isFlagsSection ? flag : fieldLabel(flag)}`}
-                  >
-                    <Trash2 className="h-3 w-3 text-destructive" />
-                  </Button>
+            <div className="space-y-2">
+              {switches.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {switches.map(({ key: flag, segments }) => (
+                    <div
+                      key={segments.join(".")}
+                      className="flex items-center gap-2 px-3 py-1.5 bg-accent text-accent-foreground rounded-full text-sm"
+                    >
+                      <span className="w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
+                      <span className={isFlagsSection ? "font-mono" : undefined}>
+                        {isFlagsSection ? flag : fieldLabel(flag)}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className={`h-4 w-4 ml-1 ${ROW_DELETE}`}
+                        onClick={() => deleteSingle(segments)}
+                        aria-label={`Delete flag ${isFlagsSection ? flag : fieldLabel(flag)}`}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ))}
                 </div>
+              )}
+              {/* A certificate or key file has a value: a row like any other, so it can be read and typed again
+                  after a reload that left it out. */}
+              {settings.map(({ key, segments, value }) => (
+                <EditableField
+                  key={encodePath(segments)}
+                  label={fieldLabel(key)}
+                  name={key}
+                  value={value}
+                  path={encodePath(segments)}
+                />
               ))}
             </div>
           )

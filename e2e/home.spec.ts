@@ -196,6 +196,26 @@ test.describe("Home Page", () => {
     await expect(front).not.toHaveText(after ?? "", { timeout: 8000 });
   });
 
+  test("Secrets kept out: the card in front leaves the line behind it readable", async ({
+    mockPage: page,
+  }) => {
+    for (const width of [390, 1366]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/");
+      const list = page.getByRole("tablist", { name: "Powerful Features" });
+      await list.scrollIntoViewIfNeeded();
+      await list.getByRole("tab", { name: "Secrets kept out" }).click();
+      const line = page.getByText("Token masked, never written into the test");
+      const front = page.getByText("In the test", { exact: true }).locator("xpath=..");
+      await expect(line).toBeVisible();
+      await expect(async () => {
+        const a = (await line.boundingBox())!;
+        const b = (await front.boundingBox())!;
+        expect(a.y + a.height).toBeLessThanOrEqual(b.y);
+      }).toPass({ timeout: 5000 });
+    }
+  });
+
   test("What You Can Do is gone", async ({ mockPage: page }) => {
     await page.goto("/");
 

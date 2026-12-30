@@ -1,8 +1,10 @@
 /**
- * The live preview's choices (language, secrets) and whether it is open, remembered in localStorage; they hold
- * no request data. Kept apart from the generator so the editor page can read them without loading it.
+ * The live preview's choices and whether it is open, remembered in localStorage; they hold no request data. The
+ * language is the app's one choice (targetChoice.ts). Kept apart from the generator so the editor page can read
+ * them without loading it.
  */
-import { DEFAULT_TARGET, isTargetId, type TargetId } from "@/lib/codegen/targets/info";
+import type { TargetId } from "@/lib/codegen/targets/info";
+import { DEFAULT_CODEGEN_CHOICES, loadCodegenChoices } from "@/lib/utils/codegenChoices";
 
 export interface PreviewSettings {
   target: TargetId;
@@ -11,7 +13,7 @@ export interface PreviewSettings {
 
 /** Secrets read from environment variables by default, so code copied from the preview holds none. */
 export const DEFAULT_PREVIEW_SETTINGS: PreviewSettings = {
-  target: DEFAULT_TARGET,
+  target: DEFAULT_CODEGEN_CHOICES.target,
   secretsAsEnv: true,
 };
 
@@ -32,7 +34,7 @@ export function loadPreviewSettings(): PreviewSettings {
       store()?.getItem(SETTINGS_KEY) ?? "null"
     ) as Partial<PreviewSettings> | null;
     return {
-      target: isTargetId(raw?.target) ? raw.target : DEFAULT_PREVIEW_SETTINGS.target,
+      target: loadCodegenChoices().target,
       secretsAsEnv:
         typeof raw?.secretsAsEnv === "boolean"
           ? raw.secretsAsEnv
@@ -43,9 +45,9 @@ export function loadPreviewSettings(): PreviewSettings {
   }
 }
 
-export function savePreviewSettings(settings: PreviewSettings): void {
+export function savePreviewSettings({ secretsAsEnv }: PreviewSettings): void {
   try {
-    store()?.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    store()?.setItem(SETTINGS_KEY, JSON.stringify({ secretsAsEnv }));
   } catch {
     // Storage full or blocked: the choice lasts for this visit only.
   }

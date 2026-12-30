@@ -57,7 +57,7 @@ describe("Powerful Features spotlight", () => {
       "System.getenv",
       "order-42",
       "Chennai",
-      ".statusCode(200)",
+      ".statusCode(201)",
       "@Data @Builder",
       "requirements.txt",
     ];

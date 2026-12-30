@@ -182,8 +182,9 @@ export default function Docs() {
                 Windows <code>^</code> line breaks and PowerShell quoting.
               </li>
               <li>
-                Several commands at once: add more boxes with <strong>Add another cURL</strong> and
-                choose <strong>Parse All</strong>.
+                Several commands at once: paste them into one box, such as the browser&apos;s{" "}
+                <strong>Copy all as cURL</strong>, or add more boxes with{" "}
+                <strong>Add another cURL</strong>. Then choose <strong>Parse All</strong>.
               </li>
               <li>
                 A Postman collection (with an optional environment file for{" "}
@@ -209,6 +210,14 @@ export default function Docs() {
                 fields. Undo and redo cover every change.
               </li>
               <li>
+                Press Enter to save a value and Esc to put the old one back. The code already uses
+                what you typed, saved or not.
+              </li>
+              <li>
+                The Endpoint box also takes a whole address: it replaces the base URL and the query
+                parameters too.
+              </li>
+              <li>
                 <strong>Live code</strong> in the toolbar shows or hides the test code beside the
                 editor on screens 1024 pixels and wider. <strong>More options</strong> opens the
                 full Generate dialog.
@@ -219,7 +228,8 @@ export default function Docs() {
 
           <Section id="targets">
             <p>
-              The Generate dialog opens on a full test class and remembers what you chose last.
+              The Generate dialog opens on a full test class and remembers what you chose last. The
+              language is one choice: the live code, Generate Code and Generate All show the same.
               Every target can expect a status code and log the request and response.
             </p>
             <div className="overflow-x-auto rounded-lg border border-border">
@@ -283,7 +293,16 @@ export default function Docs() {
               <li>
                 A Java project with a full <code>pom.xml</code> downloads as one .zip: the tests
                 under <code>src/test/java</code>, with a <code>build.gradle</code> next to the pom,
-                so <code>mvn test</code> and <code>gradle test</code> both run it as unzipped.
+                so <code>mvn test</code> and <code>gradle test</code> both run it as unzipped. A
+                Playwright TypeScript or pytest project is one .zip too. Each has a{" "}
+                <code>.gitignore</code> that keeps <code>.env</code> and the reports out of version
+                control.
+              </li>
+              <li>
+                When a request gets no answer, the generated test says why and leaves out the
+                headers, so tokens stay out of the output and the reports. For Playwright TypeScript,
+                add reporters in <code>playwright.config.ts</code>: <code>--reporter</code> on the
+                command line replaces the one that hides them.
               </li>
             </ul>
           </Section>

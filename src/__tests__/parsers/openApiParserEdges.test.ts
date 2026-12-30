@@ -1,3 +1,4 @@
+import { parseCurl } from '@/lib/curl/parser';
 import { describe, it, expect } from 'vitest';
 import { parseOpenApiSpec } from '@/lib/parsers/openApiParser';
 import type { OpenApiSpec } from '@/types/import';
@@ -273,6 +274,16 @@ describe('openApi: request bodies', () => {
     expect(full).toContain("-F 'title=T'");
     expect(full).not.toContain('id=');
   });
+  it('multipart text that -F would cut or change arrives whole', () => {
+    const properties = {
+      note: { type: 'string', example: 'red; green' },
+      phone: { type: 'string', example: '(555) 1' },
+      meta: { type: 'object', properties: { a: { type: 'string', example: 'x;y' } } },
+    };
+    const curl = media({ 'multipart/form-data': { schema: { type: 'object', properties } } });
+    expect(parseCurl(curl).form_data).toEqual({ note: 'red; green', phone: '(555) 1', meta: '{"a":"x;y"}' });
+  });
+
   it('multipart with no properties yields no body', () => {
     expect(media({ 'multipart/form-data': { schema: { type: 'object' } } })).not.toContain('-F');
   });

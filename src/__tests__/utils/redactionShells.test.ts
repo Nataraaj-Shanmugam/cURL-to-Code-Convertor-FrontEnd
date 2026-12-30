@@ -20,6 +20,7 @@ import {
   resolveEditorRestore,
   saveEditorState,
 } from '@/lib/utils/editorStorage';
+import { parseCurl } from '@/lib/curl/parser';
 import { redactBatchSnapshot } from '@/lib/utils/batchStorage';
 import { forgetAllLiveRequests } from '@/lib/utils/liveRequestStore';
 import type { ParsedCurl } from '@/types/curl';
@@ -207,5 +208,87 @@ describe('originalCurl is scrubbed by the parsed secrets wherever it is kept (SE
   it('the Original cURL box masks by the parsed values too', () => {
     expect(leaks(redactCurlForRequest(pythonPaste, pythonParsed, { placeholder: MASK }))).toBe(false);
     expect(redactCurlForRequest(pythonPaste, pythonParsed, { placeholder: MASK })).toContain(MASK);
+  });
+});
+
+describe('a secret given to the command as NAME=value (3.2.1)', () => {
+  it.each([
+    'API_TOKEN=fake-token-1 curl https://a.example.com',
+    'export API_TOKEN=fake-token-1; curl https://a.example.com',
+    'env MODE=x DB_PASSWORD=fake-token-1 curl https://a.example.com',
+    'API_TOKEN="fake-token-1" curl https://a.example.com',
+    "API_TOKEN='fake-token-1' curl https://a.example.com",
+    "export API_TOKEN='fake-token-1'; curl https://a.example.com",
+    "$env:API_TOKEN='fake-token-1'; curl https://a.example.com",
+    '$token = "fake-token-1"; curl https://a.example.com',
+    'set "API_TOKEN=fake-token-1 x" && curl https://a.example.com',
+    "docker run --env=API_TOKEN=fake-token-1 -e 'DB_PASSWORD=fake-token-1' curlimages/curl curl https://a.example.com",
+    '(API_TOKEN=fake-token-1 curl https://a.example.com)',
+    "PASSWORD=ab'fake-token-1'ef curl https://a.example.com",
+    'export "API_TOKEN=fake-token-1"; curl https://a.example.com',
+    'API_TOKEN=${API_TOKEN:-fake-token-1} curl https://a.example.com',
+    "sh -c 'API_TOKEN=fake-token-1 curl https://a.example.com'",
+    '[string]$token = "fake-token-1"\ncurl https://a.example.com',
+    '$token = "fake-token-1"\nInvoke-RestMethod https://b.example.com\n$token = "fake-token-1"\ncurl https://a.example.com',
+    "curl https://b.example.com\nexport API_TOKEN='fake-token-1'\ncurl https://a.example.com",
+    "Here's the call: API_TOKEN='fake-token-1' curl https://a.example.com",
+  ])('%s', (command) => {
+    const redacted = redactCurlString(command);
+    expect(redacted).not.toContain('fake-token-1');
+    expect(redacted).toContain('curl https://a.example.com');
+    expect(redactCurlString(redacted)).toBe(redacted);
+  });
+
+  it.each([
+    `await fetch("https://a.example.com/x?v=1&token=fake-token-1", { "headers": { "authorization": "Bearer fake-token-2", "x-id": "keep" } })`,
+    `#curl 'https://a.example.com/x?v=1&token=fake-token-1' -H 'Authorization: Bearer fake-token-2' -H 'x-id: keep'\ncurl https://a.example.com`,
+    `ssh box "curl -s 'https://a.example.com/x?v=1&api_key=fake-token-1' -H 'Authorization: Bearer fake-token-2' -H 'x-id: keep'"`,
+    `curl https://a.example.com -H 'x-id: keep'\nDB_PASSWORD=fake-token-1 node app.js; API_KEY='fake-token-2'`,
+    `curl https://a.example.com -H 'x-id: keep' --data-raw $'password=fake-token-1\\u0021&user=bob' --oauth2-bearer $'fake-token-2'`,
+    `curl https://a.example.com -H $'Authorization: Bearer fake-token-1\\'x' -H 'x-id: keep'\nexport API_KEY='fake-token-2'`,
+    `curl https://a.example.com -b $'x-id=keep; session=fake-token-1' -u $'bob:fake-token-2'`,
+  ])('%s', (text) => {
+    const redacted = redactCurlString(text);
+    expect(redacted).not.toMatch(/fake-token/);
+    expect(redacted).toContain('keep');
+    expect(redactCurlString(redacted)).toBe(redacted);
+  });
+
+  it.each([
+    `$token = "fake-token-1"\nInvoke-RestMethod -Uri "https://a.example.com/x" -Headers @{ Authorization = "Bearer $token" }`,
+    `$token = "fake-token-1"\ncurl.exe https://a.example.com/x -H "Authorization: Bearer $token"`,
+    `$apiKey = "fake-token-1"\ncurl.exe https://a.example.com/x -H "X-Api-Key: $apiKey"`,
+    `API_KEY=fake-token-1\ncurl https://a.example.com/x -H "X-Api-Key: $API_KEY"`,
+  ])('hides a variable the request uses, with the parsed request at hand: %s', (command) => {
+    const redacted = redactCurlForRequest(command, parseCurl(command));
+    expect(redacted).not.toContain('fake-token-1');
+    expect(redacted).toContain('https://a.example.com/x');
+  });
+
+  it("reads Chrome's Windows copy as it did", () => {
+    const command = [
+      'curl ^"http://localhost:3000/login^" ^',
+      ' -b ^"theme=dark; csrftoken=fake-token-1^" ^',
+      ' --data-raw ^"^{^\\^"password^\\^":^\\^"fake^!token-2^\\^",^\\^"name^\\^":^\\^"x^\\^"^}^"',
+    ].join('\n');
+    const redacted = redactCurlString(command);
+    expect(redacted).not.toMatch(/token-[12]/);
+    expect(redacted).toContain('^\\^"name^\\^":^\\^"x^\\^"^}^"');
+  });
+
+  it('keeps the rest of a body with an address in it', () => {
+    const body = (token: string) =>
+      `curl https://a.example.com -d '{"callback":"https://x.example.com?user=1&token=${token}","name":"J S","active":true}'`;
+    expect(redactCurlString(body('fake-token-1'))).toBe(body('[REDACTED]'));
+  });
+
+  it('leaves other names and a variable alone', () => {
+    for (const command of [
+      'MODE=dark API_TOKEN=$SAVED curl https://a.example.com',
+      'TOKEN=$(curl https://a.example.com)',
+      'curl https://a.example.com -F key=@/tmp/f.pem',
+      "curl https://a.example.com -d 'no password=' -H 'x: 1'",
+    ])
+      expect(redactCurlString(command)).toBe(command);
   });
 });

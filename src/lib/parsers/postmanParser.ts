@@ -4,6 +4,7 @@ import type {
   PostmanBody,
   PostmanCollection,
   PostmanEnvironment,
+  PostmanEvent,
   PostmanFormField,
   PostmanHeader,
   PostmanItem,
@@ -12,6 +13,7 @@ import type {
   PostmanVariable,
 } from "@/types/import";
 import { encodePathValue, encodeQueryPart } from "@/lib/utils/urlBuilder";
+import { fileFieldText, textField } from "@/lib/curl/formField";
 import {
   type CurlForm,
   type CurlParts,
@@ -285,11 +287,12 @@ function mapBody(body: PostmanBody | undefined, vars: Vars): BodyResult {
         if (f.type === "file") {
           const src = Array.isArray(f.src) ? f.src[0] : f.src;
           if (!src) result.warnings.push(`File field "${name}" has no source path; replace the placeholder.`);
-          forms.push({ field: `${name}=@${src ? resolve(src, vars) : "path/to/file"}` });
+          if (Array.isArray(f.src) && f.src.length > 1)
+            result.warnings.push(`File field "${name}" has ${f.src.length} files; only the first is imported.`);
+          forms.push({ field: fileFieldText(name, src ? resolve(src, vars) : "path/to/file") });
         } else {
           const value = resolve(stringify(f.value), vars);
-          const type = f.contentType ? `;type=${resolve(f.contentType, vars)}` : "";
-          forms.push({ field: `${name}=${value}${type}`, literal: /^[@<]/.test(value) });
+          forms.push(textField(name, value, f.contentType ? resolve(f.contentType, vars) : undefined));
         }
       }
       if (forms.length) result.forms = forms;
@@ -445,4 +448,26 @@ export function parsePostmanCollection(
     out,
   );
   return out;
+}
+
+const COMMENTS = /\/\*[\s\S]*?\*\/|^[ \t]*\/\/.*$/gm;
+/** `pm.test("...", ...)`, and `tests["..."] = ...` from older collections. */
+const CHECK = /\bpm\.test(?:\.skip)?\s*\(|\btests\s*\[[^\]]*\]\s*=(?!=)/g;
+
+function checksIn(events: PostmanEvent[] | undefined): number {
+  let count = 0;
+  for (const event of Array.isArray(events) ? events : []) {
+    if (event?.listen !== "test") continue;
+    const exec = event.script?.exec;
+    const code = Array.isArray(exec) ? exec.join("\n") : String(exec ?? "");
+    count += code.replace(COMMENTS, "").match(CHECK)?.length ?? 0;
+  }
+  return count;
+}
+
+/** How many checks the collection's test scripts hold (its own, its folders' and its requests'). None is converted. */
+export function countPostmanChecks(collection: PostmanCollection): number {
+  const inItems = (items: PostmanItem[] | undefined): number =>
+    (items ?? []).reduce((n, item) => n + checksIn(item?.event) + inItems(item?.item), 0);
+  return checksIn(collection.event) + inItems(collection.item);
 }

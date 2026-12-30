@@ -174,7 +174,9 @@ describe("BatchEditorPage", () => {
       await editEndpoint(user, "/half-typed", false);
       await user.click(row("POST /b"));
       expect(screen.queryByDisplayValue("/half-typed")).not.toBeVisible();
-      await user.click(row("GET /a"));
+      // The list, and so Generate All, already has what was typed.
+      await waitFor(() => expect(rowNames()[0]).toBe("GET /half-typed"));
+      await user.click(row("GET /half-typed"));
 
       expect(screen.getByDisplayValue("/half-typed")).toBeVisible();
     });
@@ -187,6 +189,27 @@ describe("BatchEditorPage", () => {
       await editEndpoint(user, "/b-edited");
 
       expect(rowNames()).toEqual(["GET /a", "POST /b-edited", "DELETE /c"]);
+    });
+  });
+
+  describe("layout and actions", () => {
+    it("lets the page scroll instead of the editor, and has one main button", () => {
+      renderPage({ items: ITEMS });
+      expect(screen.getByTestId("batch-editor-panel").className).not.toMatch(/overflow/);
+      expect(screen.getByRole("button", { name: "Generate All" }).className).toContain("bg-primary");
+      expect(screen.getByRole("button", { name: "Generate Code" }).className).not.toContain("bg-primary");
+    });
+
+    it("asks for one command when several are typed into a failed one's box", async () => {
+      const user = userEvent.setup();
+      renderPage({ items: ITEMS, failures: [{ index: 3, curl: "curl 'https://a.example.com", message: "x" }] });
+      await user.click(screen.getByRole("button", { name: "Edit and retry command 4" }));
+      const area = screen.getByLabelText("cURL for command 4");
+      await user.clear(area);
+      await user.click(area);
+      await user.paste("curl https://a.example.com\ncurl https://b.example.com");
+      await user.click(screen.getByRole("button", { name: "Retry command 4" }));
+      expect(screen.getByTestId("parse-failure")).toHaveTextContent(/more than one command/);
     });
   });
 

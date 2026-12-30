@@ -41,6 +41,12 @@ Run everything with `npm run test:coverage` (thresholds: 90% statements, branche
 ## Utilities (`lib/utils`)
 | Feature / rule | Tests |
 |---|---|
+| Playground draft kept in memory for Back | `components/PlaygroundPolish321.test.tsx` |
+| Java syntax colours | `utils/prismJava.test.ts` |
+| Java field names (camel case, unique, Jackson-safe) | `codegen/fieldNames.test.ts` |
+| Several commands in one text, what a command may start with, missing-quote messages | `parsers/curlCommands.test.ts` |
+| One language for every code panel; status and project name defaults | `components/SharedChoices321.test.tsx` |
+| Editing by keyboard, values not saved yet, notes, adding a body | `components/EditorPolish321.test.tsx` |
 | Secret redaction: names, headers, cookies, URLs, bodies, curl strings, free text, parsed sections, JWTs, idempotence | `utils/redaction.test.ts`, `utils/redactionMatrix.test.ts`, `utils/redactionEdges.test.ts` |
 | Field discovery, masking, reveal, counting redactions | `utils/redactionEdges.test.ts` |
 | Editor persistence: redacted session copy, TTL, versioning, legacy migration, blocked storage | `utils/editorStorage.test.ts`, `utils/editorStorageEdges.test.ts` |
@@ -66,6 +72,9 @@ Run everything with `npm run test:coverage` (thresholds: 90% statements, branche
 | Editor state, batch editor, parsed-curl editor hooks | `hooks/useEditorState.test.ts`, `hooks/useBatchEditor.test.ts`, `hooks/useParsedCurlEditor*.test.ts` |
 | Parsing and generating send nothing over the network | `components/CurlPlayground.test.tsx`, `components/CodeGenerationDialog.test.tsx` |
 | Import dialog (select, deselect, env file, size limit, close/reset, single vs multiple) | `components/ImportDialog.test.tsx`, `components/ImportDialogFlows.test.tsx` |
+| 3.2.1 fixes: secrets kept out of failure output, project .zip and `.gitignore`, `--form-string`, certificate warnings, Postman check count | `codegen/release321.test.ts` |
+| Copy cURL keeps every option (files, proxy, time limits): the parser corpus goes out and back in | `utils/curlReconstructorRoundTrip.test.ts` |
+| JSON editor for whole body objects and lists | `components/BodyJsonEditor.test.tsx` |
 | Theme provider, nav theme toggle, error boundary reload, dropdown shortcut | `components/SmallUnits.test.tsx`, `components/ErrorBoundary.test.tsx` |
 | Editor, playground, code-generation dialogs, feedback, pages | the remaining files under `components/` and `pages/` |
 | Home page sections (hero and highlight pictures, Powerful Features window, How It Works ring) | `components/HomePictures.test.tsx`, `components/FeaturesSpotlight.test.tsx`, `pages/Home.test.tsx` |

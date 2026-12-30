@@ -208,3 +208,12 @@ describe('Add Entry (QF-13, QF-23)', () => {
     expect(({} as Record<string, unknown>).x).toBeUndefined();
   });
 });
+
+describe('the path template (3.2.1)', () => {
+  const before = { endpoint: '/users/{id}', path_template: '/users/{id}', path_parameters: ['id'] };
+
+  it('is part of the endpoint change, not one of its own to revert', () => {
+    expect(computeDiff(before, { endpoint: '/things' }).map((e) => e.path)).toEqual(['endpoint']);
+    expect(computeDiff(before, { ...before, path_parameters: [{ name: 'id', value: '7' }] })).toHaveLength(1);
+  });
+});

@@ -3,8 +3,8 @@
  * token and cookies folded in), the URL split around path parameters, the body to send, .env.example, the
  * warnings for features a target cannot express, and value printers that keep JSON numbers exact.
  */
-import { isSecretHeaderName } from "@/lib/utils/redaction";
-import type { RequestModel, SecretPart, Val } from "../model";
+import { isSecretHeaderName, redactHeaderValue, redactUrlString } from "@/lib/utils/redaction";
+import { hasSecret, valText, type RequestModel, type SecretPart, type Val } from "../model";
 import { BodyObject, intValue, isNumber, type BodyValue } from "../values";
 import type { TargetFile, TestCase } from "./info";
 
@@ -68,9 +68,17 @@ export function requestHeaders(model: RequestModel): Array<[string, Val]> {
   return out;
 }
 
-/** Headers whose values a log line must not show. */
-export const isSecretHeader = (name: string): boolean =>
-  isSecretHeaderName(name) || name.toLowerCase() === "cookie";
+/** "Name: value" for a log line, with a secret value, or a secret inside it (a URL's ?token=), hidden. */
+export const loggedHeader = (name: string, value: Val): string =>
+  `${name}: ${
+    isSecretHeaderName(name) || hasSecret(value)
+      ? "****"
+      : String(redactHeaderValue(name, valText(value), { placeholder: "****" }))
+  }`;
+
+/** The method and address for a log line; the query is left out. */
+export const loggedRequest = (m: RequestModel): string =>
+  redactUrlString(`${m.method} ${m.baseUrl}${m.endpoint}`, { placeholder: "****" });
 
 export type UrlPiece = { text: string } | { param: string };
 

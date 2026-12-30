@@ -16,7 +16,6 @@ const BASE: CodeGenerationConfig = {
   loggingRequired: true,
   needPojo: false,
   useFluentApi: false,
-  includeRetry: false,
   assertResponseTime: false,
   generatePom: false,
 };
@@ -61,7 +60,8 @@ describe("redirects, proxy and timeouts", () => {
   it("turns redirects off unless -L, as curl does", () => {
     expect(code("curl https://api.example.com/u")).toContain("request.redirects().follow(false);");
     const followed = code("curl -L https://api.example.com/u");
-    expect(followed).not.toContain("redirects()");
+    expect(followed).not.toContain("redirects().follow");
+    expect(followed).toContain("request.redirects().allowCircular(true);");
     expect(code("curl -L --max-redirs 3 https://api.example.com/u")).toContain(
       "request.redirects().max(3);"
     );
@@ -102,40 +102,6 @@ describe("redirects, proxy and timeouts", () => {
       secretsAsEnv: true,
     });
     expect(full2.match(/^ +\.sslConfig\(/gm)).toHaveLength(1); // in the setup method only
-  });
-});
-
-describe("retries", () => {
-  it("retries idempotent requests with the configured attempts", () => {
-    const out = code("curl -X PUT https://api.example.com/u -d '{}'", {
-      includeRetry: true,
-      maxRetries: 4,
-      retryDelay: 50,
-    });
-    expect(out).toContain("int maxRetries = 4;");
-    expect(out).toContain("int retryDelay = 50;");
-    expect(out).toContain("import static java.util.concurrent.TimeUnit.MILLISECONDS;");
-  });
-
-  it("does not retry a POST and says why", () => {
-    const res = gen("curl -X POST https://api.example.com/u -d '{}'", { includeRetry: true });
-    expect(res.generated_code).not.toContain("maxRetries");
-    expect(res.warnings).toContain(
-      "Retry was not added: POST is not idempotent, so sending the request again could repeat its effect (for example, create a second record)."
-    );
-  });
-
-  it("falls back to 3 attempts and 1000 ms for values that are not numbers", () => {
-    const out = code("curl https://api.example.com/u", {
-      includeRetry: true,
-      maxRetries: "x" as unknown as number,
-      retryDelay: 5,
-    });
-    expect(out).toContain("int maxRetries = 3;");
-    expect(out).toContain("int retryDelay = 1000;");
-    expect(
-      code("curl https://api.example.com/u", { includeRetry: true, maxRetries: 0, retryDelay: -1 })
-    ).toContain("int maxRetries = 1;");
   });
 });
 
@@ -202,25 +168,6 @@ describe("given/when/then", () => {
     expect(out).toContain("import static io.restassured.RestAssured.given;");
     expect(out).toContain("import static org.hamcrest.Matchers.lessThan;");
     expect(out).not.toContain("RequestSpecification");
-  });
-
-  it("builds the specification first when retrying", () => {
-    const out = code("curl https://api.example.com/u", { useFluentApi: true, includeRetry: true });
-    expect(out).toContain("RequestSpecification request = given()");
-    expect(out).toContain('response = request.when().get("/u");');
-    expect(out).toContain(
-      "response.then()\n            .log().all()\n            .statusCode(200);"
-    );
-  });
-
-  it("retries without checks when none are asked for", () => {
-    const out = code("curl https://api.example.com/u", {
-      useFluentApi: true,
-      includeRetry: true,
-      loggingRequired: false,
-      assertionRequired: false,
-    });
-    expect(out).not.toContain("response.then()");
   });
 
   it("sets the base URI, -k and timeouts in the method snippet and checks XML", () => {
@@ -292,6 +239,64 @@ describe("secrets as environment variables", () => {
     expect(out).toContain(".config(RestAssured.config()");
   });
 
+  it("leaves the body out of the log when a form field holds a secret", () => {
+    const form = "curl https://api.example.com/up -F password=pw-123456 -F note=hi";
+    expect(code(form, { secretsAsEnv: true })).toContain(
+      "request.log().method().log().uri().log().headers().log().cookies();"
+    );
+    expect(code(form, { secretsAsEnv: false })).not.toContain(".log().all();\n\n        // Execute");
+    expect(code("curl https://api.example.com/up -F note=hi", { secretsAsEnv: true })).toContain(
+      "request.log().all();"
+    );
+  });
+
+  it.each([
+    ["a form login", "-d 'grant_type=password&username=bob&password=pw-123456'"],
+    ["a JSON login", `-H 'Content-Type: application/json' -d '{"user":"bob","password":"pw-123456"}'`],
+    ["a JSON part", `-F 'data={"password":"pw-123456"};type=application/json'`],
+    ["JSON in a form field", `--data-urlencode 'payload={"password":"pw-123456"}'`],
+    ["text next to a file", "-d @a.txt -d 'password=pw-123456'"],
+    ["a YAML body", "-H 'Content-Type: text/plain' -d 'user: bob\npassword: pw-123456'"],
+    ["an XML body", "-H 'Content-Type: application/xml' -d '<a><password>pw-123456</password></a>'"],
+  ])("leaves the body out of the log for %s, wherever its secrets are written", (_name, options) => {
+    for (const secretsAsEnv of [true, false]) {
+      const out = code(`curl https://api.example.com/login ${options}`, { secretsAsEnv });
+      expect(out).toContain("request.log().method().log().uri().log().headers().log().cookies();");
+      expect(out).not.toContain("request.log().all()");
+    }
+  });
+
+  it("hides secrets from the log when they are written in the test", () => {
+    const inline = (options: string) => code(`curl ${options}`, { secretsAsEnv: false });
+    const headers = inline("https://a.io -H 'Authorization: Bearer x' -H 'Referer: https://r.io/?token=abc' -H 'X-Page: 1'");
+    expect(headers).toContain('.blacklistHeader("Authorization", "Referer")');
+    expect(inline("https://a.io -u bob:pw")).toContain('.blacklistHeader("Authorization")');
+    expect(inline("'https://a.io?api_key=k&page=1'")).toContain("request.log().method().log().headers()");
+    expect(inline("https://a.io -b 'session_id=abc'")).toContain(".log().uri().log().headers().log().body();");
+    expect(inline("'https://a.io?page=1' -b theme=dark")).toContain("request.log().all();");
+  });
+
+  it("reads a key given as the user name from the environment, and hides it from the log", () => {
+    for (const secretsAsEnv of [true, false]) {
+      const out = code("curl https://a.io/charges -u made-up-key: -d amount=5", { secretsAsEnv });
+      expect(out).toContain('.blacklistHeader("Authorization")');
+      expect(out.includes("made-up-key")).toBe(!secretsAsEnv);
+    }
+    expect(code("curl https://a.io -u alice:pw", { secretsAsEnv: true })).toContain('.basic("alice", apiPassword)');
+  });
+
+  it("sends a text body of a type REST Assured has no encoder for as text", () => {
+    const encode = (type: string) => code(`curl https://a.io -H 'Content-Type: ${type}' -d '{"index":{}}'`);
+    expect(encode("application/x-ndjson")).toContain('.encodeContentTypeAs("application/x-ndjson", ContentType.TEXT))');
+    expect(encode("application/graphql; charset=utf-8")).toContain(
+      '.encoderConfig(EncoderConfig.encoderConfig()\n                .encodeContentTypeAs("application/graphql", ContentType.TEXT))'
+    );
+    // REST Assured compares the type letter by letter.
+    expect(encode("Application/X-NDJSON")).toContain('encodeContentTypeAs("Application/X-NDJSON"');
+    for (const type of ["application/json", "application/vnd.api+json", "text/xml", "text/plain"])
+      expect(encode(type)).not.toContain("encodeContentTypeAs");
+  });
+
   it("writes secrets into the code by default", () => {
     const res = gen(curl);
     expect(res.generated_code).toContain(TOKEN);
@@ -316,7 +321,6 @@ describe("secrets as environment variables", () => {
       needPojo: false,
       style: "spec",
       framework: "testng",
-      retry: false,
       testGroups: [],
       assertResponseTime: false,
       dataFormat: "json",

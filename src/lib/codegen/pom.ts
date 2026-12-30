@@ -28,9 +28,6 @@ const V = {
   json_schema_validator: "5.4.0",
   commons_io: "2.15.1",
   allure_testng: "2.25.0",
-  extent_reports: "5.1.1",
-  apache_poi: "5.2.5",
-  java_faker: "1.0.2",
   jaxb_api: "2.3.1",
   jaxb_runtime: "4.0.5",
   jakarta_api: "4.0.2",
@@ -111,9 +108,6 @@ export interface PomOptions {
   dataFormat: DataFormat;
   includeJunit?: boolean;
   includeAllure?: boolean;
-  includeExtent?: boolean;
-  includeExcel?: boolean;
-  includeFaker?: boolean;
   includeLogging?: boolean;
   includeCommonsIo?: boolean;
   includeXmlUnit?: boolean;
@@ -182,19 +176,6 @@ export function collectDependencies(opts: PomOptions): Dependency[] {
   if (opts.includeAllure)
     all.push(
       dep("io.qameta.allure", "allure-testng", V.allure_testng, "Allure - Test reporting framework")
-    );
-  if (opts.includeExtent)
-    all.push(
-      dep("com.aventstack", "extentreports", V.extent_reports, "Extent Reports - Test reporting")
-    );
-  if (opts.includeExcel)
-    all.push(
-      dep("org.apache.poi", "poi", V.apache_poi, "Apache POI - Excel support"),
-      dep("org.apache.poi", "poi-ooxml", V.apache_poi, "Apache POI - XLSX support")
-    );
-  if (opts.includeFaker)
-    all.push(
-      dep("com.github.javafaker", "javafaker", V.java_faker, "Java Faker - Test data generation")
     );
   if (opts.includeCommonsIo)
     all.push(dep("commons-io", "commons-io", V.commons_io, "Apache Commons IO - File utilities"));

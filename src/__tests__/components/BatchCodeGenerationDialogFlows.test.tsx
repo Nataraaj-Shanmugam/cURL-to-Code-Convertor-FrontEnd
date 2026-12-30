@@ -92,7 +92,7 @@ describe("BatchCodeGenerationDialog validation (QF-7, QS-8)", () => {
     await user.clear(className);
     await user.type(className, "MyTestClass");
     await user.click(generateBtn());
-    expect(await screen.findByText(/public class MyTestClass/)).toBeInTheDocument();
+    expect(await screen.findByRole("tabpanel")).toHaveTextContent(/public class MyTestClass/);
     expect(sentItems().map((i) => i.methodName)).toEqual(["dup", "other"]);
   });
 });
@@ -126,7 +126,7 @@ describe("BatchCodeGenerationDialog expected status (T29, QF-20)", () => {
       )
     ).toEqual(["200", "201", "204", "200"]);
     await user.click(generateBtn());
-    await screen.findByText(/public class BatchApiTest/);
+    expect(await screen.findByRole("tabpanel")).toHaveTextContent(/public class BatchApiTest/);
     expect(sentItems().map((i) => i.statusCode)).toEqual(["200", "201", "204", "200"]);
   });
 
@@ -137,7 +137,7 @@ describe("BatchCodeGenerationDialog expected status (T29, QF-20)", () => {
     await user.clear(statusInput("POST /users"));
     await user.type(statusInput("POST /users"), "202");
     await user.click(generateBtn());
-    await screen.findByText(/public class BatchApiTest/);
+    expect(await screen.findByRole("tabpanel")).toHaveTextContent(/public class BatchApiTest/);
 
     expect(sentItems().map((i) => i.statusCode)).toEqual(["200", "202"]);
   });
@@ -219,7 +219,7 @@ describe("BatchCodeGenerationDialog request shape (QF-17)", () => {
     open([makeItem("1", "POST", "/a", { data: obj }), makeItem("2", "POST", "/b", { data: obj })]);
 
     await user.click(generateBtn());
-    await screen.findByText(/public class BatchApiTest/);
+    expect(await screen.findByRole("tabpanel")).toHaveTextContent(/public class BatchApiTest/);
 
     expect(sentItems().map((i) => i.parsed.data)).toEqual([obj, obj]);
   });

@@ -34,6 +34,11 @@ export const INTENDED_CHANGES = new Set<string>([
   "header-file",
   "data-urlencode-leading-eq",
   "cookie-no-equals",
+  // 3.2.1 notes which files are sent byte for byte, and says that ;filename= is not kept.
+  "data-binary-file",
+  "data-file-and-text",
+  "json-flag-file",
+  "form-file-filename",
   // Vite's JSON import drops a "__proto__" key from the fixture, so this one is checked by hand.
   "proto-key",
 ]);
@@ -74,7 +79,15 @@ describe("parser matches the 3.0 back end", () => {
         thrown = error;
       }
       expect(thrown).toBeInstanceOf(CurlParseError);
-      expect({ code: (thrown as CurlParseError).code, message: (thrown as CurlParseError).message }).toEqual(c.error);
+      // 3.2.1 says which quote is missing where the back end said "Failed to tokenize cURL command".
+      const message =
+        c.error.code === "TOKENIZATION_ERROR"
+          ? expect.stringMatching(/quote .*is opened but never closed/)
+          : c.error.message;
+      expect({ code: (thrown as CurlParseError).code, message: (thrown as CurlParseError).message }).toEqual({
+        code: c.error.code,
+        message,
+      });
       return;
     }
     expect(normalize(parseCurl(c.curl) as unknown as Record<string, unknown>)).toEqual(normalize(c.parsed!));
