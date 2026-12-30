@@ -3,6 +3,7 @@
  * secrets, so the draft lives in memory only, like the live copy of an edited request: a reload starts empty.
  */
 import type { Box, Origin } from "@/lib/design/boxes";
+import type { KnownSecret } from "@/lib/design/knownSecrets";
 import type { ImportedEnvironment } from "@/types/import";
 import {
   forgetLiveRequest,
@@ -18,9 +19,16 @@ export interface PlaygroundDraft {
   environment?: ImportedEnvironment | null;
   /** Every command imported on this page, also when its box is gone. */
   imports?: readonly Origin[];
+  /** What the files call secret, also typed over since. */
+  secrets?: readonly KnownSecret[];
 }
 
-export function savePlaygroundDraft({ boxes, environment, imports }: PlaygroundDraft): void {
+export function savePlaygroundDraft({
+  boxes,
+  environment,
+  imports,
+  secrets,
+}: PlaygroundDraft): void {
   if (boxes.some((box) => box.value.trim()))
     rememberLiveRequest(SLOT, {
       boxes: boxes.map(({ value, from, origin, unread }) => ({
@@ -31,6 +39,7 @@ export function savePlaygroundDraft({ boxes, environment, imports }: PlaygroundD
       })),
       environment,
       imports,
+      secrets,
     });
   else clearPlaygroundDraft();
 }

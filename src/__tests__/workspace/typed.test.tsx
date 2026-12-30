@@ -92,6 +92,24 @@ describe("a value typed and not saved yet", () => {
     expect(typedBoxes()).toContain("TYPED");
   });
 
+  it("stays when two deletes are undone", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await open([ORDER, USER, "curl https://api.shop.com/v1/carts"]);
+    await typeTrace(user);
+    for (const name of ["GET /v1/users/5", "POST /v1/orders"]) {
+      await user.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+      await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    }
+    for (const name of ["POST /v1/orders", "GET /v1/users/5"]) {
+      const note = (await screen.findByText(`Removed ${name}`)).closest("li")!;
+      fireEvent.click(within(note).getByRole("button", { name: "Undo" }));
+      await screen.findByRole("button", { name: `Actions for ${name}` });
+    }
+    const list = screen.getByRole("list", { name: "Requests" });
+    await user.click(within(list).getAllByRole("button", { name: /orders/ })[0]!);
+    expect(visible(await screen.findAllByText("TYPED")).length).toBeGreaterThan(0);
+  });
+
   it("comes back with a removed request, and names its copy", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     await open([ORDER, USER]);
@@ -277,10 +295,13 @@ describe("an imported box of the Playground", () => {
     expect(seen.items![1]!.originalCurl).not.toContain(SECRET);
   });
 
-  it("knows a value typed over the secret as one too", () => {
+  it.each([
+    ["one command", (now: string) => now],
+    ["several commands", (now: string) => `${OTHER}\n${now}`],
+  ])("knows a value typed over the secret as one too: pasted in %s", (_what, text) => {
     const typed = "umbrella-corp-554433";
     change(LOGIN.replace(SECRET, typed));
-    paste(OTHER.replace("text/plain", typed));
+    paste(text(OTHER.replace("text/plain", typed)));
     parse();
     expect(leaks().sources).toContain('"kind":"secret"');
   });
@@ -291,6 +312,65 @@ describe("an imported box of the Playground", () => {
     fireEvent.click(screen.getByRole("link", { name: "Report this cURL" }));
     expect(seen.curlCommand).toContain("X-Trace");
     expect(JSON.stringify(seen)).not.toContain(SECRET);
+  });
+});
+
+describe("a value that an imported file calls secret, in another command", () => {
+  const read = (curl: string, value: string, name = "tenant", more = {}) => {
+    const { items, failures } = readCommands([{ curl, ...more }], [{ name, value }]);
+    return { ...items[0]!, sources: items[0]?.parsed.test_design?.sources, failures };
+  };
+
+  it.each([
+    ["header X-A", `curl https://a.com/x -H 'X-A: acme-9f8e'`, "acme-9f8e"],
+    ["query q", `curl 'https://a.com/x?q=ab%2Bcd%2Fef12%3D'`, "ab+cd/ef12="],
+    ["/a/0", `curl https://a.com/x -d '{"a":["acme-9f8e"],"acme-9f8e":1}'`, "acme-9f8e"],
+    ["/s", String.raw`curl https://a.com/x -d '{"s":"pa'\''ss-word1"}'`, "pa'ss-word1"],
+    ["path tenant", "curl https://a.com/v1/acme-9f8e/x", "acme-9f8e"],
+    ["form f", "curl https://a.com/x -d f=acme-9f8e", "acme-9f8e"],
+  ])("is a secret at %s", (place, curl, value) => {
+    expect(read(curl, value).sources).toEqual({
+      [place]: { kind: "secret", name: "TENANT" },
+    });
+  });
+
+  it.each([
+    ["a plain word", `curl https://a.com/x -d '{"password":"p1","kind":"password"}'`, "password"],
+    [
+      "an address",
+      "curl https://api.shop.com/v1 -H 'Referer: https://api.shop.com'",
+      "https://api.shop.com",
+    ],
+    ["a piece of a number", `curl https://a.com/x -d '{"n":1234567890123}'`, "12345678"],
+    ["the name of a host", "curl api.acme-tenant.com/v1/x", "acme-tenant"],
+    ["a name of a field", `curl https://a.com/x -d '{"acme-9f8e":"p1"}'`, "acme-9f8e"],
+  ])("is not one where it is %s", (_what, curl, value) => {
+    const { parsed, originalCurl, sources } = read(curl, value);
+    expect(sources).toBeUndefined();
+    expect(originalCurl).toBe(curl);
+    expect(parsed).toEqual(readCommands([{ curl }]).items[0]!.parsed);
+  });
+
+  it("is one in an imported command that it was put into, not where the file had it as text", () => {
+    const was = "curl https://a.com/v1/items -H 'X-Kind: acme-9f8e'";
+    const from = { name: "Items" } as never;
+    expect(read(was, "acme-9f8e", "tenant", { from, was }).sources).toBeUndefined();
+    const put = "curl https://a.com/v1/items";
+    const more = { from, was: put };
+    expect(read(`${put} -H 'X-Ref: acme-9f8e'`, "acme-9f8e", "tenant", more).sources).toEqual({
+      "header X-Ref": { kind: "secret", name: "TENANT" },
+    });
+  });
+
+  it("does not show in a command that can't be read, or in a body that is only text", () => {
+    expect(
+      read("curl 'https://a.com -H 'X-A: acme-9f8e'", "acme-9f8e").failures[0]!.curl
+    ).toContain("{{tenant}}");
+    const text = read(
+      "curl https://a.com/x -H 'Content-Type: text/plain' -d 'id acme-9f8e'",
+      "acme-9f8e"
+    );
+    expect(JSON.stringify(text)).not.toContain("acme-9f8e");
   });
 });
 

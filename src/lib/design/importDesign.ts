@@ -103,7 +103,7 @@ export function setPlace(parsed: ParsedCurl, place: Place, text: string): Parsed
   return parsed;
 }
 
-const placeText = (json: string): string =>
+export const placeText = (json: string): string =>
   json.startsWith('"') ? (JSON.parse(json) as string) : json;
 
 /** /users/{{userId}}: the part is a variable already, and its value is the name to look for. */

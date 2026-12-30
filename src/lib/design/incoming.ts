@@ -9,6 +9,7 @@ import { splitNext } from "@/lib/curl/next";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
 import { forLinks, readAnswer } from "./answer";
 import { rememberAnswer } from "./answers";
+import { withKnownSecrets, withNames, type KnownSecret } from "./knownSecrets";
 import {
   flowFromStored,
   newId,
@@ -20,10 +21,9 @@ import {
 export interface SourceCommand {
   curl: string;
   from?: Pick<ImportedRequest, "name" | "folder" | "design" | "hostTemplate">;
+  /** The command as it was imported. */
+  was?: string;
 }
-
-/** A value that an imported file calls secret. */
-export type KnownSecret = Pick<Secret, "name" | "value">;
 
 export interface Incoming {
   items: ParsedCurlEntry[];
@@ -116,14 +116,7 @@ function remark(
     from = stop;
   });
   const now = secrets.map((s) => ({ ...s, value: typed.get(s.mark) ?? s.value }));
-  // The value anywhere else is the same secret, unless it is short enough to be a word like any other.
-  return {
-    text: now.reduce(
-      (text, { value, mark }) => (value.length < 8 ? text : text.split(value).join(mark)),
-      out + curl.slice(from)
-    ),
-    secrets: now,
-  };
+  return { text: out + curl.slice(from), secrets: now };
 }
 
 /** What stands on one line between the text that was before a secret and the text that was after it. */
@@ -156,30 +149,6 @@ export function currentSecrets({ curl, from }: SourceCommand): readonly Secret[]
   return marked ? remark(curl, marked, secrets).secrets : [];
 }
 
-/** A command that no file knows, with a mark for each value in it that a file calls secret. */
-function markKnown(curl: string, known: readonly KnownSecret[]): ReturnType<typeof remark> {
-  const secrets: Secret[] = [];
-  let text = curl;
-  [...known]
-    .sort((a, b) => b.value.length - a.value.length)
-    .forEach(({ name, value }, i) => {
-      // A short one is a word like any other.
-      if (value.length < 8 || !text.includes(value)) return;
-      const mark = /^\d+$/.test(value) ? String(8806660001 + i) : `curlcraftmarkk${i}x`;
-      // In the name of a host it is no secret.
-      const pieces = text.split(value);
-      let marked = pieces[0]!;
-      pieces.slice(1).forEach((next) => {
-        const host = /:\/\/[^\s/?#'"@]*$/.test(marked) && !/^[^\s/?#'"]*@/.test(next);
-        marked += (host ? value : mark) + next;
-      });
-      if (!marked.includes(mark)) return;
-      text = marked;
-      secrets.push({ name, value, mark });
-    });
-  return { text, secrets };
-}
-
 export function readCommands(
   sources: readonly SourceCommand[],
   /** What imported files call secret: such a value is one in every command. */
@@ -192,12 +161,20 @@ export function readCommands(
   const stored = new Map<string, NonNullable<ImportedRequest["design"]>["stored"]>();
   const items: ParsedCurlEntry[] = [];
   const hosts: Record<string, string> = {};
-  sources.forEach(({ curl, from }, index) => {
+  sources.forEach(({ curl, from, was }, index) => {
     // What Postman calls a secret is followed by its place in the request, and is no part of the kept command.
     const { marked } = from?.design ?? {};
     const { text: use, secrets } = marked
       ? remark(curl, marked, from?.design?.secrets ?? [])
-      : markKnown(curl, from ? [] : known);
+      : { text: curl, secrets: [] };
+    // Those the user put in: what stood in an imported command as plain text is no secret there.
+    const original = from && (marked?.of ?? was);
+    const put =
+      original === curl
+        ? []
+        : [...secrets, ...known].filter(
+            (s) => !original?.includes(s.value) || secrets.includes(s as Secret)
+          );
     // A {{name}} without a value becomes a setting, a secret or a link, also when nothing else is known of the request.
     const told = from ? (from.design ?? {}) : undefined;
     const design = marked ? { ...told, secrets: [...secrets] } : told;
@@ -212,7 +189,7 @@ export function readCommands(
         failures.push({
           index,
           ...(commands.length > 1 && { part }),
-          curl: shown(command),
+          curl: withNames(shown(command), put),
           message: outcome.message,
         });
         return;
@@ -224,12 +201,15 @@ export function readCommands(
           : secrets.some((s) => command.includes(s.mark))
             ? { secrets: [...secrets] }
             : undefined;
-      const parsed = withImportedDesign(outcome.parsed, own, captured);
+      const { parsed, used } = withKnownSecrets(
+        withImportedDesign(outcome.parsed, own, captured),
+        put
+      );
       const name = part ? "" : (from?.name ?? "").trim();
       const titled = name && !isAddress(name);
       items.push({
         id,
-        originalCurl: shown(command),
+        originalCurl: withNames(shown(command), used),
         parsed: titled ? { ...parsed, test_design: { ...parsed.test_design, name } } : parsed,
       });
       if (from?.hostTemplate && !part && parsed.base_url)

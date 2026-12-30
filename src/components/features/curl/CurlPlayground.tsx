@@ -21,7 +21,15 @@ import ImportDialog from "@/components/features/import/ImportDialog";
 import { readCommands, splitCommands, withEnvironment, type Incoming } from "@/lib/design/incoming";
 import { isTargetId } from "@/lib/codegen/targets/info";
 import { setTargetChoice } from "@/lib/codegen/targetChoice";
-import { originOf, secretsOf, withText, type Box, type Origin } from "@/lib/design/boxes";
+import {
+  originOf,
+  secretsIn,
+  withSecrets,
+  withText,
+  type Box,
+  type Origin,
+} from "@/lib/design/boxes";
+import type { KnownSecret } from "@/lib/design/knownSecrets";
 import { emptySuite } from "@/lib/design/defaults";
 import type { ImportedEnvironment } from "@/types/import";
 import { splitCurlCommands } from "@/lib/curl/commands";
@@ -144,12 +152,19 @@ function CurlPlayground() {
   const environmentRef = useRef<ImportedEnvironment | null>(draft.environment ?? null);
   // Everything imported here: its secrets stay secret in whatever box they end up.
   const importsRef = useRef<readonly Origin[]>(draft.imports ?? []);
+  const secretsRef = useRef<readonly KnownSecret[]>(draft.secrets ?? []);
+  /** Before a box changes or goes: what is secret in it. */
+  const remember = useCallback((boxes: readonly Entry[]) => {
+    secretsRef.current = withSecrets(secretsRef.current, secretsIn(boxes));
+    return secretsRef.current;
+  }, []);
   useEffect(
     () =>
       savePlaygroundDraft({
         boxes: entries,
         environment: environmentRef.current,
         imports: importsRef.current,
+        secrets: secretsRef.current,
       }),
     [entries]
   );
@@ -177,7 +192,7 @@ function CurlPlayground() {
     if (desktop) firstInputRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const secretValues = () => secretsOf(entries, importsRef.current).map((s) => s.value);
+  const secretValues = () => remember(entries).map((s) => s.value);
 
   const isMulti = entries.length > 1;
   const filledEntries = entries.filter((e) => e.value.trim());
@@ -207,8 +222,12 @@ function CurlPlayground() {
       setEntryErrors({});
 
       const { items, failures, flows, hosts } = readCommands(
-        sources.map((s) => ({ curl: s.curl, from: s.entry.from })),
-        secretsOf(batch, importsRef.current)
+        sources.map(({ curl, entry }) => ({
+          curl,
+          from: entry.from,
+          was: originOf(entry)?.texts[0]?.trim(),
+        })),
+        remember(batch)
       );
 
       if (items.length === 0) {
@@ -251,7 +270,7 @@ function CurlPlayground() {
         state: { items, failures: located, ...(suite && { suite }) },
       });
     },
-    [navigate]
+    [navigate, remember]
   );
 
   // Smart parse: one filled command → editor, several → batch editor
@@ -261,13 +280,19 @@ function CurlPlayground() {
       // An imported command stays with what its file knows about it.
       if (entry.from) return [entry];
       const commands = splitCurlCommands(entry.value);
-      return commands.length > 1 ? commands.map((command) => createEntry(command)) : [entry];
+      return commands.length > 1
+        ? commands.map((command, i) => ({
+            ...createEntry(command),
+            ...(!i && entry.origin && { origin: entry.origin }),
+          }))
+        : [entry];
     });
     if (separate.length > entries.length) setEntries(separate);
     parseBatch(separate);
   }, [entries, parseBatch]);
 
   const handleReset = () => {
+    remember(entries);
     environmentRef.current = null;
     setEntries((prev) => [{ id: prev[0]?.id ?? nextId++, value: "" }]);
     setError("");
@@ -278,6 +303,7 @@ function CurlPlayground() {
   const updateEntry = (id: number, value: string) => {
     const pastedWhole = pastedRef.current?.replace(/\r\n?/g, "\n").trim() === value.trim();
     pastedRef.current = null;
+    remember(entries.filter((e) => e.id === id));
     setEntries((prev) => {
       const origins = [...prev.flatMap((e) => originOf(e) ?? []), ...importsRef.current];
       return prev.map((e) =>
@@ -294,7 +320,9 @@ function CurlPlayground() {
   };
 
   const imported = (curls: string[], requests: ReadonlyArray<Origin["from"] | undefined>) => {
+    remember(entries);
     const boxes = curls.map((curl, i) => createEntry(curl, requests[i]));
+    remember(boxes);
     importsRef.current = [...boxes.flatMap((b) => originOf(b) ?? []), ...importsRef.current];
     return boxes;
   };
@@ -307,6 +335,7 @@ function CurlPlayground() {
   };
 
   const removeEntry = (id: number) => {
+    remember(entries.filter((e) => e.id === id));
     setEntries((prev) => {
       if (prev.length <= 1) return prev;
       return prev.filter((e) => e.id !== id);

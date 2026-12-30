@@ -326,9 +326,15 @@ export function syncPath(before: ParsedCurl, after: ParsedCurl): ParsedCurl {
       });
     if (!fits) {
       // The other variables stay where their value still stands.
+      const given = new Set(typed.map(nameOf));
       const parts = typed.map((part, i) => {
         const name = own.length === typed.length ? nameOf(own[i]!) : null;
-        return name && values?.[name] && encodeURIComponent(values[name]) === part ? own[i]! : part;
+        return name &&
+          !given.has(name) &&
+          values?.[name] &&
+          encodeURIComponent(values[name]) === part
+          ? own[i]!
+          : part;
       });
       const names = parts.flatMap((part) => nameOf(part) ?? []);
       return {

@@ -174,7 +174,9 @@ export function useWorkspace(initial: {
         const gone = before.items.filter((i) => ids.has(i.id) && !here.has(i.id));
         if (!gone.length) return prev;
         const asShown = (item: BatchItem) =>
-          (ids.has(item.id) && shown.find((i) => i.id === item.id)) || item;
+          (ids.has(item.id)
+            ? shown.find((i) => i.id === item.id)
+            : prev.doc.items.find((i) => i.id === item.id)) ?? item;
         const same = before.items.every((i) => asShown(i).parsed === i.parsed);
         let doc = same ? before : { ...before, items: before.items.map(asShown) };
         if (last?.doc !== before) {

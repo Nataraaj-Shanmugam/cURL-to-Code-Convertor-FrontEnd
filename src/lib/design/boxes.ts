@@ -1,14 +1,13 @@
 /** The Playground's boxes: which of them hold a command of an imported file, and what the file calls secret in any. */
 import { splitCurlCommands } from "@/lib/curl/commands";
 import { parseCurlCommand } from "@/lib/utils/parseCurlBatch";
-import { currentSecrets, type KnownSecret, type SourceCommand } from "./incoming";
+import { currentSecrets, type SourceCommand } from "./incoming";
+import type { KnownSecret } from "./knownSecrets";
 
 /** An imported command: what its file knows, and its text as it came and as it was last. */
 export interface Origin {
   from: NonNullable<SourceCommand["from"]>;
   texts: string[];
-  /** Its secrets as they were typed over since. */
-  secrets?: readonly KnownSecret[];
 }
 
 export interface Box {
@@ -71,13 +70,10 @@ export function withText(
   const text = value.trim();
   const own = originOf(box);
   const held = (origin: Origin): Box => ({ value, from: origin.from, origin });
-  const dropped = (unread = false): Box => {
-    if (!own) return { value };
-    const origin = box.from
-      ? { ...own, secrets: currentSecrets({ curl: box.value, from: box.from }) }
-      : own;
-    return { value, origin, ...(unread && { unread }) };
-  };
+  const dropped = (unread = false): Box => ({
+    value,
+    ...(own && { origin: own, ...(unread && { unread }) }),
+  });
   if (text.length < SHORTEST) return dropped();
   if (own && hasText(own, text)) return held(own);
   if (pastedWhole || box.unread) {
@@ -93,16 +89,17 @@ export function withText(
     : held(own);
 }
 
-/** The values that imported files call secret, wherever on the page they stand now. */
-export function secretsOf(boxes: readonly Box[], origins: readonly Origin[]): KnownSecret[] {
-  const all = [
-    ...origins.flatMap((o) => o.from.design?.secrets ?? []),
-    ...boxes.flatMap((b) => [
-      ...(b.from ? currentSecrets({ curl: b.value, from: b.from }) : []),
-      ...(b.origin?.secrets ?? []),
-    ]),
-  ];
-  return [
-    ...new Map(all.map(({ name, value }) => [`${name}\n${value}`, { name, value }])).values(),
-  ];
+/** What the files call secret in these boxes, with the values typed over them. */
+export const secretsIn = (boxes: readonly Box[]): readonly KnownSecret[] =>
+  boxes.flatMap(({ value, from }) => (from ? currentSecrets({ curl: value, from }) : []));
+
+/** `known` and the ones that are new. */
+export function withSecrets(
+  known: readonly KnownSecret[],
+  more: readonly KnownSecret[]
+): readonly KnownSecret[] {
+  const key = ({ name, value }: KnownSecret) => `${name}\n${value}`;
+  const have = new Set(known.map(key));
+  const fresh = more.filter((s) => !have.has(key(s)) && have.add(key(s)));
+  return fresh.length ? [...known, ...fresh.map(({ name, value }) => ({ name, value }))] : known;
 }
