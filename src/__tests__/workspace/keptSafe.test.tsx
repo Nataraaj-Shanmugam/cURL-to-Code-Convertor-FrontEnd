@@ -213,6 +213,56 @@ describe("what never happens", () => {
     expect(textOf("Newer")).toContain('"name": "Newer"');
   });
 
+  it("a newer copy that can't be used being written over, or taken for this suite", async () => {
+    const newerText = (change: (text: string) => string) => {
+      const [mine] = keptSuites();
+      const text = change(readKept(mine!.id)!.text);
+      writeKept(mine!.id, { name: "Theirs", requests: 2, text });
+      return text;
+    };
+    openApp("/batch-editor", two());
+    await editor();
+    await keep();
+    newerText(() => "{ damaged");
+    await reload();
+    await waitFor(() => expect(names().sort()).toEqual(["Accounts", "Theirs"]));
+    expect(textOf("Theirs")).toBe("{ damaged");
+
+    act(() => void deleteKept([keptSuites().find((s) => s.name === "Theirs")!.id]));
+    const theirs = newerText((text) =>
+      text.replace('"curlcraft": 1', '"curlcraft": 9').replace('"name": "Accounts"', '"name": "V9"')
+    );
+    await reload();
+    await waitFor(() => expect(field("Suite name")).toHaveValue("V9"));
+    rename("Changed here");
+    await wait(700);
+    expect(textOf("Theirs")).toBe(theirs);
+    expect(names()).toEqual(["Theirs"]);
+    await keepButton();
+  });
+
+  it("the newer copy opening again over later work", async () => {
+    openApp("/batch-editor", two());
+    await editor();
+    await keep();
+    const [mine] = keptSuites();
+    const newer = readKept(mine!.id)!.text.replace('"name": "Accounts"', '"name": "Went on"');
+    writeKept(mine!.id, { name: "Went on", requests: 2, text: newer });
+    await reload();
+    await waitFor(() => expect(field("Suite name")).toHaveValue("Went on"));
+    rename("After");
+    await waitFor(() => expect(names()).toEqual(["After"]));
+    for (const box of screen.getAllByRole("checkbox", { name: /^(Tick|Select) / }))
+      fireEvent.click(box);
+    press(/^Delete/, screen.getByTestId("batch-request-list"));
+    fireEvent.click(await screen.findByRole("button", { name: "Bring them back" }));
+    await screen.findByRole("toolbar", { name: "Suite" });
+    await wait(700);
+    expect(field("Suite name")).toHaveValue("After");
+    rename("Later");
+    await waitFor(() => expect(names()).toEqual(["Later"]));
+  });
+
   it("two copies from two clicks", async () => {
     openApp("/batch-editor", two());
     await editor();

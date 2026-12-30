@@ -1,7 +1,7 @@
 //@if data
 import { readFileSync } from "node:fs";
 //@end
-//@if make
+//@if data
 import { env } from "./env";
 //@end
 //@if xml

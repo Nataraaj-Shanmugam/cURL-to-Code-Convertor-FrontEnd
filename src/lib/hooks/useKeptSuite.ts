@@ -107,7 +107,7 @@ export function useKeptSuite(
   const book = doc.book ?? "";
   const handle = known.current.get(book)?.handle ?? null;
   const on = !!handle && list.some((s) => s.id === handle.id);
-  const [behind] = useState(() => {
+  const [behind, setBehind] = useState(() => {
     const stamp = initial && keptStamp(initial.id);
     if (!stamp || stamp === initial.stamp) return false;
     // What the page is ahead with is in that copy too when the same visit wrote it.
@@ -132,6 +132,8 @@ export function useKeptSuite(
         setFull(true);
         return false;
       }
+      // Another state of the same suite on this page is no longer what the browser has.
+      for (const copy of known.current.values()) if (copy.handle.id === next.id) copy.text = "";
       known.current.set(of.book ?? "", { handle: next, text, target: chosenTarget() });
       lastOf.set(visit, next.stamp);
       setFull(false);
@@ -223,6 +225,7 @@ export function useKeptSuite(
       if (copy.handle.id === from?.id) copy.text = "";
       copy.waits = false;
     }
+    setBehind(false);
     if (from)
       known.current.set(to, {
         handle: from,
@@ -236,7 +239,12 @@ export function useKeptSuite(
   const current = useCallback(() => known.current.get(latest.current.doc.book ?? "")?.handle, []);
 
   const goOn = useCallback(() => {
-    for (const copy of known.current.values()) copy.waits = false;
+    // What is there can't be read, so nothing on this page counts as kept in it.
+    for (const copy of known.current.values()) {
+      if (copy.waits) copy.text = "";
+      copy.waits = false;
+    }
+    setBehind(false);
     write();
   }, [write]);
 

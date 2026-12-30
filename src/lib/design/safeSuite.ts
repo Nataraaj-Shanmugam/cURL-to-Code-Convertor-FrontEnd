@@ -3,30 +3,69 @@ import type { SuiteDesign } from "@/types/design";
 import { hostSettings } from "@/lib/codegen/hosts";
 import {
   REDACTED_PLACEHOLDER,
-  collectSecretValues,
+  isSecretCookie,
   isSecretName,
   redactText,
 } from "@/lib/utils/redaction";
 import { chosenSecretValues, maskValues } from "./setValue";
-import { openIn, secretIn } from "./sources";
+import { openIn, secretIn, secretTexts } from "./sources";
 
 /** apiKey and API_KEY are one name. */
 const bare = (name: string) => name.replace(/[^a-z0-9]/gi, "").toUpperCase();
 
-const perRequest = new WeakMap<ParsedCurl, { all: string[]; chosen: string[] }>();
-const secretsOf = (parsed: ParsedCurl) => {
-  let known = perRequest.get(parsed);
-  if (!known)
-    perRequest.set(
-      parsed,
-      (known = { all: collectSecretValues(parsed), chosen: chosenSecretValues(parsed) })
-    );
-  return known;
+const decoded = (base64: string): string => {
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+  } catch {
+    return "";
+  }
 };
 
-/** "staging", "Password", "1" or "true" stands in many a name, and says nothing about the secret there. */
+/** "Bearer key" is also the key alone, and "Basic dXNlcjpwYXNz" the password in it. */
+function withoutScheme(text: string): string[] {
+  const [, scheme = "", key = ""] = /^\s*([A-Za-z][\w.-]*)\s+(\S+)\s*$/.exec(text) ?? [];
+  if (!key) return [text];
+  const pair = scheme.toLowerCase() === "basic" ? decoded(key) : "";
+  return [text, key, ...(pair.includes(":") ? [pair, pair.slice(pair.indexOf(":") + 1)] : [])];
+}
+
+/**
+ * "staging", "Password", "1" or "true" stands in many a name, and a short number is just as well a port: they say
+ * nothing about the secret there.
+ */
 const saysNothing = (value: string) =>
-  value.length < 4 || /^([a-z]+|[A-Z]+|[A-Z][a-z]+)$/.test(value.slice(0, 13));
+  value.length < 4 || /^([a-z]{1,12}|[A-Z]{1,12}|[A-Z][a-z]{1,11}|\d{1,5})$/.test(value);
+
+/** region=ap-south-1: a cookie of no secret name with words in it. */
+const plainCookies = (parsed: ParsedCurl): Set<string> =>
+  new Set(
+    Object.entries(parsed.cookies ?? {}).flatMap(([name, value]) =>
+      typeof value === "string" &&
+      !isSecretCookie(name, "") &&
+      /^[a-z]{1,12}([-_. ]([a-z]{1,12}|\d{1,3}))*$/i.test(value)
+        ? [value]
+        : []
+    )
+  );
+
+const perRequest = new WeakMap<ParsedCurl, { sent: string[]; chosen: string[] }>();
+const secretsOf = (parsed: ParsedCurl) => {
+  let known = perRequest.get(parsed);
+  if (!known) {
+    const plain = plainCookies(parsed);
+    known = {
+      sent: secretTexts(parsed)
+        .filter((text) => !plain.has(text))
+        .flatMap(withoutScheme)
+        .filter((text) => !saysNothing(text)),
+      chosen: chosenSecretValues(parsed)
+        .flatMap(withoutScheme)
+        .filter((text) => text.length > 3 && !(saysNothing(text) && !/^\d+$/.test(text))),
+    };
+    perRequest.set(parsed, known);
+  }
+  return known;
+};
 
 /** Takes the requests' own secrets out of a text of the suite, wherever they stand in it. */
 function hider(suite: SuiteDesign, items: ReadonlyArray<{ parsed: ParsedCurl }>) {
@@ -34,8 +73,8 @@ function hider(suite: SuiteDesign, items: ReadonlyArray<{ parsed: ParsedCurl }>)
   const chosen = new Set(known.flatMap((k) => k.chosen));
   // What another request shows openly is no secret of a name.
   const open = openIn(items);
-  const all = [...new Set([...chosen, ...known.flatMap((k) => k.all)])].filter(
-    (v) => !saysNothing(v) && (chosen.has(v) || !open(v))
+  const all = [...new Set([...chosen, ...known.flatMap((k) => k.sent)])].filter(
+    (v) => chosen.has(v) || !open(v)
   );
   // Most suites repeat none of them, and one look at the whole text tells.
   const text = JSON.stringify(suite);
@@ -44,6 +83,12 @@ function hider(suite: SuiteDesign, items: ReadonlyArray<{ parsed: ParsedCurl }>)
   );
   return (words: string) => (values.length ? maskValues(words, values) : words);
 }
+
+/** The same for an address of the API: which host it is, the requests show anyway. */
+const safeAddress = (address: string, safe: (text: string) => string): string => {
+  const [origin = ""] = /^https?:\/\/[^/?#@\s]+(?=[/?#]|$)/i.exec(address) ?? [];
+  return origin + safe(address.slice(origin.length));
+};
 
 /** What the user typed as words (names, tags, the form of their framework) without secrets. */
 function safeWords(suite: SuiteDesign, safe: (text: string) => string): SuiteDesign {
@@ -67,12 +112,32 @@ function safeWords(suite: SuiteDesign, safe: (text: string) => string): SuiteDes
       steps: flow.steps.map((s) =>
         s.wait ? { ...s, wait: { ...s.wait, value: safeJson(s.wait.value) } } : s
       ),
+      links: flow.links.map((link) => ({
+        ...link,
+        source:
+          link.source.kind === "body" && link.source.item
+            ? {
+                ...link.source,
+                item: { ...link.source.item, value: safeJson(link.source.item.value) },
+              }
+            : link.source,
+        uses: link.uses.map((use) => ({
+          ...use,
+          ...(use.before && { before: safe(use.before) }),
+          ...(use.after && { after: safe(use.after) }),
+        })),
+      })),
     })),
     environments: suite.environments.map((e) => ({
       name: safe(e.name),
       values: Object.fromEntries(Object.entries(e.values).map(([name, v]) => [safe(name), v])),
     })),
-    hosts: deep(suite.hosts) as SuiteDesign["hosts"],
+    hosts: Object.fromEntries(
+      Object.entries(suite.hosts).map(([address, setting]) => [
+        safeAddress(address, safe),
+        deep(setting),
+      ])
+    ) as SuiteDesign["hosts"],
     framework: deep(suite.framework) as SuiteDesign["framework"],
     ...(suite.collections && {
       collections: Object.fromEntries(
@@ -136,7 +201,8 @@ export function safeSuite(
           changed = true;
           return [];
         }
-        const text = safe(redactText(value));
+        const shown = redactText(value);
+        const text = hosts.has(name) ? safeAddress(shown, safe) : safe(shown);
         if (text !== value) changed = true;
         return [[name, text]];
       })

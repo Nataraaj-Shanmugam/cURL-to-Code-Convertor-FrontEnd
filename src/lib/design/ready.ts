@@ -77,9 +77,23 @@ export function readyList(
         { item: item.id, tab: "cases" }
       );
   }
-  for (const flow of suite.flows)
+  for (const flow of suite.flows) {
     for (const issue of flowIssues(flow, items))
       add("stops", `${flow.name}: ${issue.text}`, { suite: "flows" });
+    const typed = [
+      ...flow.steps.map((s) => s.wait?.value),
+      ...flow.links.flatMap((l) => [
+        l.source.kind === "body" ? l.source.item?.value : undefined,
+        ...l.uses.flatMap((u) => [u.before, u.after]),
+      ]),
+    ];
+    if (typed.some((text) => text?.includes(REDACTED_PLACEHOLDER)))
+      add(
+        "stops",
+        `${flow.name}: a value in it was left out when the suite was saved, because it was secret`,
+        { suite: "flows" }
+      );
+  }
 
   const signed = items.filter((i) =>
     Object.values(i.parsed.test_design?.sources ?? {}).some((s) => s.kind === "custom")

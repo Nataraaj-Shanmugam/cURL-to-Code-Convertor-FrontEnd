@@ -11,6 +11,7 @@ import {
   readKept,
   writeKept,
 } from "@/lib/design/keptSuites";
+import { readyList } from "@/lib/design/ready";
 import { safeSuite } from "@/lib/design/safeSuite";
 import { readSuiteFile, writeSuiteFile } from "@/lib/design/suiteFile";
 import { itemFromEntry } from "@/lib/hooks/useWorkspace";
@@ -234,6 +235,83 @@ describe("secrets in what the user typed", () => {
     expect(text).toContain("Rooms 44170");
     const file = readSuiteFile(text);
     expect("content" in file && file.content.suite.flows[0]!.steps[0]!.kind).toBe("wait");
+  });
+
+  it("are found in every shape, and hidden in a flow's links as well", () => {
+    const secrets = [
+      "supersecretpassword123",
+      "abcdefghijklmnop",
+      "ab12x",
+      "Zq7-basic-pw",
+      "opq12345zz99",
+    ];
+    const curl = `curl -X POST https://api.bank.io/x -H 'Authorization: Basic ${btoa("asha:Zq7-basic-pw")}' -H 'X-Auth-Token: Token opq12345zz99' -d '{"password":"supersecretpassword123","api_key":"abcdefghijklmnop","secret":"ab12x","accountNumber":"50100234567891"}'`;
+    const item = entry("a", curl, {
+      sources: { "/accountNumber": { kind: "secret", name: "ACCOUNT" } },
+    });
+    const flow = {
+      id: "f",
+      name: "F",
+      steps: [
+        { id: "s1", item: "a", kind: "step" as const },
+        { id: "s2", item: "a", kind: "step" as const },
+      ],
+      links: [
+        {
+          id: "l",
+          name: "ident",
+          from: "s1",
+          source: {
+            kind: "body" as const,
+            path: "",
+            item: { field: "/number", value: '"50100234567891"', then: "/id" },
+          },
+          uses: [{ step: "s2", place: "header X-A", before: "ab12x " }],
+        },
+      ],
+    };
+    const text = written(item, {
+      name: secrets.join(" "),
+      flows: [flow],
+      environments: [
+        { name: "qa", values: Object.fromEntries(secrets.map((s, i) => [`V${i}`, `u/${s}/x`])) },
+      ],
+    });
+    for (const secret of [...secrets, "50100234567891"]) expect(text).not.toContain(secret);
+    const file = readSuiteFile(text);
+    if (!("content" in file)) throw new Error("not a suite");
+    expect(file.content.suite.flows[0]!.links).toHaveLength(1);
+    expect(
+      readyList(file.content.items, file.content.suite, null)
+        .map((l) => l.text)
+        .join("\n")
+    ).toMatch(/F: a value in it was left out/);
+  });
+
+  it("leave the API's own addresses and plain settings alone", () => {
+    const curl = `curl -u acme-corp:Pa55word!9 https://acme-corp.zend.com/x -b 'region=ap-south-1; sid=k9f-22-x81'`;
+    const more = {
+      hosts: { "https://acme-corp.zend.com": { name: "DESK_URL" } },
+      environments: [
+        {
+          name: "qa",
+          values: {
+            DESK_URL: "https://acme-corp-qa.zend.com",
+            EU_URL: "https://ap-south-1.bank.io",
+            LOGIN: "acme-corp1",
+            REPORT_TO: "acme-corp@bank.io",
+            HOOK: "https://h.io/k9f-22-x81",
+          },
+        },
+      ],
+    };
+    const file = readSuiteFile(written(entry("a", curl), more));
+    if (!("content" in file)) throw new Error("not a suite");
+    expect(file.content.suite.hosts).toEqual(more.hosts);
+    expect(file.content.suite.environments[0]!.values).toEqual({
+      ...more.environments[0]!.values,
+      HOOK: "https://h.io/[REDACTED]",
+    });
   });
 
   it("are looked for quickly in a large suite", () => {

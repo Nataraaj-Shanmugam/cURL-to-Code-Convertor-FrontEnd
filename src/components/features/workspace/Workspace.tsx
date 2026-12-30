@@ -256,10 +256,12 @@ export default function Workspace({
     if (!older.current || !id) return;
     older.current = false;
     void import("@/lib/design/suiteFile").then(({ readSuiteFile }) => {
+      // The user opened another suite meanwhile.
+      if (kept?.current()?.id !== id) return;
       const copy = readKept(id);
       const file = copy && readSuiteFile(copy.text);
-      if (file && "content" in file) reopen.current(file.content, copy.handle, true);
-      else kept?.goOn();
+      if (!file || !("content" in file)) return kept?.goOn();
+      reopen.current(file.content, file.content.newer ? null : copy.handle, true);
     }, kept?.goOn);
   }, [kept]);
 
