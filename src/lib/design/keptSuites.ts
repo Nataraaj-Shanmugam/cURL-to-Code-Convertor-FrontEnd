@@ -10,6 +10,8 @@ export interface KeptHandle {
   stamp: string;
   /** The page has changes that are not in the browser's copy: there was no room, or no time. */
   ahead?: boolean;
+  /** The visit to the page that knows it. */
+  visit?: string;
 }
 
 export interface KeptSuite extends KeptHandle {
@@ -26,7 +28,7 @@ const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "obje
 export const isKeptHandle = (v: unknown): v is KeptHandle =>
   isPlain(v) && typeof v.id === "string" && typeof v.stamp === "string";
 
-const token = () =>
+export const token = () =>
   Date.now().toString(36) +
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(36)).join("");
 

@@ -6,6 +6,7 @@ import {
   deleteKept,
   keptStamp,
   keptSuites,
+  token,
   useKeptSuites,
   writeKept,
   type KeptHandle,
@@ -16,6 +17,9 @@ import { freeName, type WorkspaceDoc } from "./useWorkspace";
 
 type Settings = Record<string, unknown> | null;
 type Writer = typeof import("@/lib/design/suiteFile").writeSuiteFile;
+
+/** By visit: the version it wrote last. The page it left in the history can be a version behind its own copy. */
+const lastOf = new Map<string, string>();
 
 let writer: Writer | null = null;
 const loadWriter = async (): Promise<Writer> =>
@@ -40,6 +44,8 @@ interface Known {
   text: string | (() => string);
   /** The language in it: another tab can choose another one, which is no change of this suite. */
   target: string;
+  /** The later version in the browser is about to be opened in its place: until then this one is not written. */
+  waits?: boolean;
 }
 
 export interface KeptSuiteApi {
@@ -57,6 +63,8 @@ export interface KeptSuiteApi {
   stop: () => () => boolean;
   /** Another suite was opened in place of this one, from the browser's copies when it has a handle. */
   attach: (book: string, handle: KeptHandle | null, doc: WorkspaceDoc, settings: Settings) => void;
+  /** The later version can't be opened, so this page goes on with what it has. */
+  goOn: () => void;
   /** Writes what changed since. True when all of the suite is in the browser. */
   write: () => boolean;
 }
@@ -101,30 +109,43 @@ export function useKeptSuite(
   const on = !!handle && list.some((s) => s.id === handle.id);
   const [behind] = useState(() => {
     const stamp = initial && keptStamp(initial.id);
-    return !!stamp && stamp !== initial.stamp && !initial.ahead;
+    if (!stamp || stamp === initial.stamp) return false;
+    // What the page is ahead with is in that copy too when the same visit wrote it.
+    return !initial.ahead || (!!initial.visit && lastOf.get(initial.visit) === stamp);
   });
+  const [visit] = useState(token);
+  const waiting = useRef(behind);
+  if (waiting.current) {
+    waiting.current = false;
+    const copy = known.current.get(doc.book ?? "");
+    if (copy) copy.waits = true;
+  }
 
-  const put = useCallback((of: WorkspaceDoc, id: string | null, text: string): boolean => {
-    const next = writeKept(id, { name: titleOf(of), requests: of.items.length, text });
-    if (!next) {
-      if (!latest.current.full)
-        toast.error("This browser has no room left, so your changes are not kept in it.", {
-          description: "Save the suite as a file, or delete a kept suite.",
-        });
-      setFull(true);
-      return false;
-    }
-    known.current.set(of.book ?? "", { handle: next, text, target: chosenTarget() });
-    setFull(false);
-    setWritten(of);
-    redraw((n) => n + 1);
-    return true;
-  }, []);
+  const put = useCallback(
+    (of: WorkspaceDoc, id: string | null, text: string): boolean => {
+      const next = writeKept(id, { name: titleOf(of), requests: of.items.length, text });
+      if (!next) {
+        if (!latest.current.full)
+          toast.error("This browser has no room left, so your changes are not kept in it.", {
+            description: "Save the suite as a file, or delete a kept suite.",
+          });
+        setFull(true);
+        return false;
+      }
+      known.current.set(of.book ?? "", { handle: next, text, target: chosenTarget() });
+      lastOf.set(visit, next.stamp);
+      setFull(false);
+      setWritten(of);
+      redraw((n) => n + 1);
+      return true;
+    },
+    [visit]
+  );
 
   const attempt = useCallback((): boolean => {
     const { doc: now, settings: chosen } = latest.current;
     const copy = known.current.get(now.book ?? "");
-    if (!copy || !writer || !now.items.length) return false;
+    if (!copy || copy.waits || !writer || !now.items.length) return false;
     const stamp = keptStamp(copy.handle.id);
     if (stamp === null) return false;
     const text = textOf(writer, now, withTarget(chosen));
@@ -145,7 +166,7 @@ export function useKeptSuite(
     const own = { ...now, suite: { ...now.suite, name } };
     if (!put(own, null, textOf(writer, own, withTarget(chosen)))) return false;
     latest.current.onRename(name);
-    toast.info(`This suite was also changed in another tab, so this one is kept as "${name}".`);
+    toast.info(`The copy in this browser has other changes, so this suite is kept as "${name}".`);
     return true;
   }, [put]);
 
@@ -153,9 +174,14 @@ export function useKeptSuite(
     const safe = attempt();
     const copy = known.current.get(latest.current.doc.book ?? "");
     if (copy)
-      copy.handle = { id: copy.handle.id, stamp: copy.handle.stamp, ...(!safe && { ahead: true }) };
+      copy.handle = {
+        id: copy.handle.id,
+        stamp: copy.handle.stamp,
+        visit,
+        ...(!safe && { ahead: true }),
+      };
     return safe;
-  }, [attempt]);
+  }, [attempt, visit]);
 
   // Also after a deleted copy was brought back: what was changed meanwhile goes in.
   useEffect(() => {
@@ -192,6 +218,11 @@ export function useKeptSuite(
   const attach = useCallback<KeptSuiteApi["attach"]>((to, from, opened, chosen) => {
     const target = chosenTarget();
     const given = withTarget(chosen, target);
+    // Taking the opened one back to what this page had of the same suite is a change like any other.
+    for (const copy of known.current.values()) {
+      if (copy.handle.id === from?.id) copy.text = "";
+      copy.waits = false;
+    }
     if (from)
       known.current.set(to, {
         handle: from,
@@ -204,10 +235,15 @@ export function useKeptSuite(
 
   const current = useCallback(() => known.current.get(latest.current.doc.book ?? "")?.handle, []);
 
+  const goOn = useCallback(() => {
+    for (const copy of known.current.values()) copy.waits = false;
+    write();
+  }, [write]);
+
   const isKept = useCallback((now: WorkspaceDoc) => on && written === now, [on, written]);
 
   return useMemo(
-    () => ({ on, full: on && full, current, behind, start, stop, attach, write, isKept }),
-    [on, full, current, behind, start, stop, attach, write, isKept]
+    () => ({ on, full: on && full, current, behind, start, stop, attach, goOn, write, isKept }),
+    [on, full, current, behind, start, stop, attach, goOn, write, isKept]
   );
 }

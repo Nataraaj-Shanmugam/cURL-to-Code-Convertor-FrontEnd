@@ -217,6 +217,22 @@ describe("a check that compares the answer with what was sent", () => {
     }
   });
 
+  it("sends the form as it was pasted", async () => {
+    const body = "a=%E9&flag&u=1&b=x%20y+z&=lone";
+    for (const target of TARGETS) {
+      const { files } = await generate(sent(`curl https://a.io/v1/x -d '${body}'`, "form u"), {
+        target,
+      });
+      expect(all(files.filter((f) => f.tab === "test"))).toContain(body);
+    }
+    // A value that is new in every run is the same one in the body and in the check.
+    const fresh = sent("curl https://a.io/v1/x -d 'u=1&t=2'", "form u");
+    fresh.items[0]!.parsed.test_design!.sources = { "form u": { kind: "unique", make: "uuid" } };
+    const code = all((await generate(fresh, { target: "java-httpclient" })).files);
+    expect(code.match(/= Unique\.uuid\(\);/g)).toHaveLength(1);
+    expect(code).toMatch(/\.form\("u", sentU\)/);
+  });
+
   it("says so when the test can't compare", async () => {
     for (const target of TARGETS)
       for (const suite of [

@@ -41,7 +41,7 @@ Run everything with `npm run test:coverage` (thresholds: 90% statements, branche
 ## Utilities (`lib/utils`)
 | Feature / rule | Tests |
 |---|---|
-| Suites kept in the browser: only after a yes, no secrets, two tabs, full storage, deleting | `workspace/kept.test.tsx` |
+| Suites kept in the browser: only after a yes, no secrets, two tabs, full storage, deleting | `workspace/kept.test.tsx`, `workspace/keptSafe.test.tsx` |
 | Playground draft kept in memory for Back | `components/PlaygroundPolish321.test.tsx` |
 | Java syntax colours | `utils/prismJava.test.ts` |
 | Java field names (camel case, unique, Jackson-safe) | `codegen/fieldNames.test.ts` |

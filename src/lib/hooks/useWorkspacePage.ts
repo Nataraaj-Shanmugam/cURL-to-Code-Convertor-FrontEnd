@@ -159,9 +159,11 @@ export function useWorkspacePage(
   const untyped = pending.size === 0;
   const settle = useCallback(
     (here = false) => {
+      const before = keptNow();
       const safe = writeKept();
       const copy = keptNow();
-      if (safe && here && copy && timer.current)
+      const behind = !!timer.current || before?.ahead || before?.stamp !== copy?.stamp;
+      if (safe && here && copy && behind)
         latest.current.save({ ...latest.current.copy, kept: copy });
       return untyped && safe;
     },

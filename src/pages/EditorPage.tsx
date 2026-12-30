@@ -6,6 +6,7 @@ import UnsavedChangesDialog from "@/components/features/curl/UnsavedChangesDialo
 import EmptySuite from "@/components/features/workspace/EmptySuite";
 import EditorSkeleton from "@/components/features/workspace/EditorSkeleton";
 import Workspace from "@/components/features/workspace/Workspace";
+import { keptStamp } from "@/lib/design/keptSuites";
 import { useUnsavedChangesGuard } from "@/lib/hooks/useUnsavedChangesGuard";
 import { useWorkspacePage, type WorkingCopy } from "@/lib/hooks/useWorkspacePage";
 import {
@@ -108,7 +109,8 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
   const save = useCallback(({ items, suite, selectedId, settings, kept: copy }: WorkingCopy) => {
     // Once the user has cleared the saved copy, keep it cleared for the rest of this visit.
     // Turning the browser's copy on is a new yes.
-    if ((savedCopyRef.current === "cleared" && !copy) || clearOnLeaveRef.current || !items.length)
+    const keeps = !!copy && keptStamp(copy.id) !== null;
+    if ((savedCopyRef.current === "cleared" && !keeps) || clearOnLeaveRef.current || !items.length)
       return;
     const [first, ...more] = items.map(({ id, originalCurl, parsed }) => ({
       id,

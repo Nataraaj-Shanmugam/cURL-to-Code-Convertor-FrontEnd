@@ -462,6 +462,12 @@ function secretsIn(parsed: ParsedCurl): Known {
   return known;
 }
 
+/** Whether a value stands in one of these requests where everyone sees it. */
+export const openIn = (items: ReadonlyArray<{ parsed: ParsedCurl }>) => {
+  const all = items.map(({ parsed }) => secretsIn(parsed).open);
+  return (value: string): boolean => all.some((open) => open.has(value.trim()));
+};
+
 /**
  * Whether a value is a secret in one of these requests. A text that also stands openly in one is only a secret when it
  * is kept in a variable: "PROD-1001" can be some other request's "code".

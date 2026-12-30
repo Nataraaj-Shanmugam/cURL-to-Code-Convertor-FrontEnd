@@ -259,7 +259,8 @@ export default function Workspace({
       const copy = readKept(id);
       const file = copy && readSuiteFile(copy.text);
       if (file && "content" in file) reopen.current(file.content, copy.handle, true);
-    });
+      else kept?.goOn();
+    }, kept?.goOn);
   }, [kept]);
 
   const keepNow = async () => {

@@ -255,7 +255,7 @@ export function emitTypeScript(plan: SuitePlan): { files: TargetFile[]; warnings
           ["query", r.query],
           ["header", r.headers],
           ["cookie", r.cookies],
-          ["form", form],
+          ["form", b.kind === "form" ? form : r.compared],
         ] as const
       ).flatMap(([kind, list]) => list.map((e) => [`${kind} ${e.key}`, e] as const))
     );

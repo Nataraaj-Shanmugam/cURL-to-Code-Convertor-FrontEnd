@@ -130,6 +130,8 @@ export interface PlannedRequest {
   auth: RequestModel["auth"];
   connection: Connection;
   body: PlanBody;
+  /** Form values a check compares with, where the body itself is written as it was pasted. */
+  compared: Entry[];
   signed: boolean;
   status: number[];
   tags: string[];
@@ -486,6 +488,14 @@ export function planSuite(job: SuiteJob): SuitePlan {
       plan.left.push(
         `${item.name}: ${count((design?.checks?.length ?? 0) - checks.length, "check")} that read${(design?.checks?.length ?? 0) - checks.length === 1 ? "s" : ""} the answer's XML.`
       );
+    const compared = formEntries(model).filter((e) =>
+      checks.some((c) => c.kind === "sent" && c.place === `form ${e.key}`)
+    );
+    // One that is new in every run is made once, so the body has to take it from there.
+    const fresh = compared.filter((e) =>
+      e.value.some((p) => typeof p !== "string" && p.from?.kind === "unique")
+    );
+    const body = planBody(model, new Set([...d.varied, ...fresh.map((e) => `form ${e.key}`)]));
     const request: PlannedRequest = {
       id: item.id,
       title: item.name,
@@ -507,16 +517,8 @@ export function planSuite(job: SuiteJob): SuitePlan {
       credentials,
       auth: model.auth && model.auth.type !== "basic" ? model.auth : null,
       connection: connectionOf(model),
-      // A form value that a check compares with is written apart, as one that a row changes.
-      body: planBody(
-        model,
-        new Set([
-          ...d.varied,
-          ...checks.flatMap((c) =>
-            c.kind === "sent" && c.place.startsWith("form ") ? [c.place] : []
-          ),
-        ])
-      ),
+      body,
+      compared: body.kind === "text" ? compared : [],
       signed: model.signed,
       status: design?.status?.length ? design.status : [Number(item.statusCode) || 200],
       tags: [...new Set([...settings.tags, ...(design?.tags ?? [])])],
@@ -541,10 +543,9 @@ export function planSuite(job: SuiteJob): SuitePlan {
         (c.kind !== "sent" || sendsApart(request, c.place))
     );
     const lost = checks.filter((c) => c.kind === "sent" && !request.checks.includes(c)).length;
-    if (lost && !d.step)
-      plan.left.push(
-        `${item.name}: ${count(lost, "check")} that compare${lost === 1 ? "s" : ""} the answer with a value the test doesn't hold on its own.`
-      );
+    const note = `${item.name}: ${count(lost, "check")} that compare${lost === 1 ? "s" : ""} the answer with a value the test doesn't hold on its own.`;
+    // A request can stand in a flow and alone.
+    if (lost && !plan.left.includes(note)) plan.left.push(note);
     for (const name of model.signedHeaders)
       if (!plan.signedHeaders.includes(name)) plan.signedHeaders.push(name);
     if (request.body.kind === "file")
@@ -746,11 +747,21 @@ function sendsApart(r: PlannedRequest, place: Place): boolean {
     has("query", r.query) ||
     has("header", r.headers) ||
     has("cookie", r.cookies) ||
-    (r.body.kind === "form" && has("form", r.body.entries))
+    has("form", r.body.kind === "form" ? r.body.entries : r.compared)
   );
 }
 
 const APART = /^(form|xml|part) /;
+
+function formEntries({ form, body }: RequestModel): Entry[] {
+  if (!form || body.kind === "none" || body.kind === "files") return [];
+  const pairs = formPairs(body.text).filter((pair) => pair.rawName);
+  const keys = numbered(pairs.map((pair) => pair.name));
+  return pairs.map((pair, i) => ({
+    key: keys[i]!,
+    value: body.cuts?.find((c) => c.span.start === pair.span.start)?.hole.value ?? [pair.value],
+  }));
+}
 
 function planBody(m: RequestModel, varied: ReadonlySet<Place>): PlanBody {
   const b = m.body;
@@ -770,17 +781,8 @@ function planBody(m: RequestModel, varied: ReadonlySet<Place>): PlanBody {
   const pieces = b.pieces ?? [b.text];
   const changes = [...varied].some((p) => APART.test(p));
   if (m.form) {
-    if (!changes) return { kind: "text", pieces };
     // Each pair apart, so a row can change it; the values are encoded again when the test runs.
-    const pairs = formPairs(b.text).filter((pair) => pair.rawName);
-    const keys = numbered(pairs.map((pair) => pair.name));
-    return {
-      kind: "form",
-      entries: pairs.map((pair, i) => ({
-        key: keys[i]!,
-        value: b.cuts?.find((c) => c.span.start === pair.span.start)?.hole.value ?? [pair.value],
-      })),
-    };
+    return changes ? { kind: "form", entries: formEntries(m) } : { kind: "text", pieces };
   }
   if (b.value !== undefined && b.value !== null && typeof b.value === "object")
     return { kind: "json", text: b.text, value: b.value, pieces, holes: b.holes ?? new Map() };

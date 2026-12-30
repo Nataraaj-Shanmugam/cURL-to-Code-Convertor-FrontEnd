@@ -54,7 +54,9 @@ export class Checks {
   sentText(path: string, value: string | undefined): this {
     const actual = this.at(path);
     const right = actual !== undefined && textOf(actual) === value;
-    return value === undefined ? this : this.that(right, path, value, this.shown(path));
+    if (value === undefined) return this;
+    // Between quotes a short secret is known as a value.
+    return this.that(right, path, maskAnswer(JSON.stringify(value)).slice(1, -1), this.shown(path));
   }
 
   oneOf(path: string, values: Json[]): this {

@@ -267,7 +267,7 @@ export function emitJava(plan: SuitePlan): { files: TargetFile[]; warnings: stri
       ["query", r.query],
       ["header", r.headers],
       ["cookie", r.cookies],
-      ["form", r.body.kind === "form" ? r.body.entries : []],
+      ["form", r.body.kind === "form" ? r.body.entries : r.compared],
     ] as const)
       for (const e of list) places.set(`${kind} ${e.key}`, e);
     // A value made for this run is made once, here, when a check compares it with the answer.
