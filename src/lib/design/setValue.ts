@@ -192,7 +192,8 @@ const STARTS = "(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2}|\\\\u[0-9A-Fa-f]{4}|\\\\
 function without(text: string, value: string, mark: string, whole = false): string {
   if (value.length < 6)
     return text.replace(new RegExp(`(?<![\\w-])${anySpelling(value)}(?![\\w-])`, "g"), () => mark);
-  if (whole && (value.length < 10 || (value.length < 20 && /^\d+$/.test(value))))
+  // Zq7-kP2 is found inside a word too: nothing ordinary holds it.
+  if (whole && /^(?:\d{1,19}|(?=.{1,9}$)(?:[a-z]+|[A-Z]+|[A-Z][a-z]+)\d*)$/.test(value))
     return text.replace(
       new RegExp(`${STARTS}${anySpelling(value)}(?![A-Za-z0-9])`, "g"),
       () => mark

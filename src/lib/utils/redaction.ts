@@ -467,7 +467,7 @@ export function redactBodyString(body: string, opts: RedactOptions = {}): string
 /** Whether a body, or one value of it, holds a secret; also as YAML lines (`password: x`). */
 export function holdsSecret(text: string): boolean {
   if (redactBodyString(text) !== text) return true;
-  return [...text.matchAll(/^[ \t-]*["']?([\w.-]+)["']?[ \t]*:[ \t]+\S/gm)].some((m) => isSecretName(m[1]!));
+  return [...text.matchAll(/^[ \t-]*["']?(\w[\w.-]*)["']?[ \t]*:[ \t]+\S/gm)].some((m) => isSecretName(m[1]!));
 }
 
 const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
@@ -507,27 +507,49 @@ function redactBodyStringAt(body: string, given: RedactOptions, depth: number): 
   return redactText(depth ? body : redactYamlLines(body, sub), opts);
 }
 
+/** GraphQL sent as text: `token: $token) {` is no YAML line. */
+const GRAPHQL = /^(?:[ \t]*#.*\n|\s)*(?:query|mutation|subscription|fragment)\b(?![ \t]*:)/;
+const YAML_LINE = /^([ \t-]*)(["']?)(\w[\w.-]*)\2[ \t]*:(?:[ \t]+(.*))?$/;
+/** `password: x` inside `{…}` on one line. */
+const YAML_PAIR = /([{,][ \t]*(["']?)(\w[\w.-]*)\2[ \t]*:[ \t]+)("(?:[^"\\]|\\.)*"|'[^']*'|[^,{}[\]"'\s][^,{}[\]]*)/g;
+
 /** `password: x` in a YAML body, with the lines that belong to it. */
-const YAML_LINE = /^([ \t-]*)(["']?)([\w.-]+)\2[ \t]*:[ \t]+(\S.*)$/;
 function redactYamlLines(body: string, sub: (value: string) => unknown): string {
-  let under = -1;
+  if (GRAPHQL.test(body)) return body;
+  const hide = (text: string): string => {
+    const [, quote = "", inner = text] = /^(["'])(.*)\1$/.exec(text) ?? [];
+    return inner ? quote + String(sub(inner)) + quote : text;
+  };
+  /** The secret name the next lines belong to: how deep it stands, and whether its value is text or a list. */
+  let open: { deep: number; text: boolean; list: boolean } | null = null;
+  const line = (own: string): string => {
+    if (!own.trim()) return own;
+    const deep = own.length - own.trimStart().length;
+    if (open && (deep > open.deep || (open.list && deep === open.deep && /^-( |$)/.test(own.trimStart())))) {
+      if (open.text) return own.slice(0, deep) + String(sub(own.slice(deep)));
+      const [, before = "", value = ""] =
+        /^([ \t]*(?:-[ \t]+)*(?:(?:"[^"]*"|'[^']*'|\w[\w.-]*)[ \t]*:(?:[ \t]+|$))?)(.*)$/.exec(own) ?? [];
+      return /^(?:-|[|>][-+\d]*|[\]}],?)?$/.test(value) ? own : before + hide(value);
+    }
+    open = null;
+    const [, indent = "", , name = "", value = ""] = YAML_LINE.exec(own) ?? [];
+    if (!name || !isSecretName(name))
+      return own.replace(YAML_PAIR, (pair, before: string, _quote, key: string, held: string) =>
+        isSecretName(key) ? before + hide(held.trimEnd()) : pair
+      );
+    // &name and !!str stand before the value, *name says it is elsewhere.
+    const said = value.replace(/^(?:[&!]\S*(?:[ \t]+|$))+/, "");
+    if (said.startsWith("*")) return own;
+    const none = !said || said.startsWith("#");
+    const text = /^[|>][-+\d]*(?:[ \t]+#.*)?$/.test(said);
+    open = { deep: indent.length, text, list: none };
+    return none || text ? own : own.slice(0, own.length - said.length) + hide(said);
+  };
   return body
     .split("\n")
-    .map((line) => {
-      const own = line.trimEnd();
-      const deep = own.length - own.trimStart().length;
-      if (under >= 0 && own && deep > under)
-        return line.slice(0, deep) + String(sub(own.slice(deep))) + line.slice(own.length);
-      under = -1;
-      const [, indent = "", , name = "", value = ""] = YAML_LINE.exec(own) ?? [];
-      if (!name || !isSecretName(name) || /^[[{&*#]/.test(value)) return line;
-      if (/^[|>][-+\d]*$/.test(value)) {
-        under = indent.length;
-        return line;
-      }
-      const [, quote = "", text = value] = /^(["'])(.*)\1$/.exec(value) ?? [];
-      const at = own.length - value.length;
-      return own.slice(0, at) + quote + String(sub(text)) + quote + line.slice(own.length);
+    .map((whole) => {
+      const own = whole.trimEnd();
+      return line(own) + whole.slice(own.length);
     })
     .join("\n");
 }

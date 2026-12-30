@@ -22,36 +22,38 @@ const decoded = (base64: string): string => {
 };
 
 const encoded = (text: string): string =>
-  btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+  btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(""));
+
+const percentDecoded = (text: string): string => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
 
 /** The ways one secret can be typed again: the whole header, the key in it, "Basic dXNlcjpwYXNz" or its password. */
-function shapesOf(text: string): string[] {
+function shapesOf(text: string, encodedOnly?: ReadonlySet<string>): string[] {
   const [, scheme = "", key = ""] = /^\s*([A-Za-z][\w.-]*)\s+(\S+)\s*$/.exec(text) ?? [];
   const pair = scheme.toLowerCase() === "basic" ? decoded(key) : "";
   const at = pair.indexOf(":");
   const password = pair.slice(at + 1);
-  let plain = text;
-  try {
-    plain = decodeURIComponent(text);
-  } catch {
-    // Not encoded.
-  }
   return [
     text,
-    plain,
+    ...(encodedOnly?.has(text) ? [] : [percentDecoded(text)]),
     text.replace(/^"(.*)"$/s, "$1"),
     ...(key ? [key] : []),
     // "KEY:" and "KEY:x" are a key and no password.
     ...(at >= 0 ? [pair, password.length < 2 ? pair.slice(0, at) : password] : []),
-    ...[...text.matchAll(/\b(?:token|signature|response|[\w-]*key)="?([^",\s&]+)/gi)].map(
-      (m) => m[1]!
-    ),
+    ...[
+      ...text.matchAll(/(?<![\w-])(?:token|signature|response|[\w-]{0,40}key)="?([^",\s&]+)/gi),
+    ].map((m) => m[1]!),
   ];
 }
 
 /** What -u user:password is in the header. */
 const basicPair = ({ auth_config: auth }: ParsedCurl): string[] =>
-  typeof auth?.user === "string" && typeof auth.password === "string" && auth.password
+  typeof auth?.user === "string" && typeof auth.password === "string"
     ? [encoded(`${auth.user}:${auth.password}`)]
     : [];
 
@@ -74,18 +76,31 @@ const plainCookies = (parsed: ParsedCurl): Set<string> =>
     )
   );
 
+/** tz=Asia%2FKolkata: hidden as it stands, but Asia/Kolkata is no secret where the cookie's name isn't one's. */
+const ordinaryCookies = (parsed: ParsedCurl): Set<string> =>
+  new Set(
+    Object.entries(parsed.cookies ?? {}).flatMap(([name, value]) =>
+      typeof value === "string" &&
+      !isSecretCookie(name, "") &&
+      !/[A-Za-z0-9_-]{16}/.test(percentDecoded(value))
+        ? [value]
+        : []
+    )
+  );
+
 const perRequest = new WeakMap<ParsedCurl, { sent: string[]; chosen: string[] }>();
 const secretsOf = (parsed: ParsedCurl) => {
   let known = perRequest.get(parsed);
   if (!known) {
     const plain = plainCookies(parsed);
+    const ordinary = ordinaryCookies(parsed);
     known = {
       sent: [...secretTexts(parsed), ...basicPair(parsed)]
         .filter((text) => !plain.has(text))
-        .flatMap(shapesOf)
+        .flatMap((text) => shapesOf(text, ordinary))
         .filter((text) => !saysNothing(text)),
       chosen: chosenSecretValues(parsed)
-        .flatMap(shapesOf)
+        .flatMap((text) => shapesOf(text))
         .filter((text) => text.length > 3 && !(saysNothing(text) && !/^\d+$/.test(text))),
     };
     perRequest.set(parsed, known);

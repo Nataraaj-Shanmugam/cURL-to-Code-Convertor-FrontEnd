@@ -1,4 +1,5 @@
 /** Suites kept in the browser: only after a yes, and never with a secret. */
+import { redactBodyString } from "@/lib/utils/redaction";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { emptySuite } from "@/lib/design/defaults";
@@ -329,6 +330,39 @@ describe("secrets in what the user typed", () => {
       ...values,
       NOTE: "x%20[REDACTED], [REDACTED]",
     });
+  });
+
+  it("in every form a YAML body gives them, are hidden", () => {
+    const bodies = [
+      `private_key: |\n  HEAD-1\n\n  S3CR-et77`,
+      `token: | # c\n  S3CR-et77`,
+      `login: {user: a, password: S3CR-et77}`,
+      `password:\n  S3CR-et77`,
+      `tokens:\n- S3CR-et77`,
+      `password: "x-771\n  S3CR-et77"`,
+      `password: &p S3CR-et77`,
+    ];
+    for (const yaml of bodies) {
+      const curl = `curl -X POST https://a.io/x -H 'Content-Type: application/yaml' --data-binary 'a: b\n${yaml}\nnote: plain'`;
+      const text = written(entry("a", curl), {});
+      expect(text).not.toContain("S3CR-et77");
+      expect(text).toContain("note: plain");
+    }
+  });
+
+  it("leave plain cookies, GraphQL and other words as they are", () => {
+    const cookies = `curl https://a.io/x -b 'tz=Asia%2FKolkata; city=New%20Delhi; mail=asha99%40bank.io'`;
+    const values = { TIMEZONE: "Asia/Kolkata", MAIL: "asha99@bank.io" };
+    const text = written(entry("a", cookies), {
+      name: "New Delhi suite",
+      environments: [{ name: "qa", values }],
+    });
+    for (const word of ["New Delhi suite", "Asia/Kolkata", "asha99@bank.io"])
+      expect(text).toContain(word);
+    const query = "query Q($token: String) {\n  me(\n    token: $token) {\n    id\n  }\n}";
+    expect(redactBodyString(query)).toBe(query);
+    const mixed = `curl -X POST https://a.io/x -d '{"password":"Zq7-kP2"}'`;
+    expect(written(entry("a", mixed), { name: "loginZq7-kP2" })).not.toContain("Zq7-kP2");
   });
 
   it("leave the API's own addresses and plain settings alone", () => {
