@@ -10,6 +10,7 @@ import { generatePreview } from "@/lib/codegen/preview";
 import { readCommands, splitCommands } from "@/lib/design/incoming";
 import { syncPath } from "@/lib/design/sources";
 import { settleEdit } from "@/lib/hooks/useEditorState";
+import { redactBatchSnapshot } from "@/lib/utils/batchStorage";
 import { forgetAllLiveRequests } from "@/lib/utils/liveRequestStore";
 import { loadPlaygroundDraft, savePlaygroundDraft } from "@/lib/utils/playgroundDraft";
 import BatchEditorPage from "@/pages/BatchEditorPage";
@@ -343,7 +344,6 @@ describe("a value that an imported file calls secret, in another command", () =>
     ],
     ["a piece of a number", `curl https://a.com/x -d '{"n":1234567890123}'`, "12345678"],
     ["the name of a host", "curl api.acme-tenant.com/v1/x", "acme-tenant"],
-    ["a name of a field", `curl https://a.com/x -d '{"acme-9f8e":"p1"}'`, "acme-9f8e"],
   ])("is not one where it is %s", (_what, curl, value) => {
     const { parsed, originalCurl, sources } = read(curl, value);
     expect(sources).toBeUndefined();
@@ -360,6 +360,38 @@ describe("a value that an imported file calls secret, in another command", () =>
     expect(read(`${put} -H 'X-Ref: acme-9f8e'`, "acme-9f8e", "tenant", more).sources).toEqual({
       "header X-Ref": { kind: "secret", name: "TENANT" },
     });
+  });
+
+  const URL_SECRET = "https://hooks.acme-chat.com/services/T02AB/x8Kq2LmZ91";
+  it.each([
+    [
+      "twice in a body that is only text",
+      "-H 'Content-Type: application/graphql' -d '{ a(r:\"S1\", p:\"S2\") }'",
+    ],
+    [
+      "before a colon or an equals sign",
+      "-H 'Content-Type: text/csv' -H 'X-Ref: S1:sub' -d 'S1=5, S2: 6'",
+    ],
+    ["after an encoded character", "-G -d 'q=a%20S1' -d 'f=ref%3DS2'"],
+    ["two in one value", `-H 'X-Ref: S1.S2' -d '{"n":"a\\nS1 S2"}'`],
+    ["as a name", `-d '{"S1":1}' -H 'S2: 1'`],
+    ["in an option", "-A 'S1' -u 'bob:S2'"],
+    ["an address with a secret part", `-H 'X-Callback: ${URL_SECRET}'`],
+  ])("does not show in the command: %s", (_what, rest) => {
+    const [one, two] = ["acme-tenant-9f8e7d6c", "zeta-ref-44c1b2"];
+    const curl = `curl https://a.com/x ${rest.split("S1").join(one).split("S2").join(two)}`;
+    const known = [
+      { name: "tenant", value: one },
+      { name: "partner", value: two },
+      { name: "hook", value: URL_SECRET },
+    ];
+    const { items } = readCommands([{ curl }], known);
+    expect(items[0]!.originalCurl).toContain("{{");
+    const stored = JSON.stringify(redactBatchSnapshot({ items, failures: [] } as never));
+    for (const secret of [one, two, "x8Kq2LmZ91"]) {
+      expect(items[0]!.originalCurl).not.toContain(secret);
+      expect(stored).not.toContain(secret);
+    }
   });
 
   it("does not show in a command that can't be read, or in a body that is only text", () => {

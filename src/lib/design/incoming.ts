@@ -169,11 +169,12 @@ export function readCommands(
       : { text: curl, secrets: [] };
     // Those the user put in: what stood in an imported command as plain text is no secret there.
     const original = from && (marked?.of ?? was);
+    const asText = original?.replace(/:\/\/[^\s/?#'"]*/g, "://");
     const put =
       original === curl
         ? []
         : [...secrets, ...known].filter(
-            (s) => !original?.includes(s.value) || secrets.includes(s as Secret)
+            (s) => !asText?.includes(s.value) || secrets.includes(s as Secret)
           );
     // A {{name}} without a value becomes a setting, a secret or a link, also when nothing else is known of the request.
     const told = from ? (from.design ?? {}) : undefined;
@@ -209,7 +210,7 @@ export function readCommands(
       const titled = name && !isAddress(name);
       items.push({
         id,
-        originalCurl: withNames(shown(command), used),
+        originalCurl: withNames(shown(command), used, parsed.base_url),
         parsed: titled ? { ...parsed, test_design: { ...parsed.test_design, name } } : parsed,
       });
       if (from?.hostTemplate && !part && parsed.base_url)
