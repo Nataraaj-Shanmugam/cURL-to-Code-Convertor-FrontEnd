@@ -15,7 +15,7 @@ export interface KnownSecret {
 }
 
 /** /services/v2/chat-hooks/2016-06-01: parts of an address that say what it is, not who may use it. */
-const PLAIN_PART = /^([a-z]*\d{0,2}|\d{1,4})([-_.]([a-z]+\d{0,2}|\d{1,4}))*$/i;
+const PLAIN_PART = /^([a-z]*([-_.][a-z]+)*\d{0,2}|\d{4}-\d{2}(-\d{2})?|v?\d{1,3}(\.\d{1,3})*)$/i;
 
 /** Too short, a plain word or a plain address: found in another command, it is most likely not the secret. */
 const saysNothing = (value: string): boolean => {
@@ -27,10 +27,6 @@ const saysNothing = (value: string): boolean => {
   );
 };
 
-/** "a.com:8080" of an address, without a user name. */
-const hostOf = (address: string): string =>
-  /^(?:\w+:\/\/)?(?:[^/?#]*@)?([^/?#]*)/.exec(address)?.[1] ?? "";
-
 const decoded = (text: string): string => {
   try {
     return decodeURIComponent(text);
@@ -39,23 +35,80 @@ const decoded = (text: string): string => {
   }
 };
 
-/** The secret parts of an address, for a command that calls it: its path and query are the request's own there. */
-function partsOf({ name, value }: KnownSecret, baseUrl: string): KnownSecret[] {
-  if (!/^\w+:\/\//.test(value) || hostOf(value) !== hostOf(baseUrl)) return [];
-  const parts = value
-    .split(/[/?#&=]/)
-    .slice(3)
-    .filter((part) => !PLAIN_PART.test(part))
-    .map(decoded);
-  return [...new Set(parts)].map((part, i) => ({
-    name: `${name}Part${i ? i + 1 : ""}`,
-    value: part,
-  }));
+interface Address {
+  /** In small letters, without the usual port. */
+  host: string;
+  path: string[];
+  query: Array<[string, string]>;
 }
+
+function addressOf(text: string): Address | null {
+  const read =
+    /^(?:\w+:\/\/(?:[^/?#@]*@)?([\w.-]+(?::\d+)?)|([\w-]+(?:\.[\w-]+)+(?::\d+)?)(?=\/))([^?#]*)(?:\?([^#]*))?/.exec(
+      text
+    );
+  if (!read) return null;
+  return {
+    host: (read[1] ?? read[2]!).toLowerCase().replace(/:(80|443)$/, ""),
+    path: read[3]!.split("/"),
+    query: (read[4] ?? "").split("&").map((pair) => {
+      const at = pair.indexOf("=");
+      return at < 0 ? [pair, ""] : [decoded(pair.slice(0, at)), decoded(pair.slice(at + 1))];
+    }),
+  };
+}
+
+/** A part of a secret address where the request itself calls that address. */
+interface AddressPart extends KnownSecret {
+  /** Where it stands in the path. */
+  index?: number;
+  /** It is found by where it stands, however short it is. */
+  sure?: true;
+}
+
+/**
+ * The secret parts of an address, for a command that calls it: its path and query are the request's own there, so the
+ * address as a whole is nowhere. On another path of the same host, only a part that can't be a plain ID counts.
+ */
+function partsOf({ name, value }: KnownSecret, called: Address | null): AddressPart[] {
+  const own = called && !saysNothing(value) ? addressOf(value) : null;
+  if (!own || own.host !== called!.host) return [];
+  while (own.path.length > 1 && !own.path[own.path.length - 1]) own.path.pop();
+  const same = own.path.every((part, i) => decoded(part) === decoded(called!.path[i] ?? ""));
+  const at = own.path.flatMap((part, index) => (PLAIN_PART.test(part) ? [] : [index]));
+  const given = own.query.map(([, text]) => text).filter((text) => !PLAIN_PART.test(text));
+  const parts: AddressPart[] = [
+    ...at.map((index) => ({
+      name,
+      value: decoded(own.path[index]!),
+      ...(same && { index, sure: true as const }),
+    })),
+    ...given.map((text) => ({ name, value: text })),
+  ].filter(
+    (p) =>
+      "sure" in p ||
+      (p.value.length >= (same ? 8 : 12) && /\d/.test(p.value) && /[a-z]/i.test(p.value))
+  );
+  const names = [...new Set(parts.map((p) => p.value))];
+  return parts.map((p) => {
+    const n = names.indexOf(p.value);
+    return { ...p, name: `${name}Part${n ? n + 1 : ""}` };
+  });
+}
+
+/** Half of an emoji can't be encoded. */
+const encodedOrSame = (text: string): string => {
+  try {
+    return encodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
 
 /** How a value can be written: as it is, in an address, in JSON, and each between single quotes. */
 const spellings = (value: string): string[] => {
-  const forms = [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)];
+  const encoded = encodedOrSame(value);
+  const forms = [value, JSON.stringify(value).slice(1, -1), encoded];
   forms.push(
     forms[2]!.replace(/%20/g, "+"),
     forms[2]!.replace(/%../g, (hex) => hex.toLowerCase()),
@@ -81,10 +134,21 @@ interface Told {
 }
 
 const made = new WeakMap<KnownSecret, Told | null>();
-function told(secret: KnownSecret): Told | null {
+function told(secret: AddressPart): Told | null {
   let known = made.get(secret);
   if (known === undefined) {
-    const forms = saysNothing(secret.value) ? [] : spellings(secret.value);
+    const { value, sure } = secret;
+    // An address is the same one with another query, and without its https.
+    const address = /^\w+:\/\/[^?#]*/.exec(value)?.[0];
+    const forms =
+      saysNothing(value) && !sure
+        ? []
+        : [
+            value,
+            ...(address && !saysNothing(address)
+              ? [address, address.replace(/^\w+:\/\//, "")]
+              : []),
+          ].flatMap(spellings);
     known = forms.length
       ? { secret, forms, found: new RegExp(forms.map(pattern).join("|")) }
       : null;
@@ -110,9 +174,11 @@ export function withKnownSecrets(
   known: readonly KnownSecret[]
 ): { parsed: ParsedCurl; used: KnownSecret[] } {
   const base = String(parsed.base_url ?? "");
-  const all = telling(known.flatMap((s) => [s, ...partsOf(s, base)]));
+  const called = addressOf(`${base}${parsed.endpoint ?? ""}`);
+  const parts = known.flatMap((s) => partsOf(s, called));
+  const all = telling([...known, ...parts.filter((p) => !p.sure)]);
   // Most commands hold none of them.
-  if (!all.length) return { parsed, used: [] };
+  if (!all.length && !parts.length) return { parsed, used: [] };
   const used = new Set<KnownSecret>();
   /** The first of the secrets in a text; each of them is noted. */
   const secretIn = (text: string): KnownSecret | undefined => {
@@ -127,29 +193,32 @@ export function withKnownSecrets(
   if (out.query_params !== parsed.query_params)
     out = { ...out, url: withNames(String(out.url ?? ""), [...used], base) };
 
+  const sources: Record<Place, Source> = {};
   for (const part of pathParts(out)) {
-    const secret = part.name ? undefined : secretIn(part.value);
+    if (part.name) continue;
+    const here = parts.find((p) => p.index === part.index);
+    if (here) used.add(here);
+    const secret = here ?? secretIn(part.value);
     if (!secret) continue;
     const base = linkName(secret.name) + (part.value === secret.value ? "" : "Part");
     const taken = new Set((out.path_parameters ?? []).map(String));
     let name = base;
     for (let n = 2; taken.has(name); n++) name = `${base}${n}`;
     out = namePathPart(out, part.index, name);
+    sources[`path ${name}`] = {
+      kind: "secret",
+      name: settingName(part.value === secret.value ? secret.name : name),
+    };
   }
 
-  const sources: Record<Place, Source> = {};
   for (const p of listPlaces(out)) {
     if (p.type !== "text" && p.type !== "number") continue;
     const text = placeText(p.json);
     const secret = secretIn(text);
-    // A place that is secret by its name, or that has a source, is already looked after.
-    if (!secret || p.secret || out.test_design?.sources?.[p.place]) continue;
-    const name =
-      text === secret.value
-        ? secret.name
-        : p.kind === "path"
-          ? p.label
-          : `${secret.name} ${p.label}`;
+    if (!secret || sources[p.place] || out.test_design?.sources?.[p.place]) continue;
+    // A place that is secret by its name is already looked after; of an address, only what follows such a name is.
+    if (p.secret && !text.includes("://")) continue;
+    const name = text === secret.value ? secret.name : `${secret.name} ${p.label}`;
     sources[p.place] = { kind: "secret", name: settingName(name) };
   }
   // A password is one by its place; the shown command gets its name.
@@ -194,7 +263,7 @@ function withNamedParts(parsed: ParsedCurl, named: (text: string) => string): Pa
       : kind === "json"
         ? before.replace(/"(?:[^"\\]|\\.)*"(?=\s*:)/g, named)
         : before.replace(
-            /(^|&)([^&=]+)(?==)/g,
+            /(^|&)([^&=]+)(?=[=&]|$)/g,
             (_all, and: string, name: string) => and + named(name)
           );
   return data === before
@@ -213,13 +282,13 @@ export function withNames(
     for (const form of forms)
       if (!names.has(form) && text.includes(form)) names.set(form, secret.name);
   if (!names.size) return text;
-  const port = hostOf(baseUrl);
+  const port = /^(?:\w+:\/\/)?(?:[^/?#]*@)?([^/?#]*)/.exec(baseUrl)?.[1] ?? "";
   const hosts = port ? [port, port.replace(/:\d+$/, "")] : [];
   const forms = [...names.keys()].sort((a, b) => b.length - a.length);
   // A {{name}} that is there already stays whole.
-  const any = new RegExp(["\\{\\{[^{}]*\\}\\}", ...forms.map(pattern)].join("|"), "g");
+  const any = new RegExp(["\\{\\{[\\w.$ -]*\\}\\}", ...forms.map(pattern)].join("|"), "g");
   return text.replace(any, (whole, at: number) => {
-    const name = names.get(whole);
+    const name = names.get(whole) ?? names.get(whole.replace(/^\{\{\s*|\s*\}\}$/g, ""));
     return name === undefined || hosts.includes(wordAt(text, at, at + whole.length))
       ? whole
       : `{{${name}}}`;

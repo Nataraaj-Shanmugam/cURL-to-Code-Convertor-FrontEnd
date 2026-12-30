@@ -419,10 +419,76 @@ describe("a value that an imported file calls secret, in another command", () =>
     const names = Object.values(parsed.test_design!.sources!).map(
       (s) => (s as { name: string }).name
     );
-    expect(names).toEqual(["HOOK_PART", "HOOK_PART2"]);
+    expect(names).toEqual(["HOOK_PART", "HOOK_PART2", "HOOK_PART3"]);
     expect(originalCurl).toMatch(/\/services\/\{\{hookPart\}\}\/\{\{hookPart2\}\}\//);
     const other = "curl 'https://a.com/T0123ABCD?api-version=2016-06-01'";
     expect(read(other, hook).sources).toBeUndefined();
+  });
+
+  const HOOK = "https://hooks.acme-chat.com/in/9f8e7d6c5b4a3f2e?channel=ops&v=1";
+  it.each([
+    [
+      "short parts",
+      "https://hooks.zapier.com/hooks/catch/1234567/bx7k2q/",
+      (u: string) => u,
+      "bx7k2q",
+    ],
+    [
+      "groups of letters",
+      "https://api.b.com/activate/ABCD-1234-EFGH-5678",
+      (u: string) => u,
+      "ABCD-1234",
+    ],
+    ["another query", HOOK, (u: string) => u.replace("ops", "dev"), "9f8e7d6c"],
+    [
+      "capitals and a port",
+      HOOK,
+      (u: string) => u.replace("hooks.acme-chat.com", "Hooks.Acme-chat.com:443"),
+      "9f8e7d6c",
+    ],
+    ["another path", HOOK, (u: string) => u.replace("/in/", "/v2/"), "9f8e7d6c"],
+  ])("does not show where a secret address is called: %s", (_what, hook, change, secret) => {
+    const known = [{ name: "hook", value: hook }];
+    const called = change(hook);
+    for (const curl of [
+      `curl -X POST '${called}' -d '{"a":1}'`,
+      `curl https://a.com/x -d '{"cb":"${hook.replace("ops", "dev")}"}'`,
+      `curl '${hook.replace("ops", "dev")}' -H 'X-A: 1`,
+    ]) {
+      const { items, failures } = readCommands([{ curl }], known);
+      const stored = JSON.stringify(redactBatchSnapshot({ items, failures } as never));
+      expect(stored).not.toContain(secret);
+      expect(items[0]?.originalCurl ?? failures[0]!.curl).not.toContain(secret);
+    }
+  });
+
+  it.each([
+    ["/cb", (v: string) => `-d '{"cb":"${v}"}'`],
+    ["header X-A", (v: string) => `-H 'X-A: ${v}'`],
+    ["query q", (v: string) => `-G -d 'q=${encodeURIComponent(v)}'`],
+    ["form f", (v: string) => `-d 'f=${encodeURIComponent(v)}'`],
+  ])(
+    "is hidden whole in the stored copy where a part of it is known as a secret: %s",
+    (place, rest) => {
+      const value =
+        "https://prod-01.logic.example.com/workflows/abc123def456/run?v=1&sig=AbC%2Bxyz98765";
+      const { items } = readCommands([{ curl: `curl https://a.com/x ${rest(value)}` }]);
+      items[0]!.parsed.test_design = { sources: { [place]: { kind: "secret", name: "CB" } } };
+      const stored = JSON.stringify(redactBatchSnapshot({ items, failures: [] } as never));
+      expect(stored).not.toContain("abc123def456");
+      expect(stored).toContain("curl https://a.com/x");
+    }
+  );
+
+  it("leaves a plain ID and the names of a query alone on the host of a secret address", () => {
+    const hook =
+      "https://api.b.com/customers/12345678/hook?filter[status]=open&customer_id123=5&k=abc12345xyz";
+    const plain = "curl 'https://api.b.com/customers/12345678?page=2&customer_id123=5'";
+    expect(read(plain, hook, "hook").sources).toBeUndefined();
+    expect(read(`curl '${hook}'`, hook, "hook").parsed.query_params).toMatchObject({
+      "filter[status]": "open",
+      customer_id123: "5",
+    });
   });
 
   it("is one where it is encoded in a longer value", () => {

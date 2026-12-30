@@ -243,7 +243,8 @@ export function hideInOriginal(
     return null;
   }
   if (then.some((value) => without(original, value, "") === original)) return null;
-  return maskValues(shown, [...then, ...chosenSecretValues(parsed)], mark);
+  const values = [...then, ...chosenSecretValues(parsed)];
+  return maskValues(withoutAddresses(shown, values, mark), values, mark);
 }
 
 /** The request's name without its secrets: one made from the address repeats a part that is kept in a variable. */
@@ -266,6 +267,33 @@ export function safeName(item: { name: string; parsed: ParsedCurl }): string {
     })
     .join("");
 }
+
+/** The text without these addresses, also where their ?sig= is hidden already and they no longer look the same. */
+function withoutAddresses(text: string, values: readonly string[], mark: string): string {
+  let out = text;
+  for (const value of values) {
+    const address = /^\w+:\/\/[^/?#]+\/[^?#]+(?=[?#])/.exec(value)?.[0];
+    if (!address) continue;
+    for (const [start, rest] of [
+      [address, "[^\\s'\"]*"],
+      [encodeURIComponentSafe(address), "[^\\s'\"&]*"],
+    ] as const)
+      if (out.includes(start))
+        out = out.replace(
+          new RegExp(start.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + rest, "g"),
+          () => mark
+        );
+  }
+  return out;
+}
+
+const encodeURIComponentSafe = (text: string): string => {
+  try {
+    return encodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
 
 const decodeURIComponentSafe = (text: string): string => {
   try {
@@ -306,9 +334,11 @@ export function hideChosen(
   const hidden = chosen.reduce((out, { place, name }) => {
     const value = values.get(place);
     if (!value) return out;
-    const next = value.includes(REDACTED_PLACEHOLDER)
-      ? value.split(REDACTED_PLACEHOLDER).join(mark(name))
-      : mark(name);
+    // Not of an address: what is left of it can be secret too.
+    const next =
+      value.includes(REDACTED_PLACEHOLDER) && !value.includes("://")
+        ? value.split(REDACTED_PLACEHOLDER).join(mark(name))
+        : mark(name);
     return next === value ? out : setValue(out, place, JSON.stringify(next));
   }, redacted);
   // The whole address repeats what the request's own fields say.
