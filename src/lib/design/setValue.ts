@@ -270,19 +270,26 @@ export function safeName(item: { name: string; parsed: ParsedCurl }): string {
 
 /** The text without these addresses, also where their ?sig= is hidden already and they no longer look the same. */
 function withoutAddresses(text: string, values: readonly string[], mark: string): string {
+  const plain = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   let out = text;
   for (const value of values) {
     const address = /^\w+:\/\/[^/?#]+\/[^?#]+(?=[?#])/.exec(value)?.[0];
     if (!address) continue;
-    for (const [start, rest] of [
-      [address, "[^\\s'\"]*"],
-      [encodeURIComponentSafe(address), "[^\\s'\"&]*"],
-    ] as const)
-      if (out.includes(start))
-        out = out.replace(
-          new RegExp(start.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + rest, "g"),
-          () => mark
-        );
+    // Each ?name= with whatever stands after it now.
+    const pairs = value.slice(address.length).match(/[?&#][^&#=]*(=[^&#]*)?/g) ?? [];
+    const names = pairs.map((pair) => pair.split("=")[0]!);
+    const tail = (write: (name: string) => string, rest: string) =>
+      names.map((name) => `(?:${plain(write(name))}${rest})?`).join("");
+    const spelled: Array<[start: string, tail: string]> = [
+      [address, tail((n) => n, "(?:=[^&#\\s'\"\\\\]*)?")],
+      [address.replace(/\//g, "\\/"), tail((n) => n, "(?:=[^&#\\s'\"]*)?")],
+      [
+        encodeURIComponentSafe(address),
+        tail(encodeURIComponentSafe, "(?:%3D(?:(?!%26|%23)[^&\\s'\"])*)?"),
+      ],
+    ];
+    for (const [start, rest] of spelled)
+      if (out.includes(start)) out = out.replace(new RegExp(plain(start) + rest, "gi"), () => mark);
   }
   return out;
 }

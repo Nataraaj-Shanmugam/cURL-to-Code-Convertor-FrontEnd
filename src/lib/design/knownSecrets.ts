@@ -15,7 +15,8 @@ export interface KnownSecret {
 }
 
 /** /services/v2/chat-hooks/2016-06-01: parts of an address that say what it is, not who may use it. */
-const PLAIN_PART = /^([a-z]*([-_.][a-z]+)*\d{0,2}|\d{4}-\d{2}(-\d{2})?|v?\d{1,3}(\.\d{1,3})*)$/i;
+const PLAIN_PART =
+  /^([a-z]{0,15}([-_.][a-z]{1,15})*\d{0,2}|\d{4}-\d{2}(-\d{2})?|v?\d{1,3}(\.\d{1,3})*)$/i;
 
 /** Too short, a plain word or a plain address: found in another command, it is most likely not the secret. */
 const saysNothing = (value: string): boolean => {
@@ -60,10 +61,8 @@ function addressOf(text: string): Address | null {
 
 /** A part of a secret address where the request itself calls that address. */
 interface AddressPart extends KnownSecret {
-  /** Where it stands in the path. */
+  /** Where it stands in the path: found there however short it is. */
   index?: number;
-  /** It is found by where it stands, however short it is. */
-  sure?: true;
 }
 
 /**
@@ -77,23 +76,19 @@ function partsOf({ name, value }: KnownSecret, called: Address | null): AddressP
   const same = own.path.every((part, i) => decoded(part) === decoded(called!.path[i] ?? ""));
   const at = own.path.flatMap((part, index) => (PLAIN_PART.test(part) ? [] : [index]));
   const given = own.query.map(([, text]) => text).filter((text) => !PLAIN_PART.test(text));
-  const parts: AddressPart[] = [
-    ...at.map((index) => ({
-      name,
-      value: decoded(own.path[index]!),
-      ...(same && { index, sure: true as const }),
-    })),
-    ...given.map((text) => ({ name, value: text })),
-  ].filter(
-    (p) =>
-      "sure" in p ||
-      (p.value.length >= (same ? 8 : 12) && /\d/.test(p.value) && /[a-z]/i.test(p.value))
-  );
-  const names = [...new Set(parts.map((p) => p.value))];
-  return parts.map((p) => {
-    const n = names.indexOf(p.value);
-    return { ...p, name: `${name}Part${n ? n + 1 : ""}` };
-  });
+  // Numbered before any is left out: a part has one name in every command.
+  const names = [...new Set([...at.map((index) => decoded(own.path[index]!)), ...given])];
+  const named = (text: string): KnownSecret => {
+    const n = names.indexOf(text);
+    return { name: `${name}Part${n ? n + 1 : ""}`, value: text };
+  };
+  const strong = (text: string) => text.length >= 12 && /\d/.test(text) && /[a-z]/i.test(text);
+  return [
+    ...at
+      .map((index) => ({ ...named(decoded(own.path[index]!)), ...(same && { index }) }))
+      .filter((p) => same || strong(p.value)),
+    ...given.filter((text) => (same ? text.length >= 8 : strong(text))).map(named),
+  ];
 }
 
 /** Half of an emoji can't be encoded. */
@@ -117,6 +112,8 @@ const spellings = (value: string): string[] => {
     forms[1]!.replace(/!/g, "\\u0021"),
     value.replace(/[$`"\\]/g, "\\$&")
   );
+  // PHP writes / as \/ in JSON.
+  if (value.includes("/")) forms.push(forms[1]!.replace(/\//g, "\\/"));
   return [...new Set(forms.flatMap((f) => [f, f.replace(/'/g, "'\\''")]))];
 };
 
@@ -137,16 +134,16 @@ const made = new WeakMap<KnownSecret, Told | null>();
 function told(secret: AddressPart): Told | null {
   let known = made.get(secret);
   if (known === undefined) {
-    const { value, sure } = secret;
+    const { value, index } = secret;
     // An address is the same one with another query, and without its https.
     const address = /^\w+:\/\/[^?#]*/.exec(value)?.[0];
     const forms =
-      saysNothing(value) && !sure
+      saysNothing(value) && index === undefined
         ? []
         : [
             value,
             ...(address && !saysNothing(address)
-              ? [address, address.replace(/^\w+:\/\//, "")]
+              ? [address, address.replace(/^\w+:\/\/|\/$/g, "")]
               : []),
           ].flatMap(spellings);
     known = forms.length
@@ -176,7 +173,8 @@ export function withKnownSecrets(
   const base = String(parsed.base_url ?? "");
   const called = addressOf(`${base}${parsed.endpoint ?? ""}`);
   const parts = known.flatMap((s) => partsOf(s, called));
-  const all = telling([...known, ...parts.filter((p) => !p.sure)]);
+  // The request can repeat such a part in its body or a header.
+  const all = telling([...known, ...parts.map(({ name, value }) => ({ name, value }))]);
   // Most commands hold none of them.
   if (!all.length && !parts.length) return { parsed, used: [] };
   const used = new Set<KnownSecret>();

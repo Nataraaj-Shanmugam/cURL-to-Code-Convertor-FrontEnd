@@ -462,6 +462,34 @@ describe("a value that an imported file calls secret, in another command", () =>
     }
   });
 
+  it("has one name for each part, wherever the address is called and the part is repeated", () => {
+    const hook = "https://discord.example.com/api/webhooks/112233445566/Zx81aBcDeFgHiJ";
+    const [id, token] = ["112233445566", "Zx81aBcDeFgHiJ"];
+    const own = read(
+      `curl '${hook}?wait=true' -H 'X-T: ${token}' -d '{"id":"${id}"}'`,
+      hook,
+      "hook"
+    );
+    expect(own.sources).toMatchObject({
+      "path hookPart": { name: "HOOK_PART" },
+      "path hookPart2": { name: "HOOK_PART2" },
+      "header X-T": { name: "HOOK_PART2" },
+      "/id": { name: "HOOK_PART" },
+    });
+    const other = read(`curl '${hook.replace("/api/", "/api/v10/")}'`, hook, "hook");
+    expect(Object.values(other.sources!)).toEqual([{ kind: "secret", name: "HOOK_PART2" }]);
+  });
+
+  it("goes from the stored command without the fields after it", () => {
+    const value = "https://h.example.com/in/abc123def456?x=1&sig=AbCxyz98765";
+    const curl = `curl https://a.com/x -d 'cb=${value}&text=hello'`;
+    const { items } = readCommands([{ curl }]);
+    items[0]!.parsed.test_design = { sources: { "form cb": { kind: "secret", name: "CB" } } };
+    const stored = JSON.stringify(redactBatchSnapshot({ items, failures: [] } as never));
+    expect(stored).not.toContain("abc123def456");
+    expect(stored).toContain("&text=hello'");
+  });
+
   it.each([
     ["/cb", (v: string) => `-d '{"cb":"${v}"}'`],
     ["header X-A", (v: string) => `-H 'X-A: ${v}'`],
