@@ -128,7 +128,10 @@ The app is a React single-page app with no back end. Parsing (`src/lib/curl/`) a
   cases, checks and flows moved along.
 - **Ready list:** what will not run yet, and what is worth a look, each with a link to the place.
 - **Save file / Open:** the whole suite as one `.curlcraft.json`, without secrets; personal values are swapped first.
-  The suite is not kept in the browser: a reload brings it back in the same tab, closing the tab does not.
+- **Keep in this browser:** off until you turn it on, once per suite. Then every change is saved in this browser too,
+  without secrets, and the Playground lists the suite on the next visit. Open, delete or stop keeping it there. The same
+  suite in two tabs: the second one that changes is kept as a copy. Without it a reload brings the suite back in the same
+  tab, and closing the tab does not.
 - **Generate** writes a project with shared setup (clients, settings, checks and test data in a `support` folder), or
   tests that extend your own framework's base class, or everything in one file as before. Extra choices: tags, one
   file per request, log always or on failure, Allure (Java), a GitHub Actions file, client certificates. A failing test
@@ -188,6 +191,8 @@ Credentials are masked everywhere they are shown, and are not kept in browser st
   with secrets already redacted. The live values stay in memory. Entries expire 8 hours after the last
   activity. Older builds kept the editor state, secrets included, in `localStorage`; that entry is
   removed (or migrated in redacted form) on load.
+- **Kept suites** are in `localStorage` under `curlcraft_suite_*`, only for a suite the user chose to keep. Each is the
+  text of the suite's file, so it holds the names of the secrets and never a value, a response or a command as pasted.
 - **Feedback:** the "Report this cURL" text is redacted before it is put into the route state.
 - **Build:** never put a secret in a `VITE_*` variable. Every such value is written into the shipped
   JavaScript.

@@ -13,6 +13,7 @@
 import type { ParsedCurl } from "@/types/curl";
 import type { ParsedCurlEntry } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
+import { isKeptHandle, type KeptHandle } from "@/lib/design/keptSuites";
 import { safeSuite } from "@/lib/design/safeSuite";
 import { isPlain, isSuite, redactEntries } from "@/lib/utils/batchStorage";
 import {
@@ -41,6 +42,8 @@ export interface EditorSnapshot {
   selectedId?: string;
   /** The Generate choices of the suite. */
   settings?: Record<string, unknown>;
+  /** Its copy in this browser, when the user keeps one. */
+  kept?: KeptHandle;
 }
 
 interface StoredEditorState extends EditorSnapshot {
@@ -80,6 +83,7 @@ function redactSnapshot({
   suite,
   selectedId,
   settings,
+  kept,
 }: EditorSnapshot): EditorSnapshot {
   const [first, ...rest] = redactEntries([{ parsed, originalCurl: originalCurl ?? "" }, ...(more ?? [])]);
   return {
@@ -90,6 +94,7 @@ function redactSnapshot({
     ...(suite && { suite: safeSuite(suite, [{ parsed }, ...(more ?? [])]) }),
     ...(selectedId !== undefined && { selectedId }),
     ...(settings && { settings }),
+    ...(kept && { kept }),
   };
 }
 
@@ -105,6 +110,7 @@ function readSnapshot(value: EditorSnapshotLike & { parsed: ParsedCurl }): Edito
     ...(isSuite(value.suite) && { suite: value.suite }),
     ...(typeof value.selectedId === "string" && { selectedId: value.selectedId }),
     ...(isPlain(value.settings) && { settings: value.settings }),
+    ...(isKeptHandle(value.kept) && { kept: value.kept }),
   };
 }
 
@@ -115,6 +121,7 @@ interface EditorSnapshotLike {
   suite?: unknown;
   selectedId?: unknown;
   settings?: unknown;
+  kept?: unknown;
 }
 
 /** Writes a redacted copy of the request to sessionStorage. Returns false when it could not be saved. */
@@ -272,7 +279,7 @@ function stripHistoryState(): void {
   const usr = current?.usr;
   if (!current || !usr || typeof usr !== "object" || !("parsed" in usr)) return;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { parsed, originalCurl, id, more, suite, selectedId, settings, redacted, savedAt, ...rest } = usr;
+  const { parsed, originalCurl, id, more, suite, selectedId, settings, kept, redacted, savedAt, ...rest } = usr;
   replaceHistoryEntry({ ...current, usr: rest });
 }
 

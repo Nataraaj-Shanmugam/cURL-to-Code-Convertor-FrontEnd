@@ -362,7 +362,13 @@ export default function Docs() {
             </dl>
             <p>
               <strong>Save file</strong> keeps the whole suite as one file, without its secrets, for
-              later or for a colleague. The app itself forgets the suite when you close the tab.
+              later or for a colleague.
+            </p>
+            <p>
+              <strong>Keep in this browser</strong>, under the suite&apos;s name, saves every change
+              here as well, so the Playground lists the suite on your next visit. It is off until
+              you turn it on, and holds the names of your secrets, never their values. Delete a kept
+              suite in that list. Without it, the app forgets a suite when you close the tab.
             </p>
             <p className="text-muted-foreground">
               Java has no JSON reader of its own. The HttpClient project adds Jackson for that, as a
@@ -405,7 +411,9 @@ export default function Docs() {
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
               <p>
                 Parsing and code generation run in your browser. The app has no server of its own,
-                so your commands, tokens and generated code never leave the page.
+                so your commands, tokens and generated code never leave the page. A suite stays in
+                the browser after you close the tab only when you choose to keep it, without its
+                secrets.
               </p>
             </div>
           </Section>

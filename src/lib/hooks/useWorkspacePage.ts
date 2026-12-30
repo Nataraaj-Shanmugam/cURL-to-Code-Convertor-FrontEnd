@@ -3,6 +3,9 @@ import type { ParsedCurl } from "@/types/curl";
 import type { ParsedCurlEntry } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
 import { deepEqual } from "@/lib/utils/deepEqual";
+import { useTargetChoice } from "@/lib/codegen/targetChoice";
+import type { KeptHandle } from "@/lib/design/keptSuites";
+import { useKeptSuite } from "./useKeptSuite";
 import { named, useWorkspace, type WorkspaceDoc } from "./useWorkspace";
 
 /** The working copy is written this long after the last change. */
@@ -11,6 +14,8 @@ export const SAVE_DELAY_MS = 500;
 export interface WorkingCopy extends WorkspaceDoc {
   selectedId: string | null;
   settings: Record<string, unknown> | null;
+  /** The copy the user keeps in this browser. */
+  kept?: KeptHandle;
 }
 
 const sameDoc = (a: WorkspaceDoc, b: WorkspaceDoc): boolean =>
@@ -68,6 +73,7 @@ export function useWorkspacePage(
     suite?: SuiteDesign;
     selectedId?: string;
     settings?: Record<string, unknown>;
+    kept?: KeptHandle;
   },
   save: (copy: WorkingCopy) => void
 ) {
@@ -90,8 +96,16 @@ export function useWorkspacePage(
       }),
     []
   );
-  const dirty = pending.size > 0 || !sameDoc(doc, saved);
   const { drafted, setDraft } = useDrafts(doc);
+  const target = useTargetChoice();
+  const { setSuite } = workspace;
+  const onRename = useCallback(
+    (name: string) => setSuite((suite) => ({ ...suite, name })),
+    [setSuite]
+  );
+  const kept = useKeptSuite(drafted, settings, initial.kept, onRename);
+  const { isKept, write: writeKept, current: keptNow, on: keeps } = kept;
+  const dirty = pending.size > 0 || !(sameDoc(doc, saved) || isKept(drafted));
 
   const latest = useRef({ save, copy: { ...drafted, selectedId, settings } });
   latest.current = { save, copy: { ...drafted, selectedId, settings } };
@@ -105,7 +119,9 @@ export function useWorkspacePage(
     const write = () => {
       clearTimeout(timer.current);
       timer.current = undefined;
-      latest.current.save(latest.current.copy);
+      writeKept();
+      const copy = keptNow();
+      latest.current.save({ ...latest.current.copy, ...(copy && { kept: copy }) });
     };
     timer.current = setTimeout(write, SAVE_DELAY_MS);
     // A reload right after an edit still finds it. Leaving inside the app must not write: the history entry on
@@ -115,8 +131,23 @@ export function useWorkspacePage(
       clearTimeout(timer.current);
       window.removeEventListener("pagehide", write);
     };
-  }, [drafted, selectedId, settings]);
+  }, [drafted, selectedId, settings, target, keeps, writeKept, keptNow]);
+
+  /** Before the page is left: true when nothing would be lost, because this browser keeps it. */
+  const untyped = pending.size === 0;
+  const settle = useCallback(() => untyped && writeKept(), [untyped, writeKept]);
 
   const markSaved = useCallback((next: WorkspaceDoc) => setSaved(next), []);
-  return { workspace, settings, setSettings, dirty, setPending, setDraft, drafted, markSaved };
+  return {
+    workspace,
+    settings,
+    setSettings,
+    dirty,
+    settle,
+    setPending,
+    setDraft,
+    drafted,
+    markSaved,
+    kept,
+  };
 }

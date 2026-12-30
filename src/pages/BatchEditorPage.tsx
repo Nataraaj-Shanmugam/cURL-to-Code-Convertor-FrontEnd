@@ -40,7 +40,7 @@ export default function BatchEditorPage() {
 
   const { opened } = restore;
   const save = useCallback(
-    ({ items, suite, selectedId, settings }: WorkingCopy) =>
+    ({ items, suite, selectedId, settings, kept }: WorkingCopy) =>
       saveBatchCopy({
         items: items.map(({ id, originalCurl, parsed }) => ({ id, originalCurl, parsed })),
         failures,
@@ -48,14 +48,23 @@ export default function BatchEditorPage() {
         ...(selectedId && { selectedId }),
         ...(settings && { settings }),
         ...(opened && { opened }),
+        ...(kept && { kept }),
       }),
     [failures, opened]
   );
-  const { workspace, settings, setSettings, dirty, setPending, setDraft, drafted, markSaved } = useWorkspacePage(
-    restore,
-    save
-  );
-  const { isBlocked, stay, leave } = useUnsavedChangesGuard(dirty);
+  const {
+    workspace,
+    settings,
+    setSettings,
+    dirty,
+    settle,
+    setPending,
+    setDraft,
+    drafted,
+    markSaved,
+    kept,
+  } = useWorkspacePage(restore, save);
+  const { isBlocked, stay, leave } = useUnsavedChangesGuard(dirty, settle);
 
   const handleParsed = (failure: BatchParseFailure, entries: ParsedCurlEntry[]) => {
     workspace.add(entries);
@@ -93,6 +102,7 @@ export default function BatchEditorPage() {
         drafted={drafted}
         onDraft={setDraft}
         onSaved={markSaved}
+        kept={kept}
       />
       <UnsavedChangesDialog open={isBlocked} onStay={stay} onLeave={leave} />
     </>

@@ -8,6 +8,7 @@
  */
 import type { BatchParseFailure, ParsedCurlEntry } from "@/types/batch";
 import type { SuiteDesign } from "@/types/design";
+import { isKeptHandle, type KeptHandle } from "@/lib/design/keptSuites";
 import { safeSuite } from "@/lib/design/safeSuite";
 import { hideChosen, hideInOriginal, safeName, withoutAddresses } from "@/lib/design/setValue";
 import { nameSecrets } from "@/lib/design/secretNames";
@@ -26,6 +27,8 @@ export interface BatchSnapshot {
   settings?: Record<string, unknown>;
   /** The suite came from a file. */
   opened?: boolean;
+  /** Its copy in this browser, when the user keeps one. */
+  kept?: KeptHandle;
 }
 
 interface BatchRouteState {
@@ -35,6 +38,7 @@ interface BatchRouteState {
   selectedId?: unknown;
   settings?: unknown;
   opened?: unknown;
+  kept?: unknown;
   /** Set on the copy left in history.state; never on a fresh navigation payload. */
   redacted?: boolean;
   savedAt?: number;
@@ -61,6 +65,7 @@ function snapshotOf(state: BatchRouteState | null): BatchSnapshot {
     ...(typeof state?.selectedId === "string" && { selectedId: state.selectedId }),
     ...(isPlain(state?.settings) && { settings: state.settings }),
     ...(state?.opened === true && { opened: true }),
+    ...(isKeptHandle(state?.kept) && { kept: state.kept }),
   };
 }
 

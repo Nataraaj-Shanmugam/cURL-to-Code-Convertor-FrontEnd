@@ -4,6 +4,7 @@ import {
   Code,
   FileUp,
   GitCompare,
+  HardDrive,
   Layers,
   ListChecks,
   MoreHorizontal,
@@ -22,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import type { KeptSuiteApi } from "@/lib/hooks/useKeptSuite";
 import { plural } from "./counts";
 import { useWorkspaceApi, type Panel } from "./WorkspaceContext";
 
@@ -33,11 +35,13 @@ interface SuiteBarProps {
   suite: boolean;
   blocked: boolean;
   blockedNoteId?: string;
+  /** Whether this browser keeps the suite. */
+  kept?: Pick<KeptSuiteApi, "on" | "full">;
 }
 
 /** What belongs to the whole suite. With one request it is a slim strip over today's editor. */
 const SuiteBar = forwardRef<HTMLDivElement, SuiteBarProps>(function SuiteBar(
-  { stops, onOpenFile, suite, blocked, blockedNoteId },
+  { stops, onOpenFile, suite, blocked, blockedNoteId, kept },
   ref
 ) {
   const { workspace, open } = useWorkspaceApi()!;
@@ -102,7 +106,7 @@ const SuiteBar = forwardRef<HTMLDivElement, SuiteBarProps>(function SuiteBar(
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary shadow-inner">
         <Layers className="h-4 w-4" aria-hidden="true" />
       </span>
-      <div className="min-w-[8rem] max-w-[14rem] flex-1">
+      <div className="min-w-[13.5rem] max-w-[16rem] flex-1">
         <Input
           key={workspace.suite.name}
           defaultValue={workspace.suite.name}
@@ -117,9 +121,30 @@ const SuiteBar = forwardRef<HTMLDivElement, SuiteBarProps>(function SuiteBar(
             if (e.key === "Enter") e.currentTarget.blur();
           }}
         />
-        <p className="px-1.5 text-[11px] leading-4 text-muted-foreground">
-          {plural(items.length, "request")}
-        </p>
+        <div className="flex items-center gap-1 px-1.5 text-[11px] leading-4 text-muted-foreground">
+          <span className="whitespace-nowrap">{plural(items.length, "request")}</span>
+          {kept && (
+            <button
+              type="button"
+              onClick={panel({ kind: "keep" })}
+              title="Whether this browser keeps the suite between visits, and what else it keeps"
+              className={`-my-0.5 inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded px-1 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                kept.full
+                  ? "text-amber-800 dark:text-amber-300"
+                  : kept.on
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-primary"
+              }`}
+            >
+              <HardDrive className="h-3 w-3" aria-hidden="true" />
+              {kept.full
+                ? "Not kept: no room left"
+                : kept.on
+                  ? "Kept in this browser"
+                  : "Keep in this browser"}
+            </button>
+          )}
+        </div>
       </div>
       {suite && (
         <div className="flex">

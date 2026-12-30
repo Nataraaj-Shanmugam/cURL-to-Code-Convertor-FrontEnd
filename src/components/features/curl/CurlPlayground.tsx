@@ -5,6 +5,8 @@ import { EXAMPLE_CURLS } from "@/constants/curl";
 import { Alert } from "@/components/ui/alert";
 import type { SuiteFileContent } from "@/lib/design/suiteFile";
 import ExamplesPicker from "@/components/features/curl/ExamplesPicker";
+import KeptSuites from "@/components/features/workspace/KeptSuites";
+import type { KeptHandle } from "@/lib/design/keptSuites";
 import {
   Terminal,
   Play,
@@ -378,10 +380,15 @@ function CurlPlayground() {
   const pickTarget =
     isMulti && (examplesAlwaysShown || showExamples) ? exampleTarget(entries, activeId) : undefined;
 
-  const openSuite = ({ items, suite, settings }: SuiteFileContent) =>
+  const openSuite = ({ items, suite, settings }: SuiteFileContent, kept?: KeptHandle) =>
     navigate("/batch-editor", {
-      state: { items, failures: [], suite, settings, opened: true },
+      state: { items, failures: [], suite, settings, opened: true, ...(kept && { kept }) },
     });
+  /** The user's own suite brings the language it was made with. */
+  const openOwn = (file: SuiteFileContent, kept?: KeptHandle) => {
+    if (isTargetId(file.settings?.target)) setTargetChoice(file.settings.target);
+    openSuite(file, kept);
+  };
   const openExampleSuite = async () => {
     const [{ readSuiteFile }, { default: text }] = await Promise.all([
       import("@/lib/design/suiteFile"),
@@ -552,7 +559,7 @@ function CurlPlayground() {
           <ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
           <span>
             Your cURL never leaves your browser: it is parsed and turned into code on this page, and
-            kept only for your browser session.
+            kept only for your browser session, unless you choose to keep a suite here.
           </span>
         </p>
       </div>
@@ -633,11 +640,10 @@ function CurlPlayground() {
           setPickNote((prev) => ({ text: "", n: prev.n }));
           void parseBatch(boxes);
         }}
-        onOpenSuite={(file) => {
-          if (isTargetId(file.settings?.target)) setTargetChoice(file.settings.target);
-          openSuite(file);
-        }}
+        onOpenSuite={(file) => openOwn(file)}
       />
+
+      <KeptSuites title="Kept in this browser" onOpen={openOwn} />
 
       {/* Example commands: shown while a box is empty, and from the Examples button once all are filled */}
       {(examplesAlwaysShown || showExamples) && (

@@ -7,17 +7,19 @@ import { useBlocker } from "react-router-dom";
  *  - in-app navigation to another path (links, Back, browser back/forward) is blocked until
  *    the caller chooses `leave` or `stay`.
  * While clean, neither guard is active. Requires a data router (`RouterProvider`).
+ * `settle` can save the edits at that moment; when it says they are safe, nobody is asked.
  */
-export function useUnsavedChangesGuard(isDirty: boolean) {
+export function useUnsavedChangesGuard(isDirty: boolean, settle?: () => boolean) {
   useEffect(() => {
     if (!isDirty) return;
     const handler = (e: BeforeUnloadEvent) => {
+      if (settle?.()) return;
       e.preventDefault();
       e.returnValue = ""; // legacy browsers only show the prompt when this is set
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, [isDirty]);
+  }, [isDirty, settle]);
 
   // Same-path navigations (e.g. a search/hash or location-state change) are not "leaving".
   const shouldBlock = useCallback(
@@ -27,8 +29,8 @@ export function useUnsavedChangesGuard(isDirty: boolean) {
     }: {
       currentLocation: { pathname: string };
       nextLocation: { pathname: string };
-    }) => isDirty && currentLocation.pathname !== nextLocation.pathname,
-    [isDirty],
+    }) => isDirty && currentLocation.pathname !== nextLocation.pathname && !settle?.(),
+    [isDirty, settle],
   );
   const blocker = useBlocker(shouldBlock);
 

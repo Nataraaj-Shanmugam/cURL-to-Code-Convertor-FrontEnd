@@ -29,9 +29,13 @@ import { readyList } from "@/lib/design/ready";
 import { toRetype } from "@/lib/design/secretNames";
 import type { SpecOperation } from "@/lib/design/spec";
 import type { SuiteFileContent } from "@/lib/design/suiteFile";
+import { readKept, type KeptHandle } from "@/lib/design/keptSuites";
+import type { KeptSuiteApi } from "@/lib/hooks/useKeptSuite";
+import { newId } from "@/lib/design/importDesign";
 import type { ParsedCurl } from "@/types/curl";
 import AddRequestsDialog from "./AddRequestsDialog";
 import BulkActions from "./BulkActions";
+import KeepQuestion from "./KeepQuestion";
 import RequestList from "./RequestList";
 import SuiteBar from "./SuiteBar";
 import {
@@ -49,6 +53,7 @@ const CompareDialog = lazy(() => import("./CompareDialog"));
 const SpecDialog = lazy(() => import("./SpecDialog"));
 const ReadyDialog = lazy(() => import("./ReadyDialog"));
 const SaveSuiteDialog = lazy(() => import("./SaveSuiteDialog"));
+const KeepDialog = lazy(() => import("./KeepDialog"));
 const BrowserHeadersDialog = lazy(() => import("./BrowserHeadersDialog"));
 const SourceDialog = lazy(() => import("./SourceDialog"));
 const GenerateDialog = lazy(() => import("./GenerateDialog"));
@@ -73,6 +78,8 @@ export interface WorkspaceProps {
   onDraft: (id: string, parsed: ParsedCurl | null) => void;
   /** The suite was saved as a file: what is on screen is no longer unsaved. */
   onSaved: (doc: WorkspaceDoc) => void;
+  /** The suite's copy in this browser. */
+  kept?: KeptSuiteApi;
 }
 
 /** One page for a suite of any size: a single request looks like the plain editor, with the suite's strip above it. */
@@ -89,6 +96,7 @@ export default function Workspace({
   drafted,
   onDraft,
   onSaved,
+  kept,
 }: WorkspaceProps) {
   const { items, selectedId, selected } = workspace;
   const many = items.length > 1;
@@ -216,20 +224,48 @@ export default function Workspace({
     );
   };
   const [files, setFiles] = useState(0);
-  const openFile = ({
-    items: next,
-    suite: nextSuite,
-    settings: nextSettings,
-  }: SuiteFileContent) => {
+  const openFile = (
+    { items: next, suite: nextSuite, settings: nextSettings }: SuiteFileContent,
+    handle: KeptHandle | null = null,
+    quiet = false
+  ) => {
     const before = workspace.doc;
-    workspace.open({ items: next, suite: nextSuite });
+    // The suite on screen goes into its copy as it is, and the opened one never does.
+    kept?.write();
+    const book = newId("b");
+    const doc = { items: next, suite: nextSuite, book };
+    workspace.open(doc, book);
     setSettings(nextSettings);
     if (isTargetId(nextSettings?.target)) setTargetChoice(nextSettings.target);
     // The Generate dialog keeps what it was last given, so it starts again with the file's settings.
     setFiles((n) => n + 1);
+    kept?.attach(book, handle, doc, nextSettings);
+    if (quiet) return;
     toast.success(`Opened ${nextSuite.name || "the suite"}`, {
       action: { label: "Undo", onClick: () => undoTo(before) },
     });
+  };
+
+  // The page came back older than the copy in the browser, which another visit went on with.
+  const older = useRef(kept?.behind);
+  const reopen = useRef(openFile);
+  reopen.current = openFile;
+  useEffect(() => {
+    const id = kept?.current()?.id;
+    if (!older.current || !id) return;
+    older.current = false;
+    void import("@/lib/design/suiteFile").then(({ readSuiteFile }) => {
+      const copy = readKept(id);
+      const file = copy && readSuiteFile(copy.text);
+      if (file && "content" in file) reopen.current(file.content, copy.handle, true);
+    });
+  }, [kept]);
+
+  const keepNow = async () => {
+    const { personalValues } = await import("@/lib/design/personal");
+    // What may be a real person's is decided first.
+    if (personalValues(drafted.items).length) setPanel({ kind: "keep" });
+    else if (await kept!.start(drafted)) toast.success("This suite is kept in this browser");
   };
 
   // Any file the import dialog reads can be dropped anywhere on the page.
@@ -344,6 +380,7 @@ export default function Workspace({
             blocked={retype > 0}
             blockedNoteId={retypeNoteId}
             onOpenFile={() => setImporting({})}
+            kept={kept}
           />
           {/* The page is what scrolls: the editor is as long as it is, and the list stays in view beside it. One tree
               for one request and several, so an open box keeps what is typed in it when that changes. */}
@@ -454,7 +491,7 @@ export default function Workspace({
             onOpenChange={(open) => !open && setImporting(null)}
             onImportSingle={(curl, extras) => importCurls([curl], extras)}
             onImportMultiple={importCurls}
-            onOpenSuite={openFile}
+            onOpenSuite={(file) => openFile(file)}
           />
         )}
         {shown("environments") && <EnvironmentsDialog onOpenChange={close} />}
@@ -474,6 +511,9 @@ export default function Workspace({
               newer={!!workspace.suite.newer}
               onSaved={onSaved}
             />
+          )}
+          {shown("keep") && kept && (
+            <KeepDialog kept={kept} onOpenChange={close} onOpenSuite={openFile} />
           )}
           {generateUsed && many && (
             <GenerateDialog
@@ -495,6 +535,7 @@ export default function Workspace({
           />
         )}
       </Suspense>
+      {kept && <KeepQuestion doc={doc} kept={kept} onKeep={() => void keepNow()} />}
       <p className="sr-only" aria-live="polite" data-testid="workspace-note">
         {note.text}
         {note.text && note.n % 2 ? "\u00a0" : ""}

@@ -287,6 +287,9 @@ The suite workspace, one group per feature of the plan. None of it existed befor
 | SVF-01 | Save the suite without its secrets and open it again | SVF-01 in `e2e/journeys/` | no | yes |
 | SVF-02 | Drop a file on the page | SVF-02 in `e2e/journeys/` | no | yes |
 | SVF-03 | Swap personal values on saving; open a damaged file | SVF-03 in `e2e/journeys/` | no | yes |
+| KEP-01 | Keep a suite in the browser, come back to it, delete it | KEP-01 in `e2e/journeys/` | no | yes |
+| KEP-02 | Say no to keeping a suite, and not be asked again | KEP-02 in `e2e/journeys/` | no | yes |
+| KEP-03 | Change the same kept suite in two tabs | KEP-03 in `e2e/journeys/` | no | yes |
 | HAR-01 | Import a browser's recording | HAR-01 in `e2e/journeys/` | no | yes |
 | PMT-01 | Import a Postman collection with its checks and passed values | PMT-01 in `e2e/journeys/` | no | yes |
 | PRJ-01 | Get JSON cases in HttpClient too, with Jackson | PRJ-01 in `e2e/journeys/` | no | yes |

@@ -14,6 +14,8 @@ import { renameInFlow, renames } from "@/lib/design/moves";
 export interface WorkspaceDoc {
   items: BatchItem[];
   suite: SuiteDesign;
+  /** Which of the suites opened on this page it is: undoing an opened file goes back to the one before it. */
+  book?: string;
 }
 
 interface Step {
@@ -107,10 +109,15 @@ export function useWorkspace(initial: {
 
   /** Makes one step of undo out of any change; a change that changes nothing makes none. */
   const change = useCallback(
-    (update: (doc: WorkspaceDoc) => WorkspaceDoc, options: { at?: string; select?: string } = {}) =>
+    (
+      update: (doc: WorkspaceDoc) => WorkspaceDoc,
+      options: { at?: string; select?: string; book?: string } = {}
+    ) =>
       setState((prev) => {
-        const next = update(prev.doc);
-        if (next === prev.doc) return prev;
+        const updated = update(prev.doc);
+        if (updated === prev.doc) return prev;
+        const { book = prev.doc.book } = options;
+        const next = updated.book === book ? updated : { ...updated, book };
         const selectedId = options.select ?? prev.selectedId;
         const items = next.items.map(named);
         const doc = items.some((item, i) => item !== next.items[i]) ? { ...next, items } : next;
@@ -192,7 +199,7 @@ export function useWorkspace(initial: {
             JSON.stringify(dropFromFlows(before.suite, ids).flows)
               ? before.suite.flows
               : prev.doc.suite.flows;
-          doc = { items, suite: { ...prev.doc.suite, flows } };
+          doc = { ...prev.doc, items, suite: { ...prev.doc.suite, flows } };
         }
         const undone = last?.doc === before;
         return {
@@ -277,7 +284,7 @@ export function useWorkspace(initial: {
           ? { ...prev.doc.suite, flows: [...prev.doc.suite.flows, ...flows] }
           : prev.doc.suite;
         return {
-          doc: { items: list.map(named), suite: also(suite) },
+          doc: { ...prev.doc, items: list.map(named), suite: also(suite) },
           selectedId: fresh[0]!.id,
           past: [...prev.past, { doc: prev.doc, at: prev.selectedId }].slice(-MAX_STEPS),
           future: [],
@@ -379,7 +386,8 @@ export function useWorkspace(initial: {
 
   /** Replaces everything, as one step: a file that was opened. */
   const open = useCallback(
-    (doc: WorkspaceDoc) => change(() => doc, doc.items[0] ? { select: doc.items[0].id } : {}),
+    (doc: WorkspaceDoc, book = newId("b")) =>
+      change(() => doc, { book, ...(doc.items[0] && { select: doc.items[0].id }) }),
     [change]
   );
 

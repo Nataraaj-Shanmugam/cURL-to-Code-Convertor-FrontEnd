@@ -12,6 +12,7 @@ export type Panel =
   | { kind: "spec" }
   | { kind: "ready" }
   | { kind: "save" }
+  | { kind: "keep" }
   | { kind: "headers" }
   /** `among`: only these requests are ticked to take the same source. */
   | { kind: "source"; item: string; place: Place; among?: readonly string[] }

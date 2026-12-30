@@ -104,7 +104,7 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
     redactHistoryState();
   }, [snapshot]);
 
-  const save = useCallback(({ items, suite, selectedId, settings }: WorkingCopy) => {
+  const save = useCallback(({ items, suite, selectedId, settings, kept: copy }: WorkingCopy) => {
     // Once the user has cleared the saved copy, keep it cleared for the rest of this visit.
     if (savedCopyRef.current === "cleared" || !items.length) return;
     const [first, ...more] = items.map(({ id, originalCurl, parsed }) => ({
@@ -120,17 +120,26 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
       ...(more.length && { more }),
       ...(selectedId && { selectedId }),
       ...(settings && { settings }),
+      ...(copy && { kept: copy }),
     });
     setSavedCopy(kept ? "saved" : "none");
   }, []);
   const [initial] = useState(() => {
-    const { parsed, originalCurl = "", id, more = [], suite, selectedId, settings } = snapshot;
-    return { items: [{ id, parsed, originalCurl }, ...more], suite, selectedId, settings };
+    const { parsed, originalCurl = "", id, more = [], suite, selectedId, settings, kept } = snapshot;
+    return { items: [{ id, parsed, originalCurl }, ...more], suite, selectedId, settings, kept };
   });
-  const { workspace, settings, setSettings, dirty, setPending, setDraft, drafted, markSaved } = useWorkspacePage(
-    initial,
-    save
-  );
+  const {
+    workspace,
+    settings,
+    setSettings,
+    dirty,
+    settle,
+    setPending,
+    setDraft,
+    drafted,
+    markSaved,
+    kept,
+  } = useWorkspacePage(initial, save);
 
   // The TTL counts from the last activity, not from parse time.
   const lastTouchRef = useRef(0);
@@ -152,7 +161,7 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
 
   // Unsaved edits: native prompt on unload and a confirm dialog on in-app navigation, both only
   // while the suite really differs from what was loaded or saved.
-  const { isBlocked, stay, leave } = useUnsavedChangesGuard(dirty);
+  const { isBlocked, stay, leave } = useUnsavedChangesGuard(dirty, settle);
 
   const handleClearSaved = () => {
     clearEditorRestore();
@@ -163,7 +172,7 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
   // Back clears the persisted editor state, but only once the user has actually left.
   const clearOnLeaveRef = useRef(false);
   const handleBack = () => {
-    if (dirty) clearOnLeaveRef.current = true;
+    if (dirty && !settle()) clearOnLeaveRef.current = true;
     else clearEditorRestore();
     navigate("/playground");
   };
@@ -192,7 +201,8 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
         settings={settings}
         onSettings={setSettings}
         persistence={
-          savedCopy === "none" ? undefined : { state: savedCopy, onClear: handleClearSaved }
+          // With a copy that outlives the visit, the suite's bar says what is kept.
+          savedCopy === "none" || kept.on ? undefined : { state: savedCopy, onClear: handleClearSaved }
         }
         loading={<EditorSkeleton />}
         onBack={handleBack}
@@ -201,6 +211,7 @@ function EditorWorkspace({ snapshot }: { snapshot: EditorSnapshot }) {
         drafted={drafted}
         onDraft={setDraft}
         onSaved={markSaved}
+        kept={kept}
       />
       <UnsavedChangesDialog open={isBlocked} onStay={handleStay} onLeave={handleLeave} />
     </>

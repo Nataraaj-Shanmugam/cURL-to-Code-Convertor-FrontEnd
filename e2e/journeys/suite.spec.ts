@@ -652,6 +652,97 @@ test.describe("Files", () => {
     await expect(page.getByRole("dialog").getByRole("alert")).toContainText(/line \d+/);
   });
 
+  const kept = (page: Page) =>
+    page.evaluate(() =>
+      Object.entries({ ...localStorage })
+        .filter(([key]) => key.startsWith("curlcraft_suite_"))
+        .map(([, value]) => String(value))
+    );
+  const chip = (page: Page, name: string) =>
+    suiteBar(page).getByRole("button", { name, exact: true });
+
+  test("KEP-01 a suite is kept after a yes, without its secrets, and is there on the next visit", async ({
+    mockPage: page,
+  }) => {
+    await openBatch(page, [LOGIN, CREATE]);
+    expect(await kept(page)).toEqual([]);
+    await chip(page, "Keep in this browser").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name" }).fill("Bank API");
+    await dialog.getByRole("button", { name: "Keep it" }).click();
+    await expect(chip(page, "Kept in this browser")).toBeVisible();
+    await page.getByRole("textbox", { name: "Suite name" }).fill("Bank API v2");
+    await page.getByRole("textbox", { name: "Suite name" }).press("Enter");
+    // Leaving at once loses nothing and asks nothing.
+    await page.getByRole("link", { name: "Playground" }).first().click();
+    const list = page.getByRole("region", { name: "Kept in this browser" });
+    await expect(list.getByText("Bank API v2")).toBeVisible();
+    const [text] = await kept(page);
+    expect(text).toContain("PASSWORD");
+    expect(text).not.toContain("fake-password-1");
+    expect(text).not.toContain("fake-suite-token-9");
+
+    await page.goto("about:blank");
+    await page.goto("/playground");
+    await list.getByRole("button", { name: "Open Bank API v2" }).click();
+    await expect(requests(page).getByRole("listitem")).toHaveCount(2);
+    await expect(chip(page, "Kept in this browser")).toBeVisible();
+    const { files } = await project(page, "java-httpclient");
+    expect(codeOf(files)).not.toContain("[REDACTED]");
+    await page.keyboard.press("Escape");
+
+    await chip(page, "Kept in this browser").click();
+    await dialog.getByRole("button", { name: "Stop and delete the copy" }).click();
+    await expect(chip(page, "Keep in this browser")).toBeVisible();
+    expect(await kept(page)).toEqual([]);
+  });
+
+  test("KEP-02 the first case brings the question once, and a no is for good", async ({
+    mockPage: page,
+  }) => {
+    const question = page.getByRole("region", { name: "Keep this suite" });
+    const vary = async () => {
+      await openCases(page);
+      await page.getByRole("checkbox", { name: "Vary country" }).click();
+    };
+    await openEditor(page, CREATE);
+    await expect(question).toBeHidden();
+    await vary();
+    await question.getByRole("button", { name: "No thanks" }).click();
+    await expect(question).toBeHidden();
+    await openEditor(page, CREATE);
+    await vary();
+    await expect(page.getByRole("region", { name: "Values of country" })).toBeVisible();
+    await expect(question).toBeHidden();
+    expect(await kept(page)).toEqual([]);
+  });
+
+  test("KEP-03 the same kept suite changed in two tabs: neither writes over the other", async ({
+    mockPage: page,
+  }) => {
+    await openBatch(page, [LOGIN, CREATE]);
+    await chip(page, "Keep in this browser").click();
+    await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill("Shared");
+    await page.getByRole("dialog").getByRole("button", { name: "Keep it" }).click();
+    await expect(chip(page, "Kept in this browser")).toBeVisible();
+
+    const other = await page.context().newPage();
+    await other.goto("/playground");
+    await other.getByRole("button", { name: "Open Shared" }).click();
+    const name = other.getByRole("textbox", { name: "Suite name" });
+    await name.fill("Shared, other tab");
+    await name.press("Enter");
+    await expect.poll(async () => (await kept(other)).join()).toContain("Shared, other tab");
+
+    await page.getByRole("textbox", { name: "Suite name" }).fill("Shared, this tab");
+    await page.getByRole("textbox", { name: "Suite name" }).press("Enter");
+    await expect.poll(async () => (await kept(page)).length).toBe(2);
+    const both = (await kept(page)).join();
+    expect(both).toContain("Shared, other tab");
+    expect(both).toContain("Shared, this tab");
+    await other.close();
+  });
+
   test("HAR-01 a browser's recording gives its API calls once each, with checks from their answers", async ({
     mockPage: page,
   }) => {
