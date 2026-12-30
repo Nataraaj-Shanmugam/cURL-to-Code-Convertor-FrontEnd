@@ -501,7 +501,8 @@ function redactBodyStringAt(body: string, given: RedactOptions, depth: number): 
       return released(JSON.stringify(redacted, null, body.includes("\n") ? 2 : 0));
     } catch {
       // {user: a, password: x} is YAML; what JSON would quote, redactText finds.
-      return redactText(redactYamlPairs(body, sub, (quote, held) => !quote && !held.startsWith("$")), opts);
+      const yaml = !depth && !GRAPHQL.test(body);
+      return redactText(yaml ? redactYamlPairs(body, sub, (quote, held) => !quote && !held.startsWith("$")) : body, opts);
     }
   }
   if (/^&*[^=\s&]+=/.test(trimmed)) return scrubTokens(redactFormEncoded(body, opts), sub);
@@ -510,11 +511,11 @@ function redactBodyStringAt(body: string, given: RedactOptions, depth: number): 
 
 /** GraphQL sent as text: `token: $token) {` is no YAML line. */
 const GRAPHQL =
-  /^(?:\s|#.*\n)*(?:query|mutation|subscription|fragment)(?=\s*[{(@]|\s+\w+(?:\s+on\s+\w+)?\s*[{(@])/;
+  /^(?:\s|#[^\n]*\n)*(?:\{\s*\w+(?:\s*:\s*\w+)?\s*[({]|(?:query|mutation|subscription|fragment)(?:\s+\w+(?:\s+on\s+\w+)?)?(?:\s|#[^\n]*\n)*[{(@])/;
 const YAML_LINE = /^([ \t-]*)(["']?)([\w.][\w.-]*)\2[ \t]*:(?:[ \t]+(.*))?$/;
 /** `password: x` inside `{…}` on one line. */
 const YAML_PAIR =
-  /([{,][ \t]*(["']?)(\w[\w.-]*)\2[ \t]*:[ \t]+)("(?:[^"\\]|\\.)*"|'[^']*'|\[[^[\]]*\]|[^,{}[\]"'\s][^,{}[\]]*)/g;
+  /([{,]\s*(["']?)(\w[\w.-]*)\2[ \t]*:[ \t]+)("(?:[^"\\]|\\.)*"|'[^']*'|\[[^[\]]*\]|[^,{}[\]"'\s][^,{}[\]]*)/g;
 
 /** One YAML value, between its quotes when it has them. */
 const hideValue = (text: string, sub: Sub): string => {

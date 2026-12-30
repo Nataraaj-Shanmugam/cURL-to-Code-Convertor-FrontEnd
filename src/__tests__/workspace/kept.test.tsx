@@ -378,6 +378,15 @@ describe("secrets in what the user typed", () => {
       expect(text).toContain(word);
     const query = "query Q($token: String) {\n  me(\n    token: $token) {\n    id\n  }\n}";
     expect(redactBodyString(query)).toBe(query);
+    for (const graphql of [
+      "{ products(first: 5, sortKey: TITLE) { edges { node { id } } } }",
+      "{ me { id, accessToken: token } }",
+      "# c\r\nquery Q($t: String) {\r\n  me(\r\n    token: $t) { id }\r\n}",
+    ]) {
+      expect(redactBodyString(graphql)).toBe(graphql);
+      const json = JSON.stringify({ query: graphql });
+      expect(redactBodyString(json)).toBe(json);
+    }
     const mixed = `curl -X POST https://a.io/x -d '{"password":"Zq7-kP2"}'`;
     expect(written(entry("a", mixed), { name: "loginZq7-kP2" })).not.toContain("Zq7-kP2");
   });
